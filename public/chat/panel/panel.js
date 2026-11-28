@@ -9,7 +9,7 @@
   const CFG = window.GESTLOK_CHAT_CONFIG || {
     url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
     key: (window.SPM_CONFIG && window.SPM_CONFIG.key) || ''};
-  const VERSION_CSS = '20261128accesos1';
+  const VERSION_CSS = '20261128accesos2';
   const el = (tag, props = {}, ...hijos) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -65,7 +65,7 @@
           id==='soporte' ? el('span',{class:'globo',id:'globo-soporte',hidden:true}) : null))),
       el('nav',{class:'subpestanas',id:'subpestanas','aria-label':'Herramientas de la sección'} ,
         GRUPOS_PANEL.flatMap(g=>g.items.map(([id,titulo])=>el('button',{type:'button','data-p':id,'aria-pressed':'false',text:titulo}))))),
-    EMBED ? null : el('aside', {id:'comandas-resumen', class:'comandas-resumen sin-comandas', role:'status', 'aria-live':'polite'},
+    EMBED ? null : el('aside', {id:'comandas-resumen', class:'comandas-resumen sin-comandas', hidden:!DEMO, role:'status', 'aria-live':'polite'},
       el('strong',{text:'Comandas activas'}),
       el('span',{id:'comandas-pendientes',text:'Por confirmar: 0'}),
       el('span',{id:'comandas-preparacion',text:'En preparación: 0'}),
@@ -187,6 +187,7 @@
       const {data} = await sb.auth.getSession();
       if (!data?.session) {
         if(!EMBED&&window.GestlokLocalAccess){
+          $('empresa').textContent='Acceso de local';
           $('panel').setAttribute('aria-busy','false');
           contenido.replaceChildren(el('section',{class:'bloque'},el('h2',{text:'Ingresá a GESTLOK Chat'}),
             window.GestlokLocalAccess.loginForm(sb,{plan:'chat',onSignedIn:()=>location.reload()})));
@@ -222,6 +223,7 @@
     if (!r.habilitado) return fijo('GESTLOK Chat no está activo', 'GESTLOK Chat no está habilitado para la empresa que tenés elegida en GESTLOK. Si tenés varias empresas, elegí la correcta en GESTLOK y volvé.', ['Ir a GESTLOK', '/']);
     if (!r.sucursales.length) return fijo('Sin sucursales para vos', 'Tu usuario no tiene sucursales con GESTLOK Chat. Pedile acceso al dueño.');
     S.sucursales = r.sucursales;
+    if($('comandas-resumen'))$('comandas-resumen').hidden=false;
     $('empresa').textContent = r.empresa;
     const sel = $('sucursal');
     sel.replaceChildren(...r.sucursales.map(s => el('option', {value: s.id,
