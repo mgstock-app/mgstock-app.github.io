@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const id=n=>'29000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const [A,B,M,T,F,X,CM,CT,CX,PM,PT,PACK,BEV,PIL,TOK]=Array.from({length:15},(_,i)=>id(i+1));
+const sql=readFileSync('entornos/sql/wai-menu-disponibilidad.sql','utf8');
+test('Menú WAI: 75 por empresa, stock local, sabores, salsas y permiso exclusivo de creadora',async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`create role anon;create role authenticated;create schema auth;create schema gestlok_chat_private;
+ create function auth.uid() returns uuid language sql as $$select '${id(100)}'::uuid$$;
+ create function gestlok_chat_private.es_creadora_chat() returns boolean language sql stable as $$select current_setting('test.perfil',true)='admin'$$;
+ create function gestlok_chat_private.wai_portal_nivel(s uuid) returns text language sql stable as $$select case when current_setting('test.perfil',true)='admin' then 'configurar' when current_setting('test.local',true)=s::text then 'gestionar' end$$;
+ create function gestlok_chat_private.nivel_config(s uuid,n text) returns text language sql as $$select 'gestionar'$$;
+ create function gestlok_chat_private.auditar(s uuid,a text,d jsonb) returns void language sql as $$select null::void$$;
+ create function gestlok_chat_private.wai_normalizar(t text) returns text language sql stable as $$select btrim(regexp_replace(translate(lower(t),'áéíóúü','aeiouu'),'[^a-z0-9ñ]+',' ','g'))$$;
+ create table gestlok_chat_private.empresas(tenant_id uuid primary key,nombre_publico text);
+ create table gestlok_chat_private.sucursales(id uuid primary key,tenant_id uuid,slug text,nombre text,acepta_retiro boolean default true,acepta_envio boolean default true,envio_costo numeric,pedido_minimo numeric,demora_retiro text,demora_envio text,medios_pago_retiro jsonb,medios_pago_envio jsonb,envio_zona text);
+ create table gestlok_chat_private.categorias(id uuid primary key default gen_random_uuid(),tenant_id uuid,sucursal_id uuid,nombre text,orden int,activa boolean);
+ create table gestlok_chat_private.productos(id uuid primary key default gen_random_uuid(),tenant_id uuid,sucursal_id uuid,categoria_id uuid,nombre text,orden int,activo boolean,disponible boolean,precio numeric,opciones jsonb,reglas jsonb,descripcion text,actualizado_at timestamptz);
+ create table gestlok_chat_private.opciones_stock(tenant_id uuid,sucursal_id uuid,grupo_id text,valor_id text,disponible boolean,actualizado_at timestamptz,primary key(sucursal_id,grupo_id,valor_id));
+ create table gestlok_chat_private.wai_pilotos(id uuid primary key,sucursal_id uuid,habilitacion_id uuid);
+ create table gestlok_chat_private.whatsapp_premium_habilitaciones(id uuid primary key,numero text);
+ create table gestlok_chat_private.wai_carta_paginas(sucursal_id uuid,clave text,activa boolean,categorias text[],productos_nombres text[]);
+ create table gestlok_chat_private.wai_salsa_adicional(tenant_id uuid,grupo_id text,precio numeric);
+ create function gestlok_chat_private.wai_menu_piloto(token uuid) returns gestlok_chat_private.wai_pilotos language sql stable set search_path='' as $$select p from gestlok_chat_private.wai_pilotos p where token='${TOK}'::uuid$$;
+ insert into gestlok_chat_private.empresas values('${A}','Mi Gusto (prueba)'),('${B}','Otra empresa');
+ insert into gestlok_chat_private.sucursales(id,tenant_id,slug,nombre) values ('${M}','${A}','mi-gusto-munro','Munro'),('${T}','${A}','mi-gusto-torcuato','Don Torcuato'),('${X}','${B}','otro-local','Otra empresa');
+ insert into gestlok_chat_private.categorias values('${CM}','${A}','${M}','Empanadas clásicas',0,true),('${CT}','${A}','${T}','Empanadas clásicas',0,true),('${CX}','${B}','${X}','Empanadas',0,true);
+ insert into gestlok_chat_private.productos(id,tenant_id,sucursal_id,categoria_id,nombre,orden,activo,disponible,precio,opciones,reglas) values
+ ('${PM}','${A}','${M}','${CM}','Carne Picante',0,true,true,100,'[]','{}'),
+ ('${PT}','${A}','${T}','${CT}','Carne Picante',0,true,true,100,'[]','{}'),
+ ('${BEV}','${A}','${M}','${CM}','Coca-Cola lata 354 ml',0,true,true,100,'[]','{}'),
+ ('${PACK}','${A}','${M}','${CM}','Pack 6 empanadas + 2 salsas',0,true,true,600,'[{"id":"empanadas","nombre":"Empanadas","tipo":"cantidad","total":6,"obligatorio":true,"valores":[{"id":"carne_picante","nombre":"Carne Picante","producto_id":"${PM}","extra":0},{"id":"verdura","nombre":"Verdura","extra":0}]},{"id":"salsas","nombre":"Salsas","tipo":"cantidad","total":2,"obligatorio":true,"valores":[{"id":"chimichurri","nombre":"Chimi","extra":0},{"id":"cheddar","nombre":"Cheddar","extra":0}]}]','{}');
+ insert into gestlok_chat_private.wai_pilotos values('${PIL}','${M}','${id(200)}');
+ insert into gestlok_chat_private.whatsapp_premium_habilitaciones values('${id(200)}','5491100000000');
+ insert into gestlok_chat_private.wai_salsa_adicional values('${A}','salsas',10);
+ set check_function_bodies=off;`);
+ await db.exec(sql);await db.exec(sql);
+ await db.exec("set role anon");
+ const call=async(s=M,accion='ver',datos={})=>(await db.query("select public.gestlok_chat_wai_menu_ajustes($1,$2,$3::jsonb) as r",[s,accion,JSON.stringify(datos)])).rows[0].r;
+ await assert.rejects(call(),/permission denied/);
+ await db.exec(`reset role;set role authenticated;set test.perfil='gerente';set test.local='${M}'`);
+ let d=await call();const all=d.categorias.flatMap(c=>c.productos);assert.equal(all.length,75);assert.deepEqual(d.categorias.map(c=>c.nombre),['Promos para Compartir','Promos Individuales','Pizzas INDI','Pizzas family 8 porciones','Empanadas','Adicionales','Postres','Bebidas']);
+ const cp=all.find(p=>p.nombre.startsWith('CP -')),chimi=all.find(p=>p.nombre==='Chimi'),emp=d.categorias.find(c=>c.nombre==='Empanadas');
+ assert.equal(cp.disponible,true);assert.equal(d.administradora,false);await assert.rejects(call(T),/Sin permiso/);await assert.rejects(call(X),/Sin permiso/);
+ await assert.rejects(call(M,'crear_categoria',{nombre:'No',color:'azul',orden:90}),/Solo la creadora/);
+ await assert.rejects(call(M,'editar_producto',{id:cp.id,categoria_id:emp.id,nombre:'No',orden:0}),/Solo la creadora/);
+ await assert.rejects(call(M,'quitar_producto',{id:cp.id}),/Solo la creadora/);
+ await assert.rejects(db.query("select public.gestlok_chat_panel_categoria_guardar($1,null,'No',10,true)",[M]),/Solo la creadora/);
+ await assert.rejects(db.query("select public.gestlok_chat_panel_producto_guardar($1,'{}'::jsonb)",[M]),/Solo la creadora/);
+ await assert.rejects(db.query('select * from gestlok_chat_private.wai_menu_estado'),/permission denied/);
+ d=await call(M,'stock',{id:cp.id,disponible:false});assert.equal(d.categorias.flatMap(c=>c.productos).find(p=>p.id===cp.id).disponible,false);
+ await call(M,'stock',{id:chimi.id,disponible:false});
+ await db.exec("reset role");
+ const raw=(await db.query('select id,disponible from gestlok_chat_private.productos where id in ($1,$2) order by id',[PM,PT])).rows;
+ assert.deepEqual(raw.map(p=>p.disponible),[false,true]);
+ const engine=readFileSync('entornos/sql/wai-produccion-base.sql','utf8');
+ await db.exec(engine.slice(engine.indexOf('CREATE OR REPLACE FUNCTION gestlok_chat_private.wai_menu_armar('),engine.indexOf('CREATE OR REPLACE FUNCTION gestlok_chat_private.wai_menu_invitar(')));
+ const prepare=async(line)=>(await db.query("select gestlok_chat_private.wai_menu_armar(p,$1::jsonb) r from gestlok_chat_private.wai_pilotos p where id=$2",[JSON.stringify({lineas:[line]}),PIL])).rows[0].r;
+ assert.equal(await prepare({id:PM,grupos:{},salsas_extra:{}}),null);
+ assert.equal(await prepare({id:PACK,grupos:{empanadas:{carne_picante:6},salsas:{cheddar:2}},salsas_extra:{}}),null);
+ assert.equal(await prepare({id:PACK,grupos:{empanadas:{verdura:6},salsas:{chimichurri:2}},salsas_extra:{}}),null);
+ const offer=(await db.query("select opciones from gestlok_chat_private.wai_ofertas($1,'menu_interactivo') where id=$2",[M,PACK])).rows[0].opciones;
+ assert.deepEqual(offer.map(g=>g.valores.map(v=>v.id)),[['verdura'],['cheddar']]);
+ const cliente=(await db.query('select public.gestlok_chat_wai_menu($1) as r',[TOK])).rows[0].r;
+ assert.equal(cliente.productos.length,75);
+ assert.equal(cliente.productos.find(p=>p.id===PM).habilitado,false);assert.equal(cliente.productos.find(p=>p.id===PM).motivo,'Sin stock');
+ const promo=cliente.productos.find(p=>p.id===PACK);assert.equal(promo.habilitado,true);assert.equal(promo.grupos[0].valores[0].disponible,false);assert.equal(promo.grupos[1].valores[0].disponible,false);
+ assert.equal(cliente.productos.find(p=>p.nombre==='Franui FREE').precio,null);
+ await db.exec(`insert into gestlok_chat_private.sucursales(id,tenant_id,slug,nombre) values('${F}','${A}','mi-gusto-futuro','Nuevo');set role authenticated;set test.perfil='admin'`);
+ assert.equal((await call(F)).categorias.flatMap(c=>c.productos).length,75);assert.equal((await call(X)).categorias.length,0);
+ d=await call(M,'crear_categoria',{nombre:'Nueva',color:'verde',orden:90}); const newCat=d.categorias.at(-1);assert.equal(newCat.nombre,'Nueva');
+ d=await call(M,'crear_producto',{categoria_id:newCat.id,nombre:'Nuevo producto',orden:10,nota:'Prueba'});const newProd=d.categorias.at(-1).productos[0];
+ d=await call(M,'editar_producto',{id:newProd.id,categoria_id:newCat.id,nombre:'Editado',orden:20,nota:'Referencia'});assert.equal(d.categorias.at(-1).productos[0].nombre,'Editado');
+ assert.equal((await call(T)).categorias.at(-1).productos[0].nombre,'Editado');
+ d=await call(M,'quitar_producto',{id:newProd.id});assert.equal(d.categorias.at(-1).productos.length,0);
+ d=await call(M,'quitar_categoria',{id:newCat.id});assert.equal(d.categorias.length,8);
+ await db.exec(`set test.perfil='gerente';set test.local='${M}'`);
+ d=await call(M,'stock_categoria',{categoria_id:emp.id,disponible:false});assert.ok(d.categorias.find(c=>c.id===emp.id).productos.every(p=>!p.disponible));
+ await db.exec(`set test.local='${T}'`);assert.equal((await call(T)).categorias.flatMap(c=>c.productos).find(p=>p.id===cp.id).disponible,true);
+ }finally{await db.close();}
+});

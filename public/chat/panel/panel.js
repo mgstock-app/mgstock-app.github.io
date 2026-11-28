@@ -590,7 +590,7 @@
     try { c = await rpc('panel_catalogo', {p_sucursal: sucCarta}); } catch (e) { if(vigente())contenido.replaceChildren(el('p', {class: 'error', text: e.message})); return; }
     if(!vigente())return;
     // Carta: dueño, administradora y gerente del local (lo valida la base).
-    const config = puede('gestionar');
+    const config = puede('gestionar') && c.catalogo_editar!==false;
     const porCat = [...c.categorias, {id: null, nombre: 'Sin categoría'}].map(cat => ({cat, prods: c.productos.filter(p => (p.categoria_id || null) === cat.id)}))
       .filter(x => x.prods.length || (x.cat.id && config));
     poner(contenido,

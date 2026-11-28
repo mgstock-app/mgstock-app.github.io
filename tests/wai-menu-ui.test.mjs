@@ -15,7 +15,7 @@ const fixture={ok:true,local:'Mi Gusto prueba',productos:[{id:'pack',nombre:'Pac
 test('carta WAI: cantidad exacta, salsas repetidas, total y confirmación por WhatsApp',async()=>{
  const ids=Object.fromEntries(['app','local','bar','count','subtotal','cart','close','modal','modalTitle','modalBody'].map(k=>[k,new Elem('div')]));
  const payload=[];
- const env={document:{getElementById:k=>ids[k],createElement:t=>new Elem(t)},window:{GESTLOK_CHAT_CONFIG:{url:'https://example.invalid',key:'test',entorno:'prueba'}},location:{hash:'#00000000-0000-0000-0000-000000000001'},fetch:async(url,opts)=>({ok:true,json:async()=>url.endsWith('_preparar')?(payload.push(JSON.parse(opts.body)),{ok:true,referencia:'00000000-1111-2222-3333-444444444444',total:32400}):fixture}),structuredClone,Intl,alert:()=>{throw Error('unexpected alert')},navigator:{},console};
+ const env={document:{getElementById:k=>ids[k],createElement:t=>new Elem(t)},window:{GESTLOK_CHAT_CONFIG:{url:'https://irqeitzbfyerxcrogkyh.supabase.co',key:'test',entorno:'prueba'}},location:{hash:'#00000000-0000-0000-0000-000000000001'},fetch:async(url,opts)=>({ok:true,json:async()=>url.endsWith('_preparar')?(payload.push(JSON.parse(opts.body)),{ok:true,referencia:'00000000-1111-2222-3333-444444444444',total:32400}):fixture}),structuredClone,Intl,alert:()=>{throw Error('unexpected alert')},navigator:{},console};
  vm.runInNewContext(readFileSync(new URL('../public/chat/wai/menu/menu.js',import.meta.url),'utf8'),env);
  await new Promise(r=>setImmediate(r));
  all(ids.app).find(e=>e.attributes['aria-label']==='Agregar Pack 6 empanadas + 2 salsas').onclick();
