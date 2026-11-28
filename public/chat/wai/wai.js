@@ -742,13 +742,18 @@ function openDrawer(kind){
   const slot=node('div'),tabs=node('div',{class:'wai-config-tabs'});
   let host=null;
   function show(render){settingsPanel?.destruir();settingsPanel=null;if(host)host.waiSettings=null;host=node('div');slot.replaceChildren(host);render(host);}
-  const local=button('Datos del local',()=>show(h=>{settingsPanel=window.GestLokChatPanel.montar(h,{sb,embebido:true,waiSlug:slug});}),'btn');
-  const attention=button('Atención WAI',()=>show(h=>void renderAttentionSettings(h)),'btn primary');
-  const menu=button('Menú',()=>show(h=>void renderMenuSettings(h)),'btn');
-  const editor=button('Botones y respuestas',()=>show(h=>void renderCartaEditor(h)),'btn');
-  const excluded=button('Números excluidos',()=>show(h=>void renderWaiExclusions(h)),'btn');
-  tabs.append(local,attention,menu,editor,excluded);drawerBody.append(tabs,slot);
-  show(h=>void renderAttentionSettings(h));
+  const tab=(label,render)=>{const b=button(label,()=>{for(const x of tabs.querySelectorAll('button')){x.classList.remove('primary');x.setAttribute('aria-pressed','false');}b.classList.add('primary');b.setAttribute('aria-pressed','true');show(render);},'btn',{'aria-pressed':'false'});tabs.append(b);return b;};
+  const panel=section=>h=>{settingsPanel=window.GestLokChatPanel.montar(h,{sb,embebido:true,waiSlug:slug,waiSection:section});};
+  tab('Datos del local',panel('ajustes'));
+  const attention=tab('Atención WAI',h=>void renderAttentionSettings(h));
+  tab('Menú',h=>void renderMenuSettings(h));
+  if(portal?.administradora===true)tab('Precios y carta',h=>void renderPriceSettings(h));
+  tab('Bot y mensajes',panel('mensajes'));
+  tab('Botones y respuestas',h=>void renderCartaEditor(h));
+  tab('Números excluidos',h=>void renderWaiExclusions(h));
+  tab('Sincronización',h=>void renderBackupSettings(h,sessionLocal.id));
+  drawerBody.append(tabs,slot);
+  attention.click();
  }
  else{renderConnection();void refresh();}
 }
@@ -831,7 +836,7 @@ async function renderMenuSettings(host){
    const rows=products.map(p=>node('div',{class:'menu-product'},
      node('span',{class:'menu-dot '+(p.disponible?'on':'off'),'aria-hidden':'true'}),
      node('div',{class:'menu-product-name'},node('strong',{},p.nombre),p.nota?node('small',{},p.nota):null,
-       !p.vinculado?node('small',{class:'menu-pending'},'Sin precio asociado'):null),
+       data.administradora&&!p.vinculado?node('small',{class:'menu-pending'},'Sin precio asociado'):null),
      ctrl(p.disponible?'Apagar':'Encender',()=>void action('stock',{id:p.id,disponible:!p.disponible}),p.disponible?'off':'on'),
      node('span',{class:'menu-sr'},p.disponible?'Disponible':'Sin stock'),
      data.administradora?node('div',{class:'menu-row-admin'},ctrl('Editar',()=>edit(c,p),'admin'),ctrl('Quitar',()=>{if(confirm('¿Quitar '+p.nombre+' del menú de toda la empresa?'))void action('quitar_producto',{id:p.id});},'admin')):null));
@@ -841,6 +846,145 @@ async function renderMenuSettings(host){
   list.replaceChildren(...(cards.length?cards:[node('p',{class:'hint'},q?'No encontramos productos.':'Esta empresa todavía no tiene categorías de disponibilidad.')]));
  }
  await action('ver');
+}
+
+/* JPEG for the customer uses a complete, server-provided list. An old photo is
+ * kept in storage; never overlay a price of unknown position or leave a stale
+ * printed price in a generated image. */
+async function renderPricePhoto(page){
+ const rows=page.productos||[];
+ if(!rows.length)throw Error('No hay productos asociados a esta foto.');
+ const canvas=document.createElement('canvas'),w=1080,g=canvas.getContext('2d');
+ if(!g)throw Error('Este navegador no permite generar la carta.');
+ const wrap=(value,max)=>{const lines=[];let line='';for(const word of String(value).split(/\s+/)){const next=(line?line+' ':'')+word;if(g.measureText(next).width>max&&line){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);return lines;};
+ const plan=()=>{g.font='600 30px Arial';return rows.map(p=>({p,lines:wrap(p.nombre,650)}));};
+ const artwork={
+  almuerzos:['almuerzos',.51,.16,.47,.17],
+  empanadas_promos:['empanadas-promos',.72,.31,.16,.095],
+  empanadas_sabores:['empanadas-sabores',.12,.57,.36,.135],
+  pizzas_family:['pizzas-family',.44,.008,.51,.138],
+  pizzas_indi:['pizzas-indi-promos',.70,.042,.293,.218]
+ };
+ const known=/^mi gusto(?: \(prueba\))?$/i.test(String(sessionLocal.empresa||'').trim())?artwork[page.clave]:null;
+ let photo=null;
+ if(known){photo=await new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src='/chat/carta-wai/'+known[0]+'.jpg';});}
+ const banner=photo?210:0;
+ const layout=plan();const h=240+banner+layout.reduce((sum,r)=>sum+72+32*(r.lines.length-1),0);
+ if(h>12000)throw Error('Esta carta tiene demasiados productos para una sola foto.');
+ canvas.width=w;canvas.height=h;
+ g.fillStyle='#111110';g.fillRect(0,0,w,h);g.fillStyle='#d7b976';g.fillRect(45,30,w-90,4);
+ g.textAlign='center';g.font='700 43px Arial';g.fillStyle='#fff';g.fillText(sessionLocal.empresa||'Carta del comercio',w/2,94,w-96);
+ g.font='600 33px Arial';g.fillStyle='#d7b976';g.fillText(page.titulo,w/2,148,w-96);
+ if(photo){const [,x,y,cw,ch]=known;const sw=photo.naturalWidth*cw,sh=photo.naturalHeight*ch,scale=Math.min(900/sw,180/sh);const dw=sw*scale,dh=sh*scale;g.drawImage(photo,photo.naturalWidth*x,photo.naturalHeight*y,sw,sh,(w-dw)/2,172,dw,dh);}
+ g.textAlign='left';let y=200+banner;
+ for(const r of layout){
+  g.font='600 30px Arial';g.fillStyle='#f5f5f3';r.lines.forEach((line,i)=>g.fillText(line,48,y+32*i));
+  g.font='700 35px Arial';g.textAlign='right';g.fillStyle='#d7b976';g.fillText(new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2,minimumFractionDigits:0}).format(Number(r.p.precio)),w-48,y);
+  g.textAlign='left';y+=48+32*(r.lines.length-1);g.fillStyle='#393630';g.fillRect(48,y,w-96,1);y+=24;
+ }
+ g.textAlign='center';g.font='22px Arial';g.fillStyle='#d7b976';g.fillText('Disponibilidad según el stock de cada sucursal.',w/2,h-28);
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.83));
+ if(!blob||blob.size>2097152)throw Error('La foto generada excede el tamaño permitido.');
+ return blob;
+}
+async function renderPriceSettings(host){
+ const local=sessionLocal?.id,mine=generation,identity=Symbol();host.waiSettings=identity;
+ const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
+ const status=node('p',{class:'hint',role:'status'}),list=node('div',{class:'menu-categories'}),editor=node('div',{class:'menu-editor'});
+ host.replaceChildren(node('h2',{},'Precios y carta'),node('p',{class:'hint'},'Solo administración. Elegí si el precio cambia únicamente en este local o en toda la empresa, incluidos futuros locales. No modifica el stock. Si el producto ya figura en una foto, se genera una carta actualizada con sus precios; los nuevos artículos no se agregan a las fotos.'),status,editor,list);
+ let data=null,busy=false;
+ async function load(){try{data=await rpc('wai_precios',{p_sucursal:local});if(alive())paint();}catch(e){if(alive())status.textContent=e.message;}}
+ function paint(){
+  list.replaceChildren(...Object.entries((data?.precios||[]).reduce((acc,p)=>{(acc[p.categoria]??=[]).push(p);return acc;},Object.create(null))).map(([cat,rows])=>node('section',{class:'menu-category'},
+    node('div',{class:'menu-category-head','data-color':'azul'},node('h3',{},cat)),
+    node('div',{class:'menu-products'},rows.map(p=>node('div',{class:'menu-product'},node('div',{class:'menu-product-name'},node('strong',{},p.nombre),node('small',{},p.precio==null?'Sin precio':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(p.precio)))),button('Editar precio',()=>edit(p),'menu-control admin')))))));
+ }
+ function edit(p){
+  if(busy)return;
+  const input=node('input',{type:'number',min:0.01,max:100000000,step:'0.01',required:true,'aria-label':'Nuevo precio'});input.value=p.precio??'';
+  const scope=node('select',{'aria-label':'Aplicar precio'},node('option',{value:'local'},'Solo este local'),node('option',{value:'empresa'},'Toda la empresa (actuales y futuros locales)'));
+  const submit=node('button',{type:'submit',class:'btn primary'},'Guardar precio');
+  const form=node('form',{class:'menu-edit-form',onsubmit:async e=>{
+   e.preventDefault();if(busy||!alive())return;
+   const payload={id:p.id,precio:Number(input.value),alcance:scope.value};
+   if(!Number.isFinite(payload.precio)||payload.precio<=0)return;
+   busy=true;submit.disabled=true;status.textContent='Comprobando precios y fotos…';
+   try{
+    const plan=await rpc('wai_precios',{p_sucursal:local,p_accion:'preparar',p_datos:payload});
+    if(!alive())return;
+    const fotos=[];
+    for(const page of plan.fotos||[]){
+     status.textContent='Generando foto actualizada: '+page.titulo;
+     const blob=await renderPricePhoto(page);
+     if(!alive())return;
+     const bucket=sb.storage.from('gestlok-chat-cartas'),path=page.sucursal+'/'+crypto.randomUUID()+'.jpg';
+     const {error}=await bucket.upload(path,blob,{contentType:'image/jpeg',upsert:false});if(error)throw Error(error.message||'No se pudo actualizar la foto.');
+     fotos.push({sucursal:page.sucursal,clave:page.clave,url:bucket.getPublicUrl(path).data.publicUrl});
+    }
+    if(!alive())return;
+    data=await rpc('wai_precios',{p_sucursal:local,p_accion:'guardar',p_datos:{...payload,version:plan.version,fotos}});
+    if(alive()){editor.replaceChildren();paint();status.textContent='Precio guardado'+(payload.alcance==='empresa'?' para toda la empresa':' para este local')+(fotos.length?' y '+fotos.length+(fotos.length===1?' foto actualizada.':' fotos actualizadas.'):'.');}
+   }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar. Revisá la carta y volvé a intentar.';}
+   finally{busy=false;submit.disabled=false;}
+  }},node('h3',{},p.nombre),node('label',{},'Nuevo precio (ARS)',input),node('label',{},'Aplicar a',scope),node('p',{class:'hint'},'Las fotos asociadas se actualizan con este precio. Las promociones mantienen su precio propio, que también podés editar.'),submit,button('Cancelar',()=>{if(!busy)editor.replaceChildren();},'btn'));
+  editor.replaceChildren(form);form.scrollIntoView({block:'nearest'});input.focus();
+ }
+ await load();
+}
+
+async function renderBackupSettings(host,local){
+ const mine=generation,identity=Symbol();host.waiSettings=identity;
+ const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
+ const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
+ const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
+ const instructions=node('div',{class:'wai-setting-card'},node('strong',{},'Acceso de gestión · esta sucursal'),node('p',{class:'hint'},'El archivo de acceso abre solo el panel de este local. No contiene claves, no es un servidor de respaldo y no reemplaza el instalador.'),button('Descargar acceso del local',()=>{const url=new URL(portalHref(slug),location.origin).href;const html='<!doctype html><meta charset="utf-8"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>';const href=URL.createObjectURL(new Blob([html],{type:'text/html'}));const a=node('a',{href,download:'GESTLOK-WAI-'+slug+'.html'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);},'btn'));
+ host.replaceChildren(heading,instructions,node('p',{class:'hint'},'iPhone/iPad: abrí WAI en Safari y usá Compartir → Agregar a inicio. Es acceso de gestión, no un respaldo continuo.'),node('p',{class:'hint'},'Designá una PC Windows y un celular Android como respaldo de esta sucursal. Las demás computadoras y teléfonos ingresan con usuario y contraseña. Nunca reciben el servidor global.'),status,list,codeHost);
+ let busy=false;
+ const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
+ async function update(action='listar',id=null){
+  if(busy||!alive())return;busy=true;status.textContent='Consultando…';
+  try{
+   const d=await call(action,id);if(!alive())return;
+   if(action==='codigo'||action==='codigo_android'){
+    const android=action==='codigo_android';
+    const code=(android?'A':'')+(trialEnvironment()?'T-':'P-')+d.codigo;
+    const field=node('input',{type:'text',readonly:true,value:code,'aria-label':'Código de vinculación'});
+    codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},(android?'Android':'Windows')+' · Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en '+(android?'la aplicación Android':'el instalador de esta PC')+'. No compartas el código. Se usa una sola vez y únicamente para esta sucursal.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>codeHost.replaceChildren(),'btn')));
+    setTimeout(()=>{if(alive()&&codeHost.contains(field))codeHost.replaceChildren();},600000);
+    status.textContent='Código preparado.';return;
+   }
+   const isAdmin=d.administradora===true;
+   // Only expose the production installer after administration explicitly enables the feature.
+   const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-windows.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
+   const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-android.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
+   const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46190827551/artifacts/15280804187',target:'_blank',rel:'noopener noreferrer'},'Descargar Windows · ensayo'):null,
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46191215620/artifacts/15282006328',target:'_blank',rel:'noopener noreferrer'},'Descargar Android · ensayo'):null,
+    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver instaladores de Prueba (Windows)':'⬇ Descargar GESTLOK WAI para Windows'):null,
+    local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
+    local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver compilaciones Android de Prueba':'⬇ Descargar GESTLOK WAI para Android'):null,
+    local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
+    isAdmin&&!local&&d.habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
+     if(confirm(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?'))void update(d.android_habilitado?'deshabilitar_android':'habilitar_android');
+    },'btn'):null,
+    isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+     if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
+    },'btn'):null);
+   const cards=(d.equipos||[]).map(x=>{
+    const online=Date.parse(x.senal_at||'')>Date.now()-45000;
+    return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')+' · '+(x.tipo==='android'?'Android (respaldo 4)':'Windows (respaldo 3)')),
+      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando preparación del servidor central':online?'Respaldo en espera':'Equipo sin señal'),
+      node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
+      !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
+   });
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo local todavía deshabilitado. La atención central continúa sin cambios; la descarga autónoma aparece al aprobar y publicar el instalador.'),
+    
+    actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
+   status.textContent='';
+  }catch(e){if(alive())status.textContent=e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'El instalador autónomo aún no está habilitado para producción: faltan las pruebas físicas de respaldo. El servidor central sigue activo. No descargues Termux ni compartas las claves.';}
+  finally{busy=false;}
+ }
+ await update();
 }
 
 async function renderWaiExclusions(host){
@@ -895,7 +1039,7 @@ async function renderCartaEditor(host){
  try{
   let data=await rpc('wai_carta_editor',{p_sucursal:local});if(!alive())return;
   const list=node('div',{class:'wai-settings'}),status=node('p',{class:'hint',role:'status'});
-  const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'),button('Editar respuestas de atención',()=>void renderAttentionSettings(host),'btn'));
+  const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'));
   function show(){if(!alive())return;list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
   function edit(p){
    const title=node('input',{type:'text',maxlength:60,required:true,value:p?.titulo||''});
@@ -966,7 +1110,7 @@ async function renderAttentionSettings(host){
     const config={pregunta:title.value.trim(),bienvenida_auto:auto.checked,pedidos:orders.checked,agente_activo:agent.checked,seguimiento_min:Number(follow.value),cierre_auto:closeAuto.checked,cierre_min:Number(closeMinutes.value),opciones:fields.map(f=>({label:f.label.value.trim(),respuesta:f.answer.value.trim(),humano:f.person.checked,imagen_url:f.person.checked?'':f.photo.value()}))};
     await rpc('wai_atencion_config',{p_sucursal:local,p_config:config});if(me===generation&&host.waiSettings===identity){status.textContent='Configuración guardada para este local.';void refresh();}
    }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
-  }},node('h2',{},'Atención del comercio'),node('p',{class:'hint'},'Estas opciones sirven para productos, servicios, reservas o consultas. Cada local define su propia atención.'),node('label',{},'Pregunta o bienvenida',title),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Envía opciones seleccionables dentro de WhatsApp.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Ajustes → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Ajustes → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'Al confirmar el gerente, se envía la invitación opcional a reseñar. La conversación queda abierta durante 4 horas desde la invitación. El cliente puede hacer otro pedido o reportar un problema. Los reclamos pendientes no se cierran automáticamente. No se envían encuestas de entrega y el historial se conserva.'),node('h3',{},'Opciones personalizadas de WhatsApp'),node('label',{class:'wai-check'},auto,'Enviar menú personalizado al inicio si el asistente está desactivado'),node('p',{class:'hint'},'Prueba con selección nativa por encuesta. Elegí respuesta automática configurada o atención humana. No requiere IA paga.'),items,button('+ Agregar opción',add,'btn'),submit,status);
+  }},node('h2',{},'Atención del comercio'),node('p',{class:'hint'},'Estas opciones sirven para productos, servicios, reservas o consultas. Cada local define su propia atención.'),node('label',{},'Pregunta o bienvenida',title),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Envía opciones seleccionables dentro de WhatsApp.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'Al confirmar el gerente, se envía la invitación opcional a reseñar. La conversación queda abierta durante 4 horas desde la invitación. El cliente puede hacer otro pedido o reportar un problema. Los reclamos pendientes no se cierran automáticamente. No se envían encuestas de entrega y el historial se conserva.'),node('h3',{},'Opciones personalizadas de WhatsApp'),node('label',{class:'wai-check'},auto,'Enviar menú personalizado al inicio si el asistente está desactivado'),node('p',{class:'hint'},'Prueba con selección nativa por encuesta. Elegí respuesta automática configurada o atención humana. No requiere IA paga.'),items,button('+ Agregar opción',add,'btn'),submit,status);
   host.replaceChildren(form);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
@@ -1121,4 +1265,5 @@ setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();
 })();
+
 
