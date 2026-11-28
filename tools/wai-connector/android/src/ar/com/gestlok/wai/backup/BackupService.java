@@ -4,6 +4,7 @@ import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.os.*;
 import java.io.*;
+import java.lang.Process;
 import java.util.concurrent.TimeUnit;
 
 public final class BackupService extends Service {
