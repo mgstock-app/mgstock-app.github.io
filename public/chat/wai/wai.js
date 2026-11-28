@@ -1020,8 +1020,8 @@ async function authorize(id,cancel=false,tester=null){
  }catch(e){if(mine===generation){if(authorizationDraft)authorizationDraft.status.textContent=e.message;else drawerStatus.textContent=e.message;}}
  finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();}
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(selected){e.preventDefault();selection(null);}}});
 document.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(selected){e.preventDefault();selection(null);}}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
 setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.parse(im.dataset.expira)<=Date.now())im.remove();},1000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
