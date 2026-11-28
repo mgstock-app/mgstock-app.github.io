@@ -7,3 +7,4 @@
 - Se recuperan las cinco cartas fotografiadas de referencia cuando un local no tiene una carta propia. Los nuevos artículos de bebidas y postres tienen precio solo en el menú interactivo.
 - Futuro local: se vincula la foto registrada cuyos productos y precios coinciden; se evita heredar una foto desactualizada cuando no coincide.
 - Ajustes tiene una única navegación. Sincronización muestra acceso de gestión y el estado real del respaldo autónomo. Los instaladores Windows/Android de prueba del PR #651 no son instaladores comerciales; faltan ensayos físicos, firma de distribución Android y actualización del central. iOS es acceso de gestión, no servidor continuo. No se activa respaldo global.
+- Otros catálogos no gestionados por la botonera especial: la misma pantalla edita productos reales por nombre y categoría de la empresa, sin alterar otras empresas ni inventar productos faltantes. Los nuevos locales o artículos equivalentes heredan el precio general.

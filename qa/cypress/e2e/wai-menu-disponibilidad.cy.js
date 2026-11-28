@@ -9,7 +9,7 @@ window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'
  if(n==='gestlok_chat_wai_precios'){
   window.priceCalls.push(a);
   if(a.p_accion==='preparar')return {data:{version:'v1',fotos:[{sucursal:'local-ficticio',clave:'promos',titulo:'Promos',productos:[{nombre:'CP - Carne Picante',precio:a.p_datos.precio}]}]}};
-  return {data:{precios:[{id:'cp',nombre:'CP - Carne Picante',categoria:'Empanadas',precio:a.p_datos?.precio||4900}]}};
+  return {data:{precios:[{id:'cp',nombre:'CP - Carne Picante',categoria:'Empanadas',precio:a.p_datos?.precio||4900},{id:'especial',tipo:'producto',nombre:'Producto especial',categoria:'Otros',precio:1000}]}};
  }
  if(n==='gestlok_chat_wai_respaldo_panel')return {error:{message:'No disponible'}};
  if(n==='gestlok_chat_wai_menu_ajustes'){
@@ -67,7 +67,7 @@ describe('WAI · Menú y disponibilidad',()=>{
  it('creadora: prepara todas las fotos antes de guardar el precio de empresa',()=>{
   cy.viewport(1280,850);openMenu(true);
   cy.contains('button','Precios y carta').click();
-  cy.contains('button','Editar precio').click();
+  cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Editar precio').click());
   cy.get('[aria-label="Nuevo precio"]').clear().type('5900');
   cy.get('[aria-label="Aplicar precio"]').select('empresa');
   cy.contains('button','Guardar precio').click();
@@ -78,6 +78,14 @@ describe('WAI · Menú y disponibilidad',()=>{
    expect(save.p_datos).to.include({precio:5900,alcance:'empresa',version:'v1'});
    expect(save.p_datos.fotos).to.have.length(1);
   });
+ });
+ it('también edita productos de catálogos normales con el mismo alcance',()=>{
+  openMenu(true);cy.contains('button','Precios y carta').click();
+  cy.contains('.menu-product','Producto especial').within(()=>cy.contains('button','Editar precio').click());
+  cy.get('[aria-label="Nuevo precio"]').clear().type('1100');
+  cy.get('[aria-label="Aplicar precio"]').select('local');cy.contains('button','Guardar precio').click();
+  cy.contains('Precio guardado para este local').should('be.visible');
+  cy.window().then(win=>expect(win.priceCalls.find(x=>x.p_accion==='guardar').p_datos).to.include({id:'especial',tipo:'producto',precio:1100,alcance:'local'}));
  });
  it('el menú del cliente conserva los agotados visibles y no seleccionables, incluidos los sabores',()=>{
   cy.viewport(375,850);

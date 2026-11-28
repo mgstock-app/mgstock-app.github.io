@@ -906,7 +906,7 @@ async function renderPriceSettings(host){
   const submit=node('button',{type:'submit',class:'btn primary'},'Guardar precio');
   const form=node('form',{class:'menu-edit-form',onsubmit:async e=>{
    e.preventDefault();if(busy||!alive())return;
-   const payload={id:p.id,precio:Number(input.value),alcance:scope.value};
+   const payload={id:p.id,precio:Number(input.value),alcance:scope.value,...(p.tipo==='producto'?{tipo:'producto'}:{})};
    if(!Number.isFinite(payload.precio)||payload.precio<=0)return;
    busy=true;submit.disabled=true;status.textContent='Comprobando precios y fotos…';
    try{
