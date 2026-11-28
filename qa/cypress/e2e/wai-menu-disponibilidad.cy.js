@@ -60,8 +60,10 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.contains('button','Bot y mensajes').click();
   cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
   cy.contains('button','Sincronización').click();
-  cy.contains('button','Descargar acceso del local').should('be.visible');
-  cy.contains('El instalador autónomo aún no está habilitado para producción').should('be.visible');
+  cy.contains('a','Descargar acceso del local').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
+  cy.contains('a','Descargar acceso del local').invoke('attr','href').then(href=>{expect(decodeURIComponent(href)).to.contain('/wai/?local=mi-gusto-munro');expect(decodeURIComponent(href)).not.to.contain('centralKey');});
+  cy.contains('No pudimos consultar el estado del respaldo.').should('be.visible');
+  cy.contains('button','Reintentar').should('be.visible');
   cy.contains('button','Menú').click();cy.get('.menu-category').should('have.length',2);
  });
  it('creadora: prepara todas las fotos antes de guardar el precio de empresa',()=>{
@@ -99,3 +101,4 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.get('#modal').within(()=>{cy.get('[aria-label="Agregar Carne Picante"]').should('be.disabled');cy.get('[aria-label="Agregar Verdura"]').should('not.be.disabled').click();cy.contains('button','Agregar al pedido').should('not.be.disabled');});
  });
 });
+
