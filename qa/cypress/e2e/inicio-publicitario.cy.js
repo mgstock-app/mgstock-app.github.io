@@ -13,7 +13,7 @@ describe('Inicio publicitario', () => {
     cy.location('pathname').should('eq', '/');
     cy.get('h1').should('contain.text', 'Tus clientes piden solos por chat');
     cy.contains('a', 'Ingresar').should('have.attr', 'href', '/login/');
-    cy.contains('a', 'Registrarme').should('have.attr', 'href', '/login/#registrarme').and('have.css', 'color', 'rgb(255, 255, 255)');
+    cy.contains('a', 'Solicitar acceso').should('have.attr', 'href', '/#contacto').and('have.css', 'color', 'rgb(255, 255, 255)');
     cy.contains('a', 'Ver cómo funciona').should('have.css', 'color', 'rgb(255, 255, 255)');
     cy.contains('h2', 'Así funciona GESTLOK Chat').should('be.visible');
     // Se mueve solo: a los 6 s pasa al segundo cuadro.
@@ -79,7 +79,7 @@ describe('Inicio publicitario', () => {
     // El precio ya no se deriva: Emma lo dice e invita a registrarse.
     cy.get('#glh-emma-pregunta').type('¿Cuánto cuesta?{enter}');
     cy.get('.glh-emma-lista').should('contain.text', '$ 70.000 por mes para el primer local').and('contain.text', '$ 59.500').and('contain.text', '$ 150.000 por mes').and('contain.text', 'Local adicional (opcional): $ 50.000 por mes');
-    cy.contains('a', 'Registrarme y empezar').should('have.attr', 'href', '/login/#registrarme');
+    cy.get('.glh-emma-lista').contains('a', 'Solicitar acceso').should('have.attr', 'href', '/#contacto');
     cy.get('#glh-emma-pregunta').type('Hablar con una persona{enter}');
     cy.contains('button', 'Ir al formulario de contacto').click();
     cy.get('[role="dialog"]').should('not.exist');
@@ -162,10 +162,11 @@ describe('Inicio publicitario', () => {
   it('en el celular no se desborda', () => {
     cy.viewport(375, 812);
     cy.visit('/');
-    cy.contains('a', 'Registrarme').should('be.visible');
+    cy.contains('a', 'Solicitar acceso').should('be.visible');
     cy.window().then(win => {
       expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth + 1);
     });
   });
 });
+
 

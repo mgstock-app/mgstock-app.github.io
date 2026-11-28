@@ -1,7 +1,8 @@
 "use client";
 
-// Inicio publicitario de gestlok.com.ar: Ingresar/Registrarme, carrusel de micro apps,
+// Inicio publicitario de gestlok.com.ar: Ingresar/Contacto, carrusel de micro apps,
 // Contacto (el mensaje llega al panel de la creadora) y Emma, la asistente de la web.
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { EMMA_SALUDO, EMMA_SUGERENCIAS, normalizar, responderEmma } from "@/lib/gestlok-emma";
 
@@ -201,7 +202,7 @@ export function GestlokHome() {
         <div className="glh-top-in">
           <div className="glh-acceso">
             <a className="glh-btn glh-btn-borde" href="/login/">Ingresar</a>
-            <a className="glh-btn glh-btn-teal" href="/login/#registrarme">Registrarme</a>
+            <Link className="glh-btn glh-btn-teal" href="/#contacto">Solicitar acceso</Link>
           </div>
           <nav className="glh-nav" aria-label="Secciones">
             <a href="#como-funciona">Cómo funciona</a>
@@ -390,7 +391,7 @@ export function GestlokHome() {
               <div key={i} className={"glh-burbuja " + (m.de === "yo" ? "glh-yo" : "glh-ella")}>
                 <span>{m.texto}</span>
                 {m.demo ? <a className="glh-btn glh-btn-navy glh-btn-chico" href="/demo/">Abrir la demo</a> : null}
-                {m.registrarme ? <a className="glh-btn glh-btn-teal glh-btn-chico" href="/login/#registrarme">Registrarme y empezar</a> : null}
+                {m.registrarme ? <Link className="glh-btn glh-btn-teal glh-btn-chico" href="/#contacto">Solicitar acceso</Link> : null}
                 {m.contacto ? <button type="button" className="glh-btn glh-btn-navy glh-btn-chico" onClick={irAContacto}>Ir al formulario de contacto</button> : null}
               </div>
             ))}
@@ -421,3 +422,4 @@ export function GestlokHome() {
     </div>
   );
 }
+

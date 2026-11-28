@@ -1,0 +1,42 @@
+{
+  "auth": [
+    {
+      "actual": "    if (mode === 'up') { mode='in'; msg='Tu usuario lo habilita la administración.'; }",
+      "original": "    if (mode === 'up') window.GestLokRegistration?.mountSignup();"
+    },
+    {
+      "actual": "        : 'Ingresá con tu usuario y contraseña o con Google vinculado.';",
+      "original": "        : 'Iniciá sesión con Google para continuar.';"
+    },
+    {
+      "actual": "        const account=v('#au-email').trim().toLowerCase();\n        const { error } = await sb.auth.signInWithPassword({ email: window.GestlokLocalAccess?.emailFor(account)||account, password: v('#au-pass') });",
+      "original": "        const { error } = await sb.auth.signInWithPassword({ email: v('#au-email').trim().toLowerCase(), password: v('#au-pass') });"
+    },
+    {
+      "actual": "    email = String(session.user.email || '').toLowerCase();\n    if(session.user.app_metadata?.gestlok_local_managed===true){\n      const {data,error}=await sb.rpc('gestlok_chat_local_account_me');\n      if(attempt!==authGeneration)return;\n      if(!error&&data?.enabled){location.replace(data.plan==='wai'?'/wai/':'/chat/panel/');return;}\n      show('in','Esta cuenta de local no está habilitada. Consultá a la administración.',true);\n      return;\n    }",
+      "original": "    email = String(session.user.email || '').toLowerCase();"
+    },
+    {
+      "actual": "      } else if (f.id === 'au-up'){\n        if(f.closest('[data-mode]')?.hidden){show('in','La administración crea las cuentas.',true);return;}\n        if (v('#au-pass2')",
+      "original": "      } else if (f.id === 'au-up'){\n        if (v('#au-pass2')"
+    }
+  ],
+  "markup": [
+    {
+      "actual": "<div class=\"au-or\"><span>o con tu usuario</span></div>",
+      "original": "<div class=\"au-or\"><span>o con tu email</span></div>"
+    },
+    {
+      "actual": "<label for=\"au-email\">Usuario o email</label>",
+      "original": "<label for=\"au-email\">Email</label>"
+    },
+    {
+      "actual": "<input id=\"au-email\" type=\"text\" autocomplete=\"username\" autocapitalize=\"none\" required>",
+      "original": "<input id=\"au-email\" type=\"email\" autocomplete=\"email\" inputmode=\"email\" required>"
+    },
+    {
+      "actual": "<a href=\"/wai/?qr=1\" data-local-login-qr>Ingresar con QR</a>",
+      "original": "<a href=\"#\" data-au=\"up\">Crear mi cuenta</a>"
+    }
+  ]
+}
