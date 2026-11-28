@@ -40,23 +40,20 @@ let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
 const portalHref=s=>portalBase+'?local='+encodeURIComponent(s);
 function login(){
- const email=node('input',{type:'email',autocomplete:'email',required:true}),password=node('input',{type:'password',autocomplete:'current-password',required:true}),status=node('p',{role:'status',class:'hint'});
- const form=node('form',{onsubmit:async e=>{e.preventDefault();status.textContent='Ingresando…';submit.disabled=true;try{const r=await sb.auth.signInWithPassword({email:email.value.trim(),password:password.value});password.value='';if(r.error)throw Error(r.error.code==='email_not_confirmed'?'Confirmá tu correo o solicitá un nuevo enlace.':'Revisá el email y la contraseña.');await init();}catch(x){status.textContent=x.message;}finally{submit.disabled=false;}}});
- const submit=node('button',{class:'btn primary',type:'submit'},'Ingresar');
- form.append(node('label',{},'Email',email),node('label',{},'Contraseña',password),submit);
- const google=button('Ingresar con Google',async()=>{try{const r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+portalBase+(slug?'?local='+encodeURIComponent(slug):'')}});if(r.error)throw r.error;}catch{status.textContent='No se pudo iniciar con Google. Ingresá desde GESTLOK.';}});
- const resend=button('Reenviar confirmación de correo',async()=>{
-  if(!email.value.trim()||!email.checkValidity()){status.textContent='Escribí el email de tu cuenta.';return;}
-  resend.disabled=true;try{await sb.auth.resend({type:'signup',email:email.value.trim(),options:{emailRedirectTo:location.origin+portalBase}});status.textContent='Si la confirmación está pendiente, revisá tu correo y spam. No compartas el enlace.';}catch{status.textContent='No se pudo solicitar. Reintentá más tarde.';}finally{setTimeout(()=>resend.disabled=false,60000);}
- });
- access(trialPanel?'Ingresá al panel WAI de prueba':slug?'Ingresá al espacio del local':'Ingresá a GESTLOK WAI',trialEnvironment()?'Usá tu cuenta de prueba. El acceso se comprueba para esta sucursal.':slug?'Usá tu usuario y contraseña de GESTLOK. El acceso se comprueba para esta sucursal.':'Usá tu usuario y contraseña de GESTLOK. Vas a ver solo los locales que tenés autorizados.',google,form,resend,status,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
+ const title=trialPanel?'Ingresá al panel WAI de prueba':slug?'Ingresá al espacio del local':'Ingresá a GESTLOK WAI';
+ const form=window.GestlokLocalAccess.loginForm(sb,{plan:'wai',trial:trialEnvironment(),redirect:location.origin+portalBase+(slug?'?local='+encodeURIComponent(slug):''),onSignedIn:()=>void init()});
+ access(title,'Ingresá con el usuario y contraseña que te asignó la administración. Solo vas a acceder a tus locales autorizados.',form,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
 }
 async function init(){
  const mine=++generation;destroyed=false;clearInterval(navigatorTimer);
  try{
+  if(params.has('aprobar_qr')&&!trialEnvironment()){
+   if(await window.GestlokLocalAccess.approveRequested(sb,root))return;
+  }
   const {data,error}=await sb.auth.getUser();
   if(mine!==generation)return;
   if(error||!data?.user)return login();
+  if(!trialEnvironment()&&await window.GestlokLocalAccess.redirectManaged(sb,'wai'))return;
   const result=await rpc('wai_portal_inicio',{p_slug:slug});
   if(mine!==generation)return;
   portal=result;if(trialPanel&&result?.administradora!==true){access('Acceso exclusivo de administración','Este laboratorio está reservado a la administradora de GESTLOK.',button('Cerrar sesión',()=>void logout()),node('a',{href:'/login/'},'Volver al panel'));return;}const locals=Array.isArray(result?.locales)?result.locales:[];
@@ -219,7 +216,7 @@ function renderAdminDashboard(mine){
   alertBadge.textContent=healthKnown?String(noticed):'…';alertBadge.classList.toggle('warn',healthKnown&&noticed>0);
   if(tab==='locales')paintLocales();
  }
- dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,trialHost,connectionHost,confirmation);
+ dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/login/?admin_locales=1'},'Administrar accesos y locales'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,trialHost,connectionHost,confirmation);
  root.replaceChildren(dashboard);
  startAdminHealth(health,mine,central,(data,ok,latency=[])=>{
   if(!visible())return;healthKnown=ok;noticed=ok?new Set([...data.filter(r=>r.habilitada&&r.estado!=='conectado').map(r=>r.id),...latency.filter(r=>r.demora>0||r.inciertos>0).map(r=>r.id)]).size:0;
@@ -348,7 +345,7 @@ async function registerTrial(box){
 function clearPrivate(){
  generation++;resetOrderAlerts();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
-async function logout(){clearPrivate();await sb.auth.signOut();login();}
+async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function renderShell(){
  resetOrderAlerts();
  orderAlertScope='gestlok-wai-order-alerts:'+slug;
@@ -752,6 +749,7 @@ function openDrawer(kind){
   tab('Botones y respuestas',h=>void renderCartaEditor(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
   tab('Sincronización',h=>void renderBackupSettings(h,sessionLocal.id));
+  if(!trialEnvironment())tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id));
   drawerBody.append(tabs,slot);
   attention.click();
  }
@@ -1265,5 +1263,6 @@ setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();
 })();
+
 
 
