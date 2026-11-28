@@ -14,7 +14,7 @@ function harness(estado){
   const calls=[];
   const context={node,button,drawerKind:'conexion',connectionList:null,authorizationHost:null,authorizationDraft:null,riskHost:null,riesgo:null,riesgoBusy:false,
     drawerBody:node('main'),drawerStatus:node('p'),rows:[],chats:[],labels:{},portal:{administradora:false},connectionBusy:false,sessionLocal:{id:'local-1'},generation:1,
-    trialEnvironment:()=>false,time:()=>'',refresh:async()=>{},rpc:async(name,args)=>{calls.push({name,args});if(args?.p_accion==='aceptar')return {...estado,aceptado:true,aceptado_at:'2026-11-28T00:00:00Z'};return estado;}};
+    trialEnvironment:()=>false,time:()=>'',openDrawer:(...args)=>{context.drawerTarget=args},refresh:async()=>{},rpc:async(name,args)=>{calls.push({name,args});if(args?.p_accion==='aceptar')return {...estado,aceptado:true,aceptado_at:'2026-11-28T00:00:00Z'};return estado;}};
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf('function renderConnection(){'),source.indexOf("document.addEventListener('keydown'")),context);
   const find=(e,p)=>{if(!e||typeof e!=='object')return null;if(p(e))return e;for(const c of e.children||[]){const f=find(c,p);if(f)return f;}return null;};
@@ -33,13 +33,13 @@ test('el dueño acepta el riesgo de la conexión no oficial antes del QR',async(
   check.checked=true;check.onchange();assert.equal(accept.disabled,false);
   await accept.onclick();await h.tick();
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[1])),{name:'wai_riesgo',args:{p_sucursal:'local-1',p_accion:'aceptar'}});
-  assert.match(h.text(h.context.drawerBody),/aceptada por el dueño/);
+  assert.match(h.text(h.context.drawerBody),/Aceptación de conexión no oficial registrada/);
   assert.match(h.context.drawerStatus.textContent,/QR/);
 });
 test('el gerente ve el aviso pero no puede aceptar por el dueño',async()=>{
   const h=harness({aceptado:false,puede_aceptar:false});
   h.context.renderConnection();await h.tick();
-  assert.match(h.text(h.context.drawerBody),/El dueño del local tiene que aceptarlo/);
+  assert.match(h.text(h.context.drawerBody),/La persona responsable habilitada para este local tiene que aceptarlo/);
   assert.equal(h.find(h.context.drawerBody,e=>e.tag==='button'&&e.children[0]==='Aceptar y continuar'),null);
 });
 test('el servidor central se prepara sin cuadros del navegador y deja el archivo a mano',()=>{
@@ -48,4 +48,13 @@ test('el servidor central se prepara sin cuadros del navegador y deja el archivo
   assert.doesNotMatch(central,/\bconfirm\(/,'confirm() no aparece en el navegador integrado de Claude');
   assert.match(central,/Sí, preparar/);assert.match(central,/Descargar archivo/);assert.match(central,/Copiar contenido/);
   assert.match(central,/entorno:'produccion'/);assert.match(central,/\]\.filter\(Boolean\)\);/,'replaceChildren no debe recibir null');assert.doesNotMatch(central,/revokeObjectURL\(url\),1000/,'el enlace no se invalida enseguida');
+});
+
+test('Vincular permite cargar un número y muestra solo la línea activa al usuario',async()=>{
+ const h=harness({aceptado:false,puede_aceptar:true});
+ h.context.rows=[{id:'antiguo',numero:'+12025550100',habilitada:false,estado:'pausado'},{id:'nuevo',numero:'+12025550101',habilitada:true,estado:'sin_conector'}];
+ h.context.renderConnection();await h.tick();
+ const change=h.find(h.context.drawerBody,e=>e.tag==='button'&&e.children[0]==='Cargar o cambiar mi número de WhatsApp');
+ assert.ok(change);change.onclick();assert.deepEqual(JSON.parse(JSON.stringify(h.context.drawerTarget)),['config','cuenta']);
+ const visible=h.text(h.context.drawerBody);assert.match(visible,/\+12025550101/);assert.doesNotMatch(visible,/\+12025550100/);
 });

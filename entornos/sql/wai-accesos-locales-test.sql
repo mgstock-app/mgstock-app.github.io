@@ -14,10 +14,22 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',user_a,'email','qa-acceso-ficticio@accesos.gestlok.invalid','role','authenticated')::text,true);
  if gestlok_chat_private.wai_portal_nivel(local_a) is distinct from 'configurar' or (local_b is not null and gestlok_chat_private.nivel(local_b) is not null) then raise exception 'scope failed';end if;
  if public.gestlok_chat_panel_inicio()->>'habilitado'<>'false' then raise exception 'incorrect Chat plan';end if;
+ result:=public.gestlok_chat_wai_riesgo(local_a,'estado');
+ if not coalesce((result->>'puede_aceptar')::boolean,false) then raise exception 'managed WAI risk permission failed';end if;
+ result:=public.gestlok_chat_wai_riesgo(local_a,'aceptar');
+ if not coalesce((result->>'aceptado')::boolean,false) then raise exception 'managed WAI risk consent failed';end if;
+ if local_b is not null then
+  begin perform public.gestlok_chat_wai_riesgo(local_b,'aceptar');raise exception 'cross-local consent leak';exception when insufficient_privilege then null;end;
+ end if;
  result:=public.gestlok_chat_local_contact(local_a,'numero',null,'+12025550100');
  if result->>'numero'<> '+12025550100' then raise exception 'phone failed';end if;
  result:=public.gestlok_chat_local_contact(local_a,'numero',null,'+12025550101');
  if result->>'numero'<> '+12025550101' then raise exception 'replace failed';end if;
+ if not exists(select 1 from gestlok_chat_private.wai_central_lineas() l where l.sucursal=local_a and l.numero='+12025550101') then raise exception 'central discovery failed';end if;
+ if not exists(select 1 from jsonb_array_elements(public.gestlok_chat_wai_conexiones(local_a,'listar',null)) x where x->>'numero'='+12025550101' and (x->>'habilitada')::boolean) then raise exception 'local connection discovery failed';end if;
+ if local_b is not null then
+  begin perform public.gestlok_chat_wai_conexiones(local_b,'listar',null);raise exception 'cross-local connection leak';exception when insufficient_privilege then null;end;
+ end if;
  if (select count(*) from gestlok_chat_private.whatsapp_premium_habilitaciones h join gestlok_chat_private.wai_recepcion_prueba r on r.habilitacion_id=h.id and r.activo where h.tenant_id=t and h.local_id=loc and h.habilitada)<>1 then raise exception 'multiple lines';end if;
  if has_function_privilege('anon','public.gestlok_chat_local_qr_claim(uuid,text)','execute') or has_function_privilege('authenticated','public.gestlok_chat_local_qr_start()','execute') then raise exception 'QR service grants failed';end if;
  q:=public.gestlok_chat_local_qr_start();
@@ -33,9 +45,11 @@ begin
  perform public.gestlok_chat_local_account_admin(p_accion=>'editar',p_user=>user_a,p_plan=>'chat');
  perform set_config('request.jwt.claims',jsonb_build_object('sub',user_a,'email','qa-acceso-ficticio@accesos.gestlok.invalid','role','authenticated')::text,true);
  if gestlok_chat_private.wai_portal_nivel(local_a) is not null or public.gestlok_chat_panel_inicio()->>'habilitado'<>'true' then raise exception 'chat plan failed';end if;
+ begin perform public.gestlok_chat_wai_riesgo(local_a,'aceptar');raise exception 'Chat plan consent leak';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'email','kmu15lopez@gmail.com','role','authenticated')::text,true);
  perform public.gestlok_chat_local_account_admin(p_accion=>'editar',p_user=>user_a,p_enabled=>false);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',user_a,'email','qa-acceso-ficticio@accesos.gestlok.invalid','role','authenticated')::text,true);
  if gestlok_chat_private.nivel(local_a) is not null then raise exception 'revocation failed';end if;
+ begin perform public.gestlok_chat_wai_riesgo(local_a,'aceptar');raise exception 'disabled account consent leak';exception when insufficient_privilege then null;end;
 end$$;
-select 'PASS: acceso local, 1 número, QR secreto único, planes y revocación' result; rollback;
+select 'PASS: acceso local, consentimiento WAI, número y descubrimiento central, QR secreto, planes y revocación' result; rollback;
