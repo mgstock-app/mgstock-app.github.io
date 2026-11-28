@@ -283,3 +283,6 @@ a{color:#087a98}
 .wai-order-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:#fff4d6;border-bottom:2px solid #e0a13a;color:#583a00}
 .wai-order-notice strong,.wai-order-notice small{display:block}.wai-order-notice small{font-size:12px;margin-top:3px}.wai-order-notice button{flex-shrink:0}
 @media(max-width:520px){.wai-order-notice{padding:8px 10px;gap:6px}.wai-order-notice strong{font-size:14px}.wai-order-notice small{font-size:11px}.wai-order-notice button{font-size:12px;padding:7px 9px}}
+
+/* La nueva acción de avisos no debe sacar botones de pantalla en móviles. */
+@media(max-width:640px){.topbar{flex-wrap:wrap;gap:8px}.top-actions{flex-wrap:wrap;max-width:100%;width:100%;justify-content:space-between}.top-actions .toolbar-btn{min-height:40px;padding:8px 9px;font-size:12px}.top-actions .icon-btn{min-width:40px;min-height:40px}}
