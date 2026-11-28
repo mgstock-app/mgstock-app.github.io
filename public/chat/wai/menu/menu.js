@@ -39,8 +39,8 @@ function renderList(list){
  list.replaceChildren();
  const found=menu.productos.filter(p=>(selected==='Todas'||selected===p.categoria)&&normalize(p.nombre+' '+p.categoria).includes(normalize(query)));
  for(const category of new Set(found.map(p=>p.categoria))){
-  list.append(node('h3',{class:'category',text:category}),node('div',{class:'grid'},...found.filter(p=>p.categoria===category).map(p=>node('article',{class:'card'},
-   node('div',{},node('h3',{text:p.nombre}),node('span',{class:'price',text:money(p.precio)}),p.grupos.length?node('small',{text:'Personalizable'}):null),
+  list.append(node('h3',{class:'category',text:category}),node('div',{class:'grid'},...found.filter(p=>p.categoria===category).map(p=>node('article',{class:'card'+(p.habilitado===false||p.disponible===false?' unavailable':'')},
+   node('div',{},node('h3',{text:p.nombre}),p.precio!=null?node('span',{class:'price',text:money(p.precio)}):null,p.habilitado===false||p.disponible===false?node('span',{class:'stock-unavailable',text:p.motivo||'Sin stock'}):p.grupos.length?node('small',{text:'Personalizable'}):null),
    productStepper(p)))));
  }
  if(!found.length)list.append(node('p',{class:'empty',text:'No encontramos productos en esta búsqueda.'}));
@@ -51,29 +51,29 @@ function refreshCatalog(){
 function productStepper(p){
  const count=lines.filter(l=>l.id===p.id).length;
  const minus=btn('−',()=>{const i=lines.findLastIndex(l=>l.id===p.id);if(i>=0)lines.splice(i,1);refreshCatalog()},'');
- const plus=btn('+',()=>{if(lines.length>=5){alert('Podés elegir hasta 5 productos en este ensayo.');return;}if(p.grupos.length){choose(p);return;}lines.push({id:p.id,grupos:{},salsas_extra:{}});refreshCatalog()},'');
+ const plus=btn('+',()=>{if(p.habilitado===false||p.disponible===false)return;if(lines.length>=5){alert('Podés elegir hasta 5 productos en este ensayo.');return;}if(p.grupos.length){choose(p);return;}lines.push({id:p.id,grupos:{},salsas_extra:{}});refreshCatalog()},'');
  minus.setAttribute('aria-label','Quitar '+p.nombre);plus.setAttribute('aria-label','Agregar '+p.nombre);
- minus.disabled=count===0;plus.disabled=!!prepared||lines.length>=5;
+ minus.disabled=count===0;plus.disabled=p.habilitado===false||p.disponible===false||!!prepared||lines.length>=5;
  return node('div',{class:'step product-step'},minus,node('output',{text:count}),plus);
 }
 function choose(p,idx=-1){
- if(prepared)return;
+ if(prepared||p.habilitado===false||p.disponible===false)return;
  if(idx<0&&lines.length>=5){alert('Podés elegir hasta 5 productos en este ensayo.');return;}
  const l=idx>=0?structuredClone(lines[idx]):{id:p.id,grupos:Object.fromEntries(p.grupos.map(g=>[g.id,{}])),salsas_extra:{}};
  const content=node('div',{},node('p',{class:'muted',text:'Precio base: '+money(p.precio)}));
  const controls=[], groupViews=[];
  const action=btn('',()=>{if(!valid())return;if(idx>=0)lines[idx]=l;else lines.push(l);$('modal').close();refreshCatalog()},'primary');
- const valid=()=>p.grupos.every(g=>sum(l.grupos[g.id])===totalGroup(g));
+ const valid=()=>p.grupos.every(g=>sum(l.grupos[g.id])===totalGroup(g)&&!g.valores.some(v=>v.disponible===false&&l.grupos[g.id]?.[v.id]))&&!p.grupos.find(g=>g.id==='salsas')?.valores.some(v=>v.disponible===false&&l.salsas_extra[v.id]);
  function group(title,values,selection,target,extraPrice=null){
   const counter=node('span',{}), box=node('section',{class:'group'},node('div',{class:'group-title'},node('strong',{text:title}),counter));
   groupViews.push(()=>{counter.textContent=target===null?sum(selection)+' adicionales':sum(selection)+' de '+target;});
   for(const v of values){
    const minus=btn('−',()=>{const n=(selection[v.id]||0)-1;if(n>0)selection[v.id]=n;else delete selection[v.id];refresh()},'');
-   const plus=btn('+',()=>{if(sum(selection)>=(target===null?10:target))return;selection[v.id]=(selection[v.id]||0)+1;refresh()},'');
+   const plus=btn('+',()=>{if(v.disponible===false)return;if(sum(selection)>=(target===null?10:target))return;selection[v.id]=(selection[v.id]||0)+1;refresh()},'');
    minus.setAttribute('aria-label','Quitar '+v.nombre);plus.setAttribute('aria-label','Agregar '+v.nombre);
    const qty=node('output',{});const extra=extraPrice??Number(v.extra||0);
-   box.append(node('div',{class:'option'},node('div',{},node('span',{text:v.nombre}),extra?node('small',{text:'+'+money(extra)}):null),node('div',{class:'step'},minus,qty,plus)));
-   controls.push(()=>{qty.textContent=selection[v.id]||0;minus.disabled=!selection[v.id];plus.disabled=sum(selection)>=(target===null?10:target)||(target===null&&(selection[v.id]||0)>=9);});
+   box.append(node('div',{class:'option'},node('div',{},node('span',{text:v.nombre}),v.disponible===false?node('small',{class:'stock-unavailable',text:'Sin stock'}):null,extra?node('small',{text:'+'+money(extra)}):null),node('div',{class:'step'},minus,qty,plus)));
+   controls.push(()=>{qty.textContent=selection[v.id]||0;minus.disabled=!selection[v.id];plus.disabled=v.disponible===false||sum(selection)>=(target===null?10:target)||(target===null&&(selection[v.id]||0)>=9);});
   }
   content.append(box);
  }
@@ -109,6 +109,8 @@ function showPrepared(){
  open('Confirmación',box);$('app').replaceChildren(node('div',{class:'empty'},node('h2',{text:'Selección preparada'}),btn('Volver a WhatsApp',showPrepared,'primary')));
 }
 (async()=>{
- if(!cfg||!['prueba','testing'].includes(cfg.entorno)||!/^[-a-f0-9]{36}$/i.test(token)){errorPage('Abrí el acceso que te envió el comercio por WhatsApp.');return;}
+ const isTrial=cfg?.url==='https://irqeitzbfyerxcrogkyh.supabase.co'&&['prueba','testing'].includes(cfg.entorno);
+ const isProduction=cfg?.url==='https://vgsepaaewbctjsjcpeta.supabase.co'&&(!cfg.entorno||cfg.entorno==='produccion');
+ if((!isTrial&&!isProduction)||!/^[-a-f0-9]{36}$/i.test(token)){errorPage('Abrí el acceso que te envió el comercio por WhatsApp.');return;}
  try{menu=await rpc('gestlok_chat_wai_menu',{p_token:token});if(!menu.ok){errorPage(menu.error);return;}if(!menu.productos?.length){errorPage('No hay productos disponibles. Consultá al local.');return;}$('local').textContent=menu.local||'Carta interactiva';render();}catch(e){errorPage(e.message||'Revisá la conexión y recargá.');}
 })();

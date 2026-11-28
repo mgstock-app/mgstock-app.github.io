@@ -286,3 +286,26 @@ a{color:#087a98}
 
 /* La nueva acción de avisos no debe sacar botones de pantalla en móviles. */
 @media(max-width:640px){.topbar{flex-wrap:wrap;gap:8px}.top-actions{flex-wrap:wrap;max-width:100%;width:100%;justify-content:space-between}.top-actions .toolbar-btn{min-height:40px;padding:8px 9px;font-size:12px}.top-actions .icon-btn{min-width:40px;min-height:40px}}
+
+/* Compact availability board: GESTLOK cards with the local's category colors. */
+.wai-config-tabs{flex-wrap:wrap}
+.wai-menu-settings{padding:18px;max-width:780px;margin:auto;color:#17334c;display:grid;gap:12px}
+.menu-intro{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.menu-intro h2,.menu-intro p{margin:0}.menu-intro h2{font-size:24px}.menu-intro p{font-size:13px;color:#587087}
+.menu-legend{display:flex;gap:7px;align-items:center;font-size:12px;color:#425a70}.menu-legend .menu-dot:not(:first-child){margin-left:10px}
+.menu-search{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.menu-search input{flex:1;min-width:180px;max-width:380px;border:1px solid #bbccd9;border-radius:9px;padding:10px;font:inherit;background:#fff;color:inherit}
+.menu-toolbar{display:flex;gap:8px;flex-wrap:wrap}.menu-status{margin:0;min-height:1em;font-size:13px;color:#1b5d77}
+.menu-categories{display:grid;gap:12px}.menu-category{background:#fff;border:1px solid #dbe6ee;border-radius:12px;overflow:hidden;box-shadow:0 2px 5px #17334c08}
+.menu-category-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 13px;color:white;background:#3478a8}
+.menu-category-head h3{margin:0;font-size:14px;font-weight:750}.menu-count{font-size:12px;font-weight:650;background:#0002;padding:3px 8px;border-radius:20px}
+.menu-category-head[data-color=celeste]{background:#047cae}.menu-category-head[data-color=naranja]{background:#b85b04}.menu-category-head[data-color=brillante]{background:#176fba}.menu-category-head[data-color=rojo]{background:#d41f2a}.menu-category-head[data-color=verde]{background:#17734e}.menu-category-head[data-color=violeta]{background:#7753a6}
+.menu-category-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:9px 12px;border-bottom:1px solid #e4edf3;background:#f7fafc}
+.menu-control{font:600 12px/1.2 system-ui,sans-serif;border:1px solid #bbcbd5;background:#fff;color:#244662;border-radius:6px;padding:7px 10px;min-height:32px;cursor:pointer;white-space:nowrap}
+.menu-control.on{background:#e3f5e7;border-color:#87c896;color:#176238}.menu-control.off{background:#fce9e9;border-color:#e7a2a2;color:#a42525}.menu-control.admin{background:#fff;border-color:#c5d6e5;color:#28516d}.menu-control:disabled{opacity:.5;cursor:wait}.menu-control:focus-visible{outline:3px solid #87b9df;outline-offset:2px}
+.menu-products{padding:0 12px}.menu-product{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid #e7edf2;padding:7px 0;min-height:43px}.menu-product:last-child{border-bottom:0}
+.menu-product-name{min-width:0;max-width:min(76%,480px);display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 6px;font-size:13px}.menu-product-name strong{line-height:1.35;font-weight:600;overflow-wrap:anywhere}.menu-product-name small{color:#627687;font-size:11px}.menu-product-name small.menu-pending{color:#92550c}
+.menu-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:0 0 10px;background:#a7b4be;box-shadow:0 0 0 2px #e4e9ed}.menu-dot.on{background:#36a25b;box-shadow:0 0 0 2px #d7eedc}.menu-dot.off{background:#de4141;box-shadow:0 0 0 2px #f8dcdc}
+.menu-row-admin{display:flex;gap:5px;margin-left:auto}.menu-row-admin .menu-control{padding:5px 8px;min-height:28px}
+.menu-editor:empty{display:none}.menu-edit-form{background:#fff;border:1px solid #c9d9e5;border-radius:10px;padding:13px;display:grid;gap:10px}.menu-edit-form h3{margin:0}.menu-edit-form label{display:grid;gap:5px;font-size:13px;font-weight:650}.menu-edit-form input,.menu-edit-form select{border:1px solid #bbcad6;border-radius:7px;padding:9px;min-width:0;max-width:100%;font:inherit;background:white;color:inherit}
+.menu-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:540px){.wai-menu-settings{padding:12px}.menu-product-name{max-width:calc(100% - 107px)}.menu-row-admin{margin-left:18px}.menu-category-actions{padding:8px}.menu-products{padding:0 9px}.menu-control{min-height:36px}.menu-product{gap:6px}.menu-search input{max-width:none}.menu-category-head h3{font-size:13px}}
