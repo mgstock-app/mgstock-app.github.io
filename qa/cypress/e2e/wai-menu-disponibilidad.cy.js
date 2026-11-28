@@ -4,15 +4,21 @@ window.catalogData={administradora:${admin},gestionado:true,categorias:[
  {id:'emp',nombre:'Empanadas',color:'naranja',orden:50,productos:[
  {id:'cp',nombre:'CP - Carne Picante',nota:'',disponible:true,vinculado:true,orden:10},{id:'cs',nombre:'CS - Carne Suave',nota:'',disponible:true,vinculado:true,orden:20}]},
  {id:'beb',nombre:'Bebidas',color:'rojo',orden:80,productos:[{id:'coca',nombre:'Coca Cola 354cc',nota:'',disponible:false,vinculado:true,orden:10}]}]};
-window.menuCalls=[];
-window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),onAuthStateChange(){}},rpc:async(n,a)=>{
+window.menuCalls=[];window.priceCalls=[];window.uploads=[];
+window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),getSession:async()=>({data:{session:{user:{id:'ficticio'}}}}),onAuthStateChange(){}},storage:{from(){return{upload:async(path,blob)=>{window.uploads.push({path,type:blob.type});return {error:null};},getPublicUrl:path=>({data:{publicUrl:'https://example.invalid/'+path}})}}},rpc:async(n,a)=>{
+ if(n==='gestlok_chat_wai_precios'){
+  window.priceCalls.push(a);
+  if(a.p_accion==='preparar')return {data:{version:'v1',fotos:[{sucursal:'local-ficticio',clave:'promos',titulo:'Promos',productos:[{nombre:'CP - Carne Picante',precio:a.p_datos.precio}]}]}};
+  return {data:{precios:[{id:'cp',nombre:'CP - Carne Picante',categoria:'Empanadas',precio:a.p_datos?.precio||4900},{id:'especial',tipo:'producto',nombre:'Producto especial',categoria:'Otros',precio:1000}]}};
+ }
+ if(n==='gestlok_chat_wai_respaldo_panel')return {error:{message:'No disponible'}};
  if(n==='gestlok_chat_wai_menu_ajustes'){
  window.menuCalls.push(a);
  if(a.p_accion==='stock'){for(const c of catalogData.categorias)for(const p of c.productos)if(p.id===a.p_datos.id)p.disponible=a.p_datos.disponible;}
  if(a.p_accion==='stock_categoria'){catalogData.categorias.find(c=>c.id===a.p_datos.categoria_id).productos.forEach(p=>p.disponible=a.p_datos.disponible);}
  return {data:catalogData};
  }
- return {data:({gestlok_chat_wai_portal_inicio:{locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',nivel:'configurar'}],piloto_disponible:true},gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:[]}})[n]};
+ return {data:({gestlok_chat_wai_portal_inicio:{administradora:${admin},locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',nivel:'configurar'}],piloto_disponible:true},gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:[]},gestlok_chat_panel_config:{nivel:'configurar',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',medios_pago:[],mensajes:{},dias_apertura:[1,2,3,4,5,6,7]},gestlok_chat_panel_catalogo:{categorias:[],productos:[]}})[n]};
 }}}};
 `;
 function openMenu(admin=false){
@@ -45,6 +51,41 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.contains('button','Cancelar').click();
   cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Editar').click());
   cy.get('.menu-edit-form').within(()=>cy.get('[aria-label="Nombre"]').should('have.value','CP - Carne Picante'));
+ });
+ it('usuario: una sola configuración, botonera sin precios y descarga separada',()=>{
+  cy.viewport(375,850);openMenu();
+  cy.contains('button','Precios y carta').should('not.exist');
+  cy.contains('button','Datos del local').click();
+  cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
+  cy.contains('button','Bot y mensajes').click();
+  cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
+  cy.contains('button','Sincronización').click();
+  cy.contains('button','Descargar acceso del local').should('be.visible');
+  cy.contains('El instalador autónomo aún no está habilitado para producción').should('be.visible');
+  cy.contains('button','Menú').click();cy.get('.menu-category').should('have.length',2);
+ });
+ it('creadora: prepara todas las fotos antes de guardar el precio de empresa',()=>{
+  cy.viewport(1280,850);openMenu(true);
+  cy.contains('button','Precios y carta').click();
+  cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Editar precio').click());
+  cy.get('[aria-label="Nuevo precio"]').clear().type('5900');
+  cy.get('[aria-label="Aplicar precio"]').select('empresa');
+  cy.contains('button','Guardar precio').click();
+  cy.contains('Precio guardado para toda la empresa y 1 foto actualizada.').should('be.visible');
+  cy.window().then(win=>{
+   expect(win.uploads).to.have.length(1);expect(win.uploads[0].type).to.eq('image/jpeg');
+   const save=win.priceCalls.find(x=>x.p_accion==='guardar');
+   expect(save.p_datos).to.include({precio:5900,alcance:'empresa',version:'v1'});
+   expect(save.p_datos.fotos).to.have.length(1);
+  });
+ });
+ it('también edita productos de catálogos normales con el mismo alcance',()=>{
+  openMenu(true);cy.contains('button','Precios y carta').click();
+  cy.contains('.menu-product','Producto especial').within(()=>cy.contains('button','Editar precio').click());
+  cy.get('[aria-label="Nuevo precio"]').clear().type('1100');
+  cy.get('[aria-label="Aplicar precio"]').select('local');cy.contains('button','Guardar precio').click();
+  cy.contains('Precio guardado para este local').should('be.visible');
+  cy.window().then(win=>expect(win.priceCalls.find(x=>x.p_accion==='guardar').p_datos).to.include({id:'especial',tipo:'producto',precio:1100,alcance:'local'}));
  });
  it('el menú del cliente conserva los agotados visibles y no seleccionables, incluidos los sabores',()=>{
   cy.viewport(375,850);
