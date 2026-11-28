@@ -18,7 +18,7 @@ describe('GESTLOK: ingreso móvil aprobado',()=>{
     cy.get('#auth .au-cover').should('contain.text','Tu negocio, en orden.');
     cy.get('#au-in h1').should('have.text','Bienvenido a GestLok');
     cy.get('#au-in .gbtn').should('be.visible');
-    cy.get('#au-email').should('be.visible').and('have.attr','autocomplete','email');
+    cy.get('#au-email').should('be.visible').and('have.attr','autocomplete','username');
     cy.get('#au-pass').should('be.visible').and('have.attr','type','password');
     cy.get('#au-in button[type="submit"]').should('be.visible');
     cy.get('#au-demo-link').should('be.visible').and('have.attr','href','/conocer/#video').and('contain.text','Plan Scanner');
@@ -43,3 +43,4 @@ describe('GESTLOK: ingreso móvil aprobado',()=>{
     cy.get('#au-in').should('be.visible');
   });
 });
+

@@ -11,7 +11,7 @@ type Tema = { claves: RegExp; texto: string; contacto?: boolean; registrarme?: b
 export const PRECIOS = { cuota: 70000, premium: 150000, localAdicional: 50000, adaptacion: 50000, descuentoPrimerMes: 15 } as const;
 const pesos = (n: number) => "$ " + Math.round(n).toLocaleString("es-AR");
 const PRIMER_MES = pesos(PRECIOS.cuota * (100 - PRECIOS.descuentoPrimerMes) / 100);
-const CIERRE = " ¿Arrancamos? Tocá «Registrarme», elegí GESTLOK Chat y en pocos minutos tu comercio queda en revisión.";
+const CIERRE = " ¿Arrancamos? Dejanos tu consulta en Contacto. La administración habilita tu local y te entrega el usuario y contraseña.";
 
 export const EMMA_SALUDO =
   "¡Hola! Soy Emma, la asistente de GESTLOK. Te cuento cómo funcionan GESTLOK Chat y GESTLOK WAI, qué le puede servir a tu comercio y cómo empezar. ¿En qué te ayudo?";
@@ -21,7 +21,7 @@ export const EMMA_SUGERENCIAS = [
   "¿Cómo funciona?",
   "Quiero ver la demo",
   "¿Cuánto cuesta?",
-  "¿Cómo me registro?",
+  "¿Cómo solicito acceso?",
   "Hablar con una persona",
 ] as const;
 
@@ -59,11 +59,11 @@ const TEMAS: Tema[] = [
     texto: "Vos podés cargar tu carta solo, incluso desde un PDF o una foto. Si preferís no ocuparte, por " + pesos(PRECIOS.adaptacion) +
       " (una sola vez, opcional) dejamos todo listo: carta, precios, promos, mensajes y el asistente adaptados a tu local." + CIERRE, registrarme: true },
   { claves: /(registr|crear (una |mi )?cuenta|darme de alta|\balta\b|empezar|comenzar|como (lo )?uso|contratar|quiero (el|probar|usarlo))/,
-    texto: "Es simple: 1) tocá «Registrarme» y creá tu cuenta con tu email; 2) elegí «GESTLOK Chat» y escribí el nombre de tu comercio y el rubro; " +
-      "3) revisamos tu comercio y te lo activamos; 4) cargás tu carta y compartís el link o el QR con tus clientes. El primer mes tiene " +
+    texto: "Es simple: 1) escribinos en Contacto e indicá tu comercio, rubro y plan; 2) la administración habilita el local y te entrega el usuario y contraseña; " +
+      "3) ingresá, configurá tu carta y compartí el link o QR con tus clientes. El primer mes tiene " +
       PRECIOS.descuentoPrimerMes + "% de descuento.", registrarme: true },
   { claves: /(ingres|entrar|login|iniciar sesion|contrasena|clave|olvide)/,
-    texto: "Si ya tenés cuenta, tocá «Ingresar» arriba. Ahí también podés recuperar tu contraseña con «Olvidé mi contraseña»." },
+    texto: "Si ya tenés una cuenta habilitada, ingresá con tu usuario y contraseña. Google se vincula desde tu panel. Si olvidaste tu contraseña de local, pedile una nueva a la administración." },
   { claves: /(como funciona|que hace|funciones|paso a paso)/,
     texto: "Tu cliente abre el chat de tu local, toca «Hacer un pedido», arma su pedido con la carta y las promos, y lo envía. Te llega al panel con aviso sonoro, lo confirmás y el cliente sigue el estado en vivo. Más arriba, en «Así funciona», están las pantallas reales, y en la demo lo podés probar vos.", demo: true },
   { claves: /(\bqr\b|codigo|cartel|mesa|vidriera|instagram|whatsapp)/,
@@ -100,3 +100,4 @@ export function responderEmma(pregunta: string): RespuestaEmma {
   if (!tema) return { texto: NO_SE, contacto: true };
   return { texto: tema.texto, contacto: tema.contacto, registrarme: tema.registrarme, demo: tema.demo };
 }
+
