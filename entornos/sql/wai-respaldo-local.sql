@@ -30,6 +30,13 @@ create table if not exists gestlok_chat_private.wai_respaldo_turnos(
  dispositivo_id uuid not null references gestlok_chat_private.wai_respaldo_dispositivos(id),
  instancia uuid not null, vence_at timestamptz not null
 );
+-- A store designates at most one Windows PC and one Android phone. Old
+-- Windows enrollments remain valid; ordinary web/app logins aren't enrollments.
+alter table gestlok_chat_private.wai_respaldo_control add column if not exists android_habilitado boolean not null default false;
+alter table gestlok_chat_private.wai_respaldo_codigos add column if not exists tipo text not null default 'windows' check(tipo in ('windows','android'));
+alter table gestlok_chat_private.wai_respaldo_dispositivos add column if not exists tipo text not null default 'windows' check(tipo in ('windows','android'));
+create unique index if not exists wai_respaldo_un_equipo_por_tipo on gestlok_chat_private.wai_respaldo_dispositivos(sucursal_id,tipo)
+ where aprobado and revocado_at is null;
 do $$declare t text;begin
  foreach t in array array['wai_respaldo_control','wai_respaldo_codigos','wai_respaldo_dispositivos','wai_respaldo_llaves','wai_respaldo_turnos'] loop
   execute format('alter table gestlok_chat_private.%I enable row level security',t);
@@ -42,10 +49,13 @@ revoke all on function gestlok_chat_private.wai_respaldo_hash(text) from public,
 create or replace function gestlok_chat_private.wai_respaldo_habilitado() returns boolean language sql stable set search_path='' as
  $$select coalesce((select habilitado from gestlok_chat_private.wai_respaldo_control where id),false) and coalesce((select habilitado from gestlok_chat_private.wai_piloto_entorno where id),false)$$;
 revoke all on function gestlok_chat_private.wai_respaldo_habilitado() from public,anon,authenticated;
+create or replace function gestlok_chat_private.wai_respaldo_android_habilitado() returns boolean language sql stable set search_path='' as
+ $$select gestlok_chat_private.wai_respaldo_habilitado() and coalesce((select android_habilitado from gestlok_chat_private.wai_respaldo_control where id),false)$$;
+revoke all on function gestlok_chat_private.wai_respaldo_android_habilitado() from public,anon,authenticated;
 -- One admin/owner-authorized code, expires in 10 minutes. No credential is returned by listar.
 create or replace function public.gestlok_chat_wai_respaldo_panel(p_sucursal uuid default null,p_accion text default 'listar',p_dispositivo uuid default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare a boolean; k text; u uuid:=auth.uid(); n text; d gestlok_chat_private.wai_respaldo_dispositivos;
+declare a boolean; k text; u uuid:=auth.uid(); n text; plataforma text; d gestlok_chat_private.wai_respaldo_dispositivos;
 begin
  if u is null then raise exception 'Sin permiso' using errcode='42501';end if;
  a:=gestlok_chat_private.es_creadora_chat();
@@ -58,20 +68,29 @@ begin
  if p_accion in ('habilitar','deshabilitar') then
   if not a then raise exception 'Solo administración' using errcode='42501';end if;
   update gestlok_chat_private.wai_respaldo_control set habilitado=(p_accion='habilitar') where id;
- elsif p_accion='codigo' then
+ elsif p_accion in ('habilitar_android','deshabilitar_android') then
+  if not a then raise exception 'Solo administración' using errcode='42501';end if;
+  update gestlok_chat_private.wai_respaldo_control set android_habilitado=(p_accion='habilitar_android') where id;
+ elsif p_accion in ('codigo','codigo_android') then
+  plataforma:=case when p_accion='codigo_android' then 'android' else 'windows' end;
+  if plataforma='android' and not gestlok_chat_private.wai_respaldo_android_habilitado() then raise exception 'Respaldo Android no habilitado';end if;
   if not gestlok_chat_private.wai_respaldo_habilitado() or p_sucursal is null or not exists(select 1 from gestlok_chat_private.wai_central_lineas() where sucursal=p_sucursal) then raise exception 'Respaldo no habilitado para este local';end if;
-  perform pg_advisory_xact_lock(hashtextextended('wai-local-code:'||p_sucursal::text||':'||u::text,0));
+  perform pg_advisory_xact_lock(hashtextextended('wai-local-code:'||p_sucursal::text||':'||u::text||':'||plataforma,0));
   -- A fresh code supersedes earlier codes from this owner/local.
-  delete from gestlok_chat_private.wai_respaldo_codigos where vence_at<=clock_timestamp() or (sucursal_id=p_sucursal and creado_por=u);
+  delete from gestlok_chat_private.wai_respaldo_codigos where vence_at<=clock_timestamp() or (sucursal_id=p_sucursal and creado_por=u and tipo=plataforma);
   k=encode(extensions.gen_random_bytes(32),'hex');
-  insert into gestlok_chat_private.wai_respaldo_codigos values(gestlok_chat_private.wai_respaldo_hash(k),p_sucursal,u,clock_timestamp()+interval '10 minutes');
-  return jsonb_build_object('codigo',k,'vence_segundos',600);
+  insert into gestlok_chat_private.wai_respaldo_codigos(codigo_hash,sucursal_id,creado_por,vence_at,tipo) values(gestlok_chat_private.wai_respaldo_hash(k),p_sucursal,u,clock_timestamp()+interval '10 minutes',plataforma);
+  return jsonb_build_object('codigo',k,'vence_segundos',600,'tipo',plataforma);
  elsif p_accion in ('aprobar','revocar') then
   perform 1 from gestlok_chat_private.wai_servidor_central where id for update;
   select * into d from gestlok_chat_private.wai_respaldo_dispositivos where id=p_dispositivo and (a and p_sucursal is null or sucursal_id=p_sucursal) for update;
   if not found then raise exception 'Dispositivo no autorizado' using errcode='42501';end if;
   if p_accion='aprobar' then
    if not a or d.revocado_at is not null or not gestlok_chat_private.wai_respaldo_habilitado() or not exists(select 1 from gestlok_chat_private.wai_central_lineas() where sucursal=d.sucursal_id) then raise exception 'Solo administración puede aprobar un equipo de un local activo' using errcode='42501';end if;
+   if d.tipo='android' and not gestlok_chat_private.wai_respaldo_android_habilitado() then raise exception 'Respaldo Android no habilitado';end if;
+   if exists(select 1 from gestlok_chat_private.wai_respaldo_dispositivos x where x.sucursal_id=d.sucursal_id and x.tipo=d.tipo and x.id<>d.id and x.aprobado and x.revocado_at is null) then
+    raise exception 'Ya existe un equipo aprobado de este tipo. Revocá el anterior primero.';
+   end if;
    update gestlok_chat_private.wai_respaldo_dispositivos set aprobado=true where id=d.id;
   else
    update gestlok_chat_private.wai_respaldo_dispositivos set revocado_at=clock_timestamp(),aprobado=false where id=d.id;
@@ -81,8 +100,8 @@ begin
     where exists(select 1 from gestlok_chat_private.wai_respaldo_turnos t where t.dispositivo_id=d.id and t.habilitacion_id=w.habilitacion_id and t.instancia=w.central_instancia and t.vence_at>clock_timestamp());
   end if;
  elsif p_accion is distinct from 'listar' then raise exception 'Acción inválida';end if;
- return jsonb_build_object('habilitado',gestlok_chat_private.wai_respaldo_habilitado(),'administradora',a,
- 'equipos',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'sucursal',x.sucursal_id,'local',s.nombre,'empresa',e.nombre_publico,'nombre',x.nombre,'aprobado',x.aprobado,'revocado',x.revocado_at is not null,'senal_at',x.senal_at,
+ return jsonb_build_object('habilitado',gestlok_chat_private.wai_respaldo_habilitado(),'administradora',a,'android_habilitado',gestlok_chat_private.wai_respaldo_android_habilitado(),
+ 'equipos',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'sucursal',x.sucursal_id,'local',s.nombre,'empresa',e.nombre_publico,'nombre',x.nombre,'tipo',x.tipo,'aprobado',x.aprobado,'revocado',x.revocado_at is not null,'senal_at',x.senal_at,
   'atendiendo',exists(select 1 from gestlok_chat_private.wai_respaldo_turnos t where t.dispositivo_id=x.id and t.vence_at>clock_timestamp() and x.aprobado and x.revocado_at is null),
   'preparado',exists(select 1 from gestlok_chat_private.wai_respaldo_llaves l join gestlok_chat_private.wai_servidor_central c on c.id and c.clave_hash=l.generacion where l.dispositivo_id=x.id)) order by x.creado_at desc)
  from gestlok_chat_private.wai_respaldo_dispositivos x join gestlok_chat_private.sucursales s on s.id=x.sucursal_id join gestlok_chat_private.empresas e on e.tenant_id=s.tenant_id where (a and p_sucursal is null) or x.sucursal_id=p_sucursal),'[]'::jsonb));
@@ -95,9 +114,9 @@ declare c gestlok_chat_private.wai_respaldo_codigos; i uuid;
 begin
  if not gestlok_chat_private.wai_respaldo_habilitado() or p_codigo is null or p_codigo !~ '^[a-f0-9]{64}$' or p_token is null or p_token !~ '^[a-f0-9]{64}$' or coalesce(length(p_publica),0) not between 200 and 1600 or p_publica not like '-----BEGIN PUBLIC KEY-----%' or coalesce(length(trim(p_nombre)),0) not between 1 and 80 then return null;end if;
  delete from gestlok_chat_private.wai_respaldo_codigos where codigo_hash=gestlok_chat_private.wai_respaldo_hash(p_codigo) and vence_at>clock_timestamp() returning * into c;
- if not found or not exists(select 1 from gestlok_chat_private.wai_central_lineas() where sucursal=c.sucursal_id) then return null;end if;
- insert into gestlok_chat_private.wai_respaldo_dispositivos(sucursal_id,creado_por,nombre,token_hash,publica) values(c.sucursal_id,c.creado_por,trim(p_nombre),gestlok_chat_private.wai_respaldo_hash(p_token),p_publica) returning id into i;
- return jsonb_build_object('id',i,'sucursal',c.sucursal_id);
+ if not found or (c.tipo='android' and not gestlok_chat_private.wai_respaldo_android_habilitado()) or not exists(select 1 from gestlok_chat_private.wai_central_lineas() where sucursal=c.sucursal_id) then return null;end if;
+ insert into gestlok_chat_private.wai_respaldo_dispositivos(sucursal_id,creado_por,nombre,token_hash,publica,tipo) values(c.sucursal_id,c.creado_por,trim(p_nombre),gestlok_chat_private.wai_respaldo_hash(p_token),p_publica,c.tipo) returning id into i;
+ return jsonb_build_object('id',i,'sucursal',c.sucursal_id,'tipo',c.tipo);
 end$$;
 revoke all on function public.gestlok_chat_wai_respaldo_vincular(text,text,text,text) from public,anon,authenticated;
 grant execute on function public.gestlok_chat_wai_respaldo_vincular(text,text,text,text) to anon,authenticated;
@@ -114,11 +133,11 @@ begin
   return coalesce((select jsonb_agg(jsonb_build_object('dispositivo',d.id,'id',l.id,'publica',d.publica))
    from (select d.id,d.publica,a.id as linea from gestlok_chat_private.wai_respaldo_dispositivos d
     join gestlok_chat_private.wai_central_lineas() a on a.sucursal=d.sucursal_id
-    where d.aprobado and d.revocado_at is null and not exists(select 1 from gestlok_chat_private.wai_respaldo_llaves k where k.dispositivo_id=d.id and k.habilitacion_id=a.id and k.generacion=c.clave_hash) limit 30) p
+    where d.aprobado and d.revocado_at is null and (d.tipo='windows' or gestlok_chat_private.wai_respaldo_android_habilitado()) and not exists(select 1 from gestlok_chat_private.wai_respaldo_llaves k where k.dispositivo_id=d.id and k.habilitacion_id=a.id and k.generacion=c.clave_hash) limit 30) p
    join gestlok_chat_private.wai_respaldo_dispositivos d on d.id=p.id
    join gestlok_chat_private.wai_central_lineas() l on l.id=p.linea),'[]'::jsonb);
  end if;
- if coalesce(length(p_sobre),0) not between 100 and 2000 or p_sobre !~ '^[A-Za-z0-9+/]+={0,2}$' or not exists(select 1 from gestlok_chat_private.wai_respaldo_dispositivos d join gestlok_chat_private.wai_central_lineas() a on a.sucursal=d.sucursal_id where d.id=p_dispositivo and a.id=p_id and d.aprobado and d.revocado_at is null) then return null;end if;
+ if coalesce(length(p_sobre),0) not between 100 and 2000 or p_sobre !~ '^[A-Za-z0-9+/]+={0,2}$' or not exists(select 1 from gestlok_chat_private.wai_respaldo_dispositivos d join gestlok_chat_private.wai_central_lineas() a on a.sucursal=d.sucursal_id where d.id=p_dispositivo and a.id=p_id and d.aprobado and d.revocado_at is null and (d.tipo='windows' or gestlok_chat_private.wai_respaldo_android_habilitado())) then return null;end if;
  insert into gestlok_chat_private.wai_respaldo_llaves values(p_dispositivo,p_id,c.clave_hash,p_sobre)
  on conflict(dispositivo_id,habilitacion_id) do update set generacion=excluded.generacion,sobre=excluded.sobre;
  return jsonb_build_object('ok',true);
@@ -134,7 +153,7 @@ begin
  select * into c from gestlok_chat_private.wai_servidor_central where id for update;
  if not found then return null;end if;
  select * into d from gestlok_chat_private.wai_respaldo_dispositivos where token_hash=gestlok_chat_private.wai_respaldo_hash(p_token) and revocado_at is null for update;
- if not found then return null;end if;
+ if not found or (d.tipo='android' and not gestlok_chat_private.wai_respaldo_android_habilitado()) then return null;end if;
  update gestlok_chat_private.wai_respaldo_dispositivos set senal_at=clock_timestamp() where id=d.id;
  if p_accion='liberar' then
   update gestlok_chat_private.wai_sesiones w set estado='sin_senal',senal_at=null,wa_verificada_at=null,qr=null,qr_vence=null
@@ -147,6 +166,19 @@ begin
  -- closes its sockets and acknowledges release (or its lease expires).
  if c.vence_at>clock_timestamp() then
   return jsonb_build_object('ok',true,'sessions','[]'::jsonb,'cede_central',exists(select 1 from gestlok_chat_private.wai_respaldo_turnos where dispositivo_id=d.id and instancia=p_instancia and vence_at>clock_timestamp()));
+ end if;
+ -- Android remains in standby while the authorised Windows PC is online
+ -- and prepared for EVERY enabled line of its own store. If the PC returns,
+ -- the phone must close ALL its sockets before releasing its reserved leases.
+ if d.tipo='android' and exists(
+  select 1 from gestlok_chat_private.wai_respaldo_dispositivos pc
+   where pc.sucursal_id=d.sucursal_id and pc.tipo='windows' and pc.aprobado and pc.revocado_at is null
+    and pc.senal_at>clock_timestamp()-interval '45 seconds'
+    and not exists(select 1 from gestlok_chat_private.wai_central_lineas() a
+      where a.sucursal=d.sucursal_id and not exists(select 1 from gestlok_chat_private.wai_respaldo_llaves k
+        where k.habilitacion_id=a.id and k.dispositivo_id=pc.id and k.generacion=c.clave_hash))
+ ) then
+  return jsonb_build_object('ok',true,'sessions','[]'::jsonb,'cede_central',exists(select 1 from gestlok_chat_private.wai_respaldo_turnos where dispositivo_id=d.id and instancia=p_instancia and vence_at>clock_timestamp()),'espera_pc',true);
  end if;
  for l in select a.id,a.numero,k.sobre from gestlok_chat_private.wai_central_lineas() a
    join gestlok_chat_private.wai_respaldo_llaves k on k.habilitacion_id=a.id and k.dispositivo_id=d.id and k.generacion=c.clave_hash
@@ -174,7 +206,7 @@ returns boolean language sql stable set search_path='' as $$
  and (exists(select 1 from gestlok_chat_private.wai_servidor_central c where c.id and c.instancia=p_instancia and c.vence_at>clock_timestamp())
   or (gestlok_chat_private.wai_respaldo_habilitado() and exists(
    select 1 from gestlok_chat_private.wai_respaldo_turnos t
-   join gestlok_chat_private.wai_respaldo_dispositivos d on d.id=t.dispositivo_id and d.aprobado and d.revocado_at is null
+   join gestlok_chat_private.wai_respaldo_dispositivos d on d.id=t.dispositivo_id and d.aprobado and d.revocado_at is null and (d.tipo='windows' or gestlok_chat_private.wai_respaldo_android_habilitado())
    join gestlok_chat_private.wai_respaldo_llaves k on k.dispositivo_id=d.id and k.habilitacion_id=t.habilitacion_id
    join gestlok_chat_private.wai_servidor_central c on c.id and c.clave_hash=k.generacion
    join gestlok_chat_private.wai_central_lineas() a on a.id=t.habilitacion_id and a.sucursal=d.sucursal_id

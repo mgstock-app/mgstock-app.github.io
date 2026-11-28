@@ -760,39 +760,48 @@ async function renderBackupSettings(host,local){
  const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
  const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
  const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
- host.replaceChildren(heading,node('p',{class:'hint'},'Una computadora de comercio solo puede atender su propia sucursal. El archivo del servidor global no se comparte.'),status,list,codeHost);
+ host.replaceChildren(heading,node('p',{class:'hint'},'Designá una PC Windows y un celular Android como respaldo de esta sucursal. Las demás computadoras y teléfonos ingresan con usuario y contraseña. Nunca reciben el servidor global.'),status,list,codeHost);
  let busy=false;
  const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
  async function update(action='listar',id=null){
   if(busy||!alive())return;busy=true;status.textContent='Consultando…';
   try{
    const d=await call(action,id);if(!alive())return;
-   if(action==='codigo'){
-    const code=(trialEnvironment()?'T-':'P-')+d.codigo;
+   if(action==='codigo'||action==='codigo_android'){
+    const android=action==='codigo_android';
+    const code=(android?'A':'')+(trialEnvironment()?'T-':'P-')+d.codigo;
     const field=node('input',{type:'text',readonly:true,value:code,'aria-label':'Código de vinculación'});
-    codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},'Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en el instalador de esta PC. No compartas el código. Se usa una sola vez.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>codeHost.replaceChildren(),'btn')));
+    codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},(android?'Android':'Windows')+' · Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en '+(android?'la aplicación Android':'el instalador de esta PC')+'. No compartas el código. Se usa una sola vez y únicamente para esta sucursal.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>codeHost.replaceChildren(),'btn')));
     setTimeout(()=>{if(alive()&&codeHost.contains(field))codeHost.replaceChildren();},600000);
     status.textContent='Código preparado.';return;
    }
    const isAdmin=d.administradora===true;
    // Only expose the production installer after administration explicitly enables the feature.
    const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-windows.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
+   const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-android.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
    const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
     local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver instaladores de Prueba (Windows)':'⬇ Descargar GESTLOK WAI para Windows'):null,
-    local&&d.habilitado?button('Generar código de esta sucursal',()=>void update('codigo'),'btn primary'):null,
+    local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
+    local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver compilaciones Android de Prueba':'⬇ Descargar GESTLOK WAI para Android'):null,
+    local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
+    isAdmin&&!local&&d.habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
+     if(confirm(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?'))void update(d.android_habilitado?'deshabilitar_android':'habilitar_android');
+    },'btn'):null,
     isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
      if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
     },'btn'):null);
    const cards=(d.equipos||[]).map(x=>{
     const online=Date.parse(x.senal_at||'')>Date.now()-45000;
-    return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')),
-      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':!d.habilitado?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando preparación del servidor central':online?'Respaldo en espera':'Equipo sin señal'),
+    return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')+' · '+(x.tipo==='android'?'Android (respaldo 4)':'Windows (respaldo 3)')),
+      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando preparación del servidor central':online?'Respaldo en espera':'Equipo sin señal'),
       node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
-      !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de esta PC? Se conserva el historial. Si la computadora ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
+      !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. La PC necesita permanecer encendida, con internet y sesión de Windows iniciada.':'Respaldo local todavía deshabilitado. La atención central continúa sin cambios.'),actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay computadoras registradas.')]));
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo local todavía deshabilitado. La atención central continúa sin cambios.'),
+    node('div',{class:'wai-setting-card'},node('strong',{},'iPhone / iPad · App de gestión'),node('p',{class:'hint'},'En Safari abrí WAI, tocá Compartir y Agregar a inicio. Ingresá con tu usuario habitual. iOS no permite un servidor continuo con pantalla apagada; no cuenta como respaldo automático.'),node('a',{class:'btn',href:trialEnvironment()?'/chat/wai/prueba/':'/wai/'},'Abrir WAI')),
+    actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    status.textContent='';
-  }catch(e){if(alive())status.textContent=e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':'Servidor de respaldo no disponible. La conexión central no cambia.';}
+  }catch(e){if(alive())status.textContent=e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'Servidor de respaldo no disponible. La conexión central no cambia.';}
   finally{busy=false;}
  }
  await update();

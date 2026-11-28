@@ -7,7 +7,7 @@ const read=p=>readFileSync(p,'utf8');
 const sql=read('entornos/sql/wai-respaldo-local.sql');
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [A,B,S,T,H,I,U,C,L,R]=Array.from({length:10},(_,i)=>id(i+1));
-const token='c'.repeat(64),other='d'.repeat(64),pem='-----BEGIN PUBLIC KEY-----'+'A'.repeat(300),envelope='A'.repeat(344);
+const token='c'.repeat(64),other='d'.repeat(64),mobile='e'.repeat(64),mobileB='f'.repeat(64),secondPc='a'.repeat(64),pem='-----BEGIN PUBLIC KEY-----'+'A'.repeat(300),envelope='A'.repeat(344);
 test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocación y aislamiento',async()=>{
  const db=new PGlite({extensions:{pgcrypto}});
  try{
@@ -49,22 +49,38 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  const panel=(s=null,a='listar',i=null)=>call('wai_respaldo_panel',s,a,i);
  const sync=(t,inst,a='sincronizar')=>call('wai_respaldo_sync',t,inst,a);
  const auth=(k,inst,i,action,tipo=null,keys=null,changes=null)=>call('wai_auth',k,inst,i,action,tipo,keys,changes);
- await admin();assert.equal((await panel()).habilitado,false);await panel(null,'habilitar');const central=(await call('wai_central_admin','preparar')).clave;
+ await admin();assert.equal((await panel()).habilitado,false);await panel(null,'habilitar');assert.equal((await panel()).android_habilitado,false);await assert.rejects(panel(S,'codigo_android'),/Android no habilitado/);await panel(null,'habilitar_android');const central=(await call('wai_central_admin','preparar')).clave;
  await owner();await assert.rejects(panel(T,'codigo'),/Solo dueño/);await assert.rejects(panel(S,'habilitar'),/Solo administración/);
  const code=(await panel(S,'codigo')).codigo;
+ await assert.rejects(panel(T,'codigo_android'),/Solo dueño/);
+ const androidCode=(await panel(S,'codigo_android')).codigo;
+ const additionalPcCode=(await panel(S,'codigo')).codigo;
+ // Windows and Android pairing codes are independent; refreshing PC does not invalidate Android.
+ await anon();assert.equal(await call('wai_respaldo_vincular',code,other,pem,'Código PC sustituido'),null);
+ await owner();
  await anon();await assert.rejects(panel(S),/permission denied/);await assert.rejects(db.query('select * from gestlok_chat_private.wai_respaldo_dispositivos'),/permission denied/);
- const d=(await call('wai_respaldo_vincular',code,token,pem,'PC Munro')).id;
+ const w=(await call('wai_respaldo_vincular',additionalPcCode,token,pem,'PC Munro'));const d=w.id;assert.equal(w.tipo,'windows');
+ const phone=(await call('wai_respaldo_vincular',androidCode,mobile,pem,'Android Munro'));assert.equal(phone.tipo,'android');
+ await owner();const extra=(await panel(S,'codigo')).codigo;await anon();
+ const duplicate=(await call('wai_respaldo_vincular',extra,secondPc,pem,'PC extra')).id;
  assert.equal(await call('wai_respaldo_vincular',code,other,pem,'otro'),null);
  assert.equal((await sync(token,L)).pendiente,true);
  assert.equal(await call('wai_central_sync',token,L,'sincronizar'),null);
- await owner();await assert.rejects(panel(S,'aprobar',d),/Solo administración/);assert.equal((await panel(S)).equipos.length,1);
- await admin();await panel(null,'aprobar',d);
+ await owner();await assert.rejects(panel(S,'aprobar',d),/Solo administración/);assert.equal((await panel(S)).equipos.length,3);
+ await admin();await panel(null,'aprobar',d);await panel(null,'aprobar',phone.id);
+ await assert.rejects(panel(null,'aprobar',duplicate),/Ya existe/);
+ const bCode=(await panel(T,'codigo_android')).codigo;await anon();const phoneB=await call('wai_respaldo_vincular',bCode,mobileB,pem,'Android Torcuato');await admin();await panel(null,'aprobar',phoneB.id);
  await anon();const c=await call('wai_central_sync',central,C,'sincronizar');assert.equal(c.sessions.length,2);
- const requests=await call('wai_respaldo_provisionar',central,C,null,null,null);assert.deepEqual(requests.map(x=>x.id),[H]);
+ const requests=await call('wai_respaldo_provisionar',central,C,null,null,null);assert.deepEqual(requests.map(x=>x.id).sort(),[H,H,I].sort());
  assert.equal(await call('wai_respaldo_provisionar',token,L,d,I,envelope),null);
  assert.equal(await call('wai_respaldo_provisionar',central,C,d,I,envelope),null);
  assert.equal((await call('wai_respaldo_provisionar',central,C,d,H,envelope)).ok,true);
+ assert.equal((await call('wai_respaldo_provisionar',central,C,phone.id,H,envelope)).ok,true);
+ assert.equal((await call('wai_respaldo_provisionar',central,C,phoneB.id,I,envelope)).ok,true);
+ assert.equal(await call('wai_respaldo_provisionar',central,C,phoneB.id,H,envelope),null);
  assert.equal((await sync(token,L)).sessions.length,0);
+ assert.equal((await sync(mobile,id(20))).sessions.length,0);
+ assert.equal((await sync(mobileB,id(21))).sessions.length,0);
  assert.equal((await auth(central,C,H,'guardar',null,null,JSON.stringify([{t:'creds',k:'qa',v:'YQ=='}]))).ok,true);
  await raw();await db.exec("update gestlok_chat_private.wai_servidor_central set vence_at=clock_timestamp()-interval '1 second' where id");
  await anon();const local=await sync(token,L);assert.deepEqual(local.sessions.map(x=>x.id),[H]);assert.equal(local.sessions[0].envelope,envelope);
@@ -73,6 +89,21 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  assert.equal(await auth(token,R,H,'leer','creds',['qa']),null);
  assert.equal(await call('wai_senal_v2',I,local.sessions[0].key,null,null,null,null),null);
  assert.equal((await call('wai_senal_v2',H,local.sessions[0].key,null,null,null,null)).habilitada,true);
+ // While the designated PC is alive, its Android cannot take its line. The
+ // second store's Android is independent and does not see Munro.
+ assert.equal((await sync(mobile,id(20))).espera_pc,true);
+ const b=await sync(mobileB,id(21));assert.deepEqual(b.sessions.map(x=>x.id),[I]);
+ assert.equal(await auth(mobileB,id(21),H,'leer','creds',['qa']),null);
+ // Simulate sudden loss of power: no graceful release, both heartbeats expire.
+ await raw();await db.exec("update gestlok_chat_private.wai_respaldo_dispositivos set senal_at=clock_timestamp()-interval '50 seconds' where id='"+d+"';update gestlok_chat_private.wai_respaldo_turnos set vence_at=clock_timestamp()-interval '1 second' where dispositivo_id='"+d+"'");
+ await anon();const mobileLease=await sync(mobile,id(20));assert.deepEqual(mobileLease.sessions.map(x=>x.id),[H]);assert.equal((await auth(mobile,id(20),H,'leer','creds',['qa'])).valores.qa,'YQ==');
+ assert.equal(await auth(mobile,id(20),I,'leer','creds',['qa']),null);assert.equal(await auth(token,L,H,'leer','creds',['qa']),null);
+ // The restored PC does not steal the still-live Android sockets.
+ assert.equal((await sync(token,L)).sessions.length,0);const cede=await sync(mobile,id(20));assert.equal(cede.cede_central,true);assert.equal(cede.espera_pc,true);
+ assert.equal((await sync(token,L)).sessions.length,0);await sync(mobile,id(20),'liberar');
+ assert.equal((await sync(token,L)).sessions[0].id,H);
+ // Return Torcuato to standby before the existing central handoff test.
+ await sync(mobileB,id(21),'liberar');
  const recovered=await call('wai_central_sync',central,R,'sincronizar');assert.deepEqual(recovered.sessions.map(x=>x.id),[I]);
  assert.equal(await auth(central,R,H,'leer','creds',['qa']),null);
  assert.equal((await sync(token,L)).cede_central,true);
@@ -82,6 +113,6 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  assert.deepEqual((await call('wai_central_sync',central,R,'sincronizar')).sessions.map(x=>x.id),[I]);
  await raw();await db.exec("update gestlok_chat_private.wai_respaldo_turnos set vence_at=clock_timestamp()-interval '1 second'");
  await anon();assert.equal((await call('wai_central_sync',central,R,'sincronizar')).sessions.length,2);
- await admin();assert.equal((await panel()).equipos[0].revocado,true);
+ await admin();assert.equal((await panel()).equipos.find(x=>x.id===d).revocado,true);
  }finally{await db.close();}
 });
