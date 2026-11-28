@@ -34,6 +34,7 @@ let sessionLocal=null,portal=null,rows=[],chats=[],selected=null,claimed=false,r
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
+let orderAlertHost,orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
 let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,textarea,send,overlay,drawerBody,drawerTitle,drawerStatus;
 let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=null,riesgo=null,riesgoBusy=false;
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
@@ -76,7 +77,7 @@ async function init(){
   if(!sessionLocal){access('Sin acceso a este local','Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
   renderShell();await refresh();if(openConnection&&mine===generation)openDrawer('conexion');
-  clearInterval(navigatorTimer);navigatorTimer=setInterval(()=>{if(!document.hidden)void refresh();},5000);
+  clearInterval(navigatorTimer);navigatorTimer=setInterval(()=>{if(!document.hidden||orderAlertsEnabled())void refresh();},5000);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
 // El archivo queda disponible en la tarjeta: si el navegador no lo descarga solo
@@ -345,13 +346,17 @@ async function registerTrial(box){
  }catch(e){box.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void registerTrial(box)));}
 }
 function clearPrivate(){
- generation++;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;resetOrderAlerts();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut();login();}
 function renderShell(){
+ resetOrderAlerts();
+ orderAlertScope='gestlok-wai-order-alerts:'+slug;
  const label=displayLocalName(sessionLocal.empresa,sessionLocal.nombre);
  document.title=label+' · GESTLOK WAI';
  notice=node('div',{class:'notice',role:'status'},'Verificando WhatsApp…');
+ orderAlertHost=node('section',{class:'wai-order-notice',role:'status','aria-live':'polite',hidden:true});
+ orderAlertButton=button(orderAlertsEnabled()?'🔔 Avisos ON':'🔔 Activar avisos',()=>void toggleOrderAlerts(),'toolbar-btn',{'aria-pressed':String(orderAlertsEnabled()),title:'Avisos de pedidos en esta computadora'});
  search=node('input',{class:'search',type:'search',placeholder:'Buscar conversación', 'aria-label':'Buscar conversación',oninput:()=>renderList()});
  list=node('div',{class:'chat-list','aria-label':'Conversaciones'});
  unreadSummary=node('span',{class:'unread-summary','aria-live':'polite',hidden:true});
@@ -365,17 +370,62 @@ function renderShell(){
  overlay=node('div',{class:'overlay',hidden:true},node('section',{class:'drawer',role:'dialog','aria-modal':'true','aria-label':'Herramientas del local'},node('header',{class:'drawer-head'},drawerTitle,button('×',closeDrawer,'icon-btn',{'aria-label':'Cerrar'})),drawerBody));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
+  orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
   button('⚙',()=>openDrawer('config'),'icon-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
-  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),notice,
+  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost),
   node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
    node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose)),overlay);
+ shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
  root.replaceChildren(shell);renderList();renderThread(true);
 }
 function selection(id){
  cancelMessageAction();
  if(selected&&textarea)drafts.set(selected,textarea.value);
  selected=id;orderSignature='';orderMenuOpen=false;if(orderStatus){orderStatus.hidden=true;orderStatus.textContent='';}shell.classList.toggle('selected',!!id);textarea.value=drafts.get(id)||'';lastThreadSignature='';renderList();renderThread(true);void markVisibleRead();
+}
+// Solo IDs y transiciones del local abierto; nunca nombres ni teléfonos en avisos del sistema.
+function pendingOrderAlerts(list){
+ return list.filter(c=>c.pedidos_habilitados!==false&&c.pedido_pendiente===true&&!c.cerrado_at
+  &&['retiro','delivery'].includes(c.ficha?.modalidad||c.modalidad_detectada)
+  &&(!c.ficha||c.ficha.estado==='pendiente'))
+  .map(c=>({id:c.id,key:c.id+':'+(c.ciclo_activo||'')+':'+(c.ficha?.id||''),scheduled:!!c.ficha?.programado_para&&Date.parse(c.ficha.programado_para)>Date.now()}));
+}
+function orderAlertsEnabled(){try{return !!orderAlertScope&&localStorage.getItem(orderAlertScope)==='1';}catch{return false;}}
+function resetOrderAlerts(){
+ lastOrderAlerts=new Set();orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;orderAlertButton=null;
+ if(orderAudio){void orderAudio.close().catch(()=>{});orderAudio=null;}
+}
+async function toggleOrderAlerts(){
+ if(!sessionLocal||!orderAlertScope)return;
+ const scope=orderAlertScope,mine=generation,enable=!orderAlertsEnabled();
+ try{localStorage.setItem(orderAlertScope,enable?'1':'0');}catch{return;}
+ if(enable){
+  try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=orderAudio||new Audio();await orderAudio.resume();}}catch{}
+  if(typeof Notification!=='undefined'&&Notification.permission==='default'){try{await Notification.requestPermission();}catch{}}
+ }
+ if(mine===generation&&scope===orderAlertScope&&orderAlertButton){orderAlertButton.textContent=enable?'🔔 Avisos ON':'🔔 Activar avisos';orderAlertButton.setAttribute('aria-pressed',String(enable));orderAlertButton.title=enable&&typeof Notification!=='undefined'&&Notification.permission!=='granted'?'Avisos en WAI; habilitá notificaciones en el navegador para el escritorio.':'Avisos de pedidos en esta computadora';}
+}
+function ringOrderAlert(){
+ if(orderAudio?.state!=='running')return;
+ try{for(const [i,hz] of [660,880,990].entries()){const oscillator=orderAudio.createOscillator(),gain=orderAudio.createGain(),start=orderAudio.currentTime+i*.18;oscillator.frequency.value=hz;gain.gain.setValueAtTime(.12,start);gain.gain.exponentialRampToValueAtTime(.001,start+.17);oscillator.connect(gain);gain.connect(orderAudio.destination);oscillator.start(start);oscillator.stop(start+.18);}}catch{}
+}
+function desktopOrderAlert(count){
+ if(typeof Notification==='undefined'||Notification.permission!=='granted')return;
+ const title='GESTLOK WAI · Pedido para confirmar',body=count===1?'Hay un pedido nuevo. Abrí WAI para revisarlo.':'Hay '+count+' pedidos nuevos. Abrí WAI para revisarlos.';
+ try{const n=new Notification(title,{body,tag:'gestlok-wai-order:'+slug,icon:'/chat/gestlok-monograma.svg'});n.onclick=()=>{window.focus();n.close();};}catch{
+  if(appRoute&&navigator.serviceWorker?.controller)void navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,tag:'gestlok-wai-order:'+slug,icon:'/chat/gestlok-monograma.svg',data:{local:slug}})).catch(()=>{});
+ }
+}
+function updateOrderAlerts(){
+ if(!orderAlertHost)return;
+ const pending=pendingOrderAlerts(chats),now=new Set(pending.map(p=>p.key));
+ const fresh=orderAlertInitialized?pending.filter(p=>!lastOrderAlerts.has(p.key)):pending;
+ // Un error de red no se considera una transición; se conserva el último snapshot exitoso.
+ lastOrderAlerts=now;orderAlertInitialized=true;
+ orderAlertHost.hidden=pending.length===0;
+ orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>{if(drawerKind)closeDrawer();selection(pending.find(p=>!p.scheduled)?.id||pending[0].id);},'btn primary')]:[]));
+ if(fresh.length&&orderAlertsEnabled()){ringOrderAlert();desktopOrderAlert(fresh.length);}
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
 function unreadIds(c){return (c?.mensajes||[]).filter(m=>m.direccion==='entrada'&&m.leido===false).map(m=>m.id);}
@@ -538,7 +588,7 @@ async function orderAction(c,accion,pedido=null,extra={}){
  try{
   const ok=await rpc('wai_pedido',{p_sucursal:sessionLocal.id,p_hilo:chat,p_accion:accion,p_pedido:pedido?.id||null,p_evento:crypto.randomUUID(),...extra});
   if(ok!==true)throw Error('No se confirmó la solicitud.');
-  if(mine===generation&&selected===chat)orderMessage(accion==='resolver'?'Reclamo resuelto.':'Solicitud registrada. El aviso figurará en el chat.');
+  if(mine===generation&&selected===chat)orderMessage(accion==='resolver'?'Reclamo resuelto.':accion==='listo'?'Pedido marcado '+(pedido?.modalidad==='retiro'?'listo para retirar':'en camino')+'. Verificá el aviso al cliente en el chat.':'Solicitud registrada. El aviso figurará en el chat.');
   if(mine===generation)await refresh();
  }catch(e){if(mine===generation&&selected===chat)orderMessage(e.message||'No se confirmó la solicitud. Actualizá el chat antes de repetir.');}
  finally{if(mine===generation){orderBusy=false;orderSignature='';const x=chats.find(v=>v.id===selected);if(x)renderOrder(x);}}
@@ -678,11 +728,11 @@ async function refresh(){
  try{
   const [r,b]=await Promise.all([rpc('wai_conexiones',{p_sucursal:id}),rpc('wai_bandeja',{p_sucursal:id})]);
   if(mine!==generation||destroyed)return;
-  rows=Array.isArray(r)?r:[];chats=Array.isArray(b?.chats)?b.chats:[];
+  rows=Array.isArray(r)?r:[];chats=Array.isArray(b?.chats)?b.chats:[];updateOrderAlerts();
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastSignature=sig;renderList();}
   renderThread();void markVisibleRead();showNotice(false);if(drawerKind==='conexion')renderConnection();
- }catch{if(mine===generation&&!destroyed){rows=[];chats=[];lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
+ }catch{if(mine===generation&&!destroyed){rows=[];chats=[];if(orderAlertHost)orderAlertHost.hidden=true;lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
  finally{running=false;}
 }
 function openDrawer(kind){
