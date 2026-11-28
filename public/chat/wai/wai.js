@@ -739,16 +739,110 @@ function openDrawer(kind){
  settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;drawerKind=kind;overlay.hidden=false;
  drawerTitle.textContent=kind==='config'?'Configuración del local':'Vinculación de WhatsApp';
  if(kind==='config'){
-  const host=node('div'),tabs=node('div',{class:'wai-config-tabs'});
-  const excluded=button('Números excluidos',()=>{settingsPanel?.destruir();settingsPanel=null;void renderWaiExclusions(host);},'btn');
-  const local=button('Datos del local',()=>{settingsPanel?.destruir();host.waiSettings=null;host.replaceChildren();settingsPanel=window.GestLokChatPanel.montar(host,{sb,embebido:true,waiSlug:slug});},'btn');
-  const attention=button('Atención WAI',()=>{settingsPanel?.destruir();settingsPanel=null;void renderAttentionSettings(host);},'btn primary');
-  const editor=button('Botones y respuestas',()=>{settingsPanel?.destruir();settingsPanel=null;void renderCartaEditor(host);},'btn');
-  tabs.append(local,attention,editor,excluded);drawerBody.append(tabs,host);
-  void renderAttentionSettings(host);
+  const slot=node('div'),tabs=node('div',{class:'wai-config-tabs'});
+  let host=null;
+  function show(render){settingsPanel?.destruir();settingsPanel=null;if(host)host.waiSettings=null;host=node('div');slot.replaceChildren(host);render(host);}
+  const local=button('Datos del local',()=>show(h=>{settingsPanel=window.GestLokChatPanel.montar(h,{sb,embebido:true,waiSlug:slug});}),'btn');
+  const attention=button('Atención WAI',()=>show(h=>void renderAttentionSettings(h)),'btn primary');
+  const menu=button('Menú',()=>show(h=>void renderMenuSettings(h)),'btn');
+  const editor=button('Botones y respuestas',()=>show(h=>void renderCartaEditor(h)),'btn');
+  const excluded=button('Números excluidos',()=>show(h=>void renderWaiExclusions(h)),'btn');
+  tabs.append(local,attention,menu,editor,excluded);drawerBody.append(tabs,slot);
+  show(h=>void renderAttentionSettings(h));
  }
  else{renderConnection();void refresh();}
 }
+/* Disponibilidad WAI. La base autoriza cada acción por empresa y sucursal.
+ * El catálogo se comparte; los interruptores nunca afectan otro local. */
+async function renderMenuSettings(host){
+ const mine=generation,local=sessionLocal?.id,identity=Symbol();
+ host.waiSettings=identity;
+ const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
+ const status=node('p',{class:'menu-status',role:'status','aria-live':'polite'}),list=node('div',{class:'menu-categories'}),formHost=node('div',{class:'menu-editor'});
+ const toolbar=node('div',{class:'menu-toolbar'});
+ let data=null,busy=false;
+ const names={azul:'Azul',celeste:'Celeste',naranja:'Naranja',brillante:'Azul brillante',rojo:'Rojo',verde:'Verde',violeta:'Violeta'};
+ const ctrl=(label,fn,kind='')=>button(label,fn,'menu-control '+kind);
+ const search=node('input',{type:'search',placeholder:'Buscar producto…','aria-label':'Buscar en Menú'});
+ search.addEventListener('input',()=>paint());
+ host.replaceChildren(node('section',{class:'wai-menu-settings'},
+   node('div',{class:'menu-intro'},node('div',{},node('h2',{},'Menú'),node('p',{},'Disponibilidad · '+(sessionLocal?.nombre||'Tu local'))),
+     ctrl('Actualizar',()=>void action('ver'))),
+   node('p',{class:'hint'},'Encendé o apagá lo que hay en stock. Los agotados siguen visibles para el cliente, pero no se pueden agregar al pedido. Cada local tiene sus propios estados.'),
+   node('div',{class:'menu-legend'},node('span',{class:'menu-dot on'}),'Disponible',node('span',{class:'menu-dot off'}),'Sin stock'),
+   node('div',{class:'menu-search'},search,toolbar),status,formHost,list));
+ function setBusy(value){busy=value;host.querySelectorAll('button,input,select').forEach(x=>{if(x!==search)x.disabled=value;});}
+ async function action(name,params={}){
+  if(busy||!alive())return;
+  setBusy(true);status.textContent=name==='ver'?'Cargando disponibilidad…':'Guardando…';
+  try{
+   const result=await rpc('wai_menu_ajustes',{p_sucursal:local,p_accion:name,p_datos:params});
+   if(!alive())return;
+   if(!Array.isArray(result?.categorias))throw Error('No se pudo comprobar el catálogo.');
+   data=result;
+   if(name!=='ver')formHost.replaceChildren();
+   status.textContent=name==='ver'?'':name.startsWith('stock')?'Disponibilidad guardada.':'Catálogo actualizado.';
+   paint();
+  }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar. Volvé a intentar.';}
+  finally{if(alive())setBusy(false);}
+ }
+ function edit(category,item=null){
+  if(!data?.administradora||busy)return;
+  const isProduct=category&&item!==undefined, editing=!!item;
+  const name=node('input',{type:'text',required:true,maxlength:isProduct?160:80,'aria-label':'Nombre'});
+  const order=node('input',{type:'number',min:0,max:10000,required:true,'aria-label':'Orden'});
+  name.value=item?.nombre||'';order.value=String(item?.orden??(isProduct?(Math.max(0,...category.productos.map(p=>p.orden))+10):(Math.max(0,...data.categorias.map(c=>c.orden))+10)));
+  const note=node('input',{type:'text',maxlength:160,'aria-label':'Referencia'});note.value=item?.nota||'';
+  const color=node('select',{'aria-label':'Color'},Object.entries(names).map(([k,v])=>node('option',{value:k},v)));color.value=item?.color||'azul';
+  const cat=node('select',{'aria-label':'Categoría'},data.categorias.map(c=>node('option',{value:c.id},c.nombre)));if(isProduct)cat.value=category.id;
+  const mapping=node('input',{type:'text',maxlength:160,'aria-label':'Nombre en carta existente',placeholder:'Opcional: nombre exacto en la carta de precios'});
+  const form=node('form',{class:'menu-edit-form',onsubmit:e=>{
+   e.preventDefault();const payload={nombre:name.value.trim(),orden:Number(order.value)};
+   if(editing)payload.id=item.id;
+   if(isProduct){payload.categoria_id=cat.value;payload.nota=note.value.trim();if(!editing&&mapping.value.trim())payload.producto_nombre=mapping.value.trim();}
+   else payload.color=color.value;
+   void action((editing?'editar_':'crear_')+(isProduct?'producto':'categoria'),payload);
+  }},node('h3',{},(editing?'Editar ':'Agregar ')+(isProduct?'producto':'categoría')),node('label',{},'Nombre',name),
+  isProduct?node('label',{},'Categoría',cat):node('label',{},'Color',color),node('label',{},'Orden',order),
+  isProduct?node('label',{},'Referencia (opcional)',note):null,
+  isProduct&&!editing?node('label',{},'Vinculación con un producto de carta existente',mapping,node('small',{},'Sin un precio cargado no se podrá agregar al pedido.')):null,
+  node('p',{class:'hint'},'Este cambio del catálogo se aplica a toda la empresa, incluidos futuros locales.'),
+  node('div',{class:'actions'},node('button',{type:'submit',class:'btn primary'},'Guardar'),button('Cancelar',()=>formHost.replaceChildren())));
+  formHost.replaceChildren(form);form.scrollIntoView({block:'nearest',behavior:'smooth'});name.focus();
+ }
+ // category: null for a new category; category object for a product editor.
+ function paint(){
+  if(!data||!alive())return;
+  toolbar.replaceChildren(data.administradora?ctrl('+ Categoría',()=>edit(null,null),'admin'):node('span',{class:'hint'},'Edición del catálogo reservada a la administradora.'));
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const q=norm(search.value.trim());
+  const cards=data.categorias.map(c=>{
+   const products=c.productos.filter(p=>!q||norm(p.nombre+' '+p.nota+' '+c.nombre).includes(q));
+   if(q&&!products.length)return null;
+   const count=c.productos.filter(p=>p.disponible).length;
+   const header=node('div',{class:'menu-category-head','data-color':names[c.color]?c.color:'azul'},
+     node('h3',{},c.nombre),node('span',{class:'menu-count'},count+'/'+c.productos.length));
+   const actions=node('div',{class:'menu-category-actions'},
+    ctrl('Encender todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:true}),'on'),
+    ctrl('Apagar todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:false}),'off'),
+    data.administradora?ctrl('+ Producto',()=>edit(c,null),'admin'):null,
+    data.administradora?ctrl('Editar categoría',()=>edit(null,c),'admin'):null,
+    data.administradora?ctrl('Quitar categoría',()=>{if(confirm('¿Quitar esta categoría y sus productos del menú de toda la empresa? No se borrarán pedidos ni precios históricos.'))void action('quitar_categoria',{id:c.id});},'admin'):null);
+   const rows=products.map(p=>node('div',{class:'menu-product'},
+     node('span',{class:'menu-dot '+(p.disponible?'on':'off'),'aria-hidden':'true'}),
+     node('div',{class:'menu-product-name'},node('strong',{},p.nombre),p.nota?node('small',{},p.nota):null,
+       !p.vinculado?node('small',{class:'menu-pending'},'Sin precio asociado'):null),
+     ctrl(p.disponible?'Apagar':'Encender',()=>void action('stock',{id:p.id,disponible:!p.disponible}),p.disponible?'off':'on'),
+     node('span',{class:'menu-sr'},p.disponible?'Disponible':'Sin stock'),
+     data.administradora?node('div',{class:'menu-row-admin'},ctrl('Editar',()=>edit(c,p),'admin'),ctrl('Quitar',()=>{if(confirm('¿Quitar '+p.nombre+' del menú de toda la empresa?'))void action('quitar_producto',{id:p.id});},'admin')):null));
+   const section=node('section',{class:'menu-category'},header,actions,node('div',{class:'menu-products'},rows.length?rows:node('p',{class:'hint'},'Sin productos')));
+   return section;
+  }).filter(Boolean);
+  list.replaceChildren(...(cards.length?cards:[node('p',{class:'hint'},q?'No encontramos productos.':'Esta empresa todavía no tiene categorías de disponibilidad.')]));
+ }
+ await action('ver');
+}
+
 async function renderWaiExclusions(host){
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
  const alive=()=>generation===me&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
