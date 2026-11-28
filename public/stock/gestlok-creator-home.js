@@ -644,7 +644,7 @@
     finally{managedBusy=false;managedLoaded=true;if(tab==='locales')api?.render?.();}
   }
   const managedFor=(tenant,id)=>managedAccounts.find(a=>a.tenant_id===tenant&&a.local_id===id);
-  const accessOptions=(plan='wai')=>'<option value="wai"'+(plan==='wai'?' selected':'')+'>GESTLOK WAI</option><option value="chat"'+(plan==='chat'?' selected':'')+'>GESTLOK Chat</option>';
+  const accessOptions=(plan='wai')=>(!plan?'<option value="" selected>Elegí el plan</option>':'')+'<option value="wai"'+(plan==='wai'?' selected':'')+'>GESTLOK WAI</option><option value="chat"'+(plan==='chat'?' selected':'')+'>GESTLOK Chat</option>';
   const accessRubros=()=>Object.entries({gastronomia:'Gastronomía',cafeteria:'Cafetería / panadería',almacen:'Almacén / kiosco',perfumeria:'Perfumería',ferreteria:'Ferretería',mascotas:'Mascotas',servicios:'Servicios',otro:'Otro'}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');
   function managedCreateForm({tenant='',id='',company='',name='',plan='wai',scope='local'}={}){
     if(!premiumAdmin())return '';
@@ -655,7 +655,7 @@
       (scope!=='local'?'<label>Nombre del local<input name="local_name" required minlength="2" maxlength="80" autocomplete="off" placeholder="Ej. Local principal"></label>':'<p>Local: '+esc(name)+'</p>')+
       '<label>Usuario<input name="username" required minlength="3" maxlength="40" autocomplete="off" placeholder="Ej. mi-gusto-munro"></label>'+
       '<label>Contraseña<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label>'+
-      '<label>Plan<select name="plan">'+accessOptions(plan)+'</select></label>'+
+      '<label>Plan<select name="plan" required>'+accessOptions(plan)+'</select></label>'+
       '<label>Rubro<select name="rubro">'+accessRubros()+'</select></label>'+
       '<label>Email de contacto (opcional)<input name="email" type="email" maxlength="254" autocomplete="off"></label>'+
       '<label>WhatsApp (opcional · un número)<input name="phone" type="tel" maxlength="25" placeholder="+54 9 11 …" autocomplete="off"></label>'+
@@ -1086,7 +1086,7 @@
         '<span class="gl-ch-premium-local-icon">'+svg(storeIcon,19)+'</span><span>'+esc(l.name||l.id)+'</span>'+
         '<span aria-hidden="true">→</span></button>'+
         (managedFor(l.tenant_id||c.tenant_id,l.id)?managedEditForm(managedFor(l.tenant_id||c.tenant_id,l.id),l.name||l.id):
-          (managedLoaded&&!managedError?managedCreateForm({tenant:l.tenant_id||c.tenant_id,id:l.id,company:c.name,name:l.name||l.id,plan:localPlanData(l.tenant_id||c.tenant_id,l.id).plan==='premium'?'wai':'chat'}):localChatPlanView(c,l)))+'</div>').join('');
+          (managedLoaded&&!managedError?managedCreateForm({tenant:l.tenant_id||c.tenant_id,id:l.id,company:c.name,name:l.name||l.id,plan:localPlanData(l.tenant_id||c.tenant_id,l.id).plan==='premium'?'wai':''}):localChatPlanView(c,l)))+'</div>').join('');
       return '<details class="gl-ch-premium-company gl-company-folder" data-creator-company="'+esc(c.tenant_id)+'"'+(localPlanOpen.has(c.tenant_id)?' open':'')+'>'+
         '<summary aria-label="Seleccionar empresa '+esc(c.name)+'">'+
         '<span class="gl-ch-premium-company-icon">'+svg(businessIcon,27)+'</span>'+

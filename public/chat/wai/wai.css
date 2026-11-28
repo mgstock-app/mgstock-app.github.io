@@ -328,3 +328,4 @@ a{color:#087a98}
 .wai-download-card{border:1px solid #96c4cd;background:#f0f9fb;padding:16px}
 .wai-download-card>a{display:inline-flex;margin:4px 8px 4px 0}
 @media(max-width:520px){.wa-admin-access-card>summary .btn{width:100%;justify-content:center}.wa-admin-access-form{max-width:100%}.wai-download-card>a{display:flex;justify-content:center;margin-right:0}}
+@media(max-width:720px){.wa-admin-tabs{flex-wrap:wrap}.wa-admin-tab{flex:1 1 30%;min-width:0;overflow-wrap:anywhere}.wai-download-card>a{justify-self:stretch}}
