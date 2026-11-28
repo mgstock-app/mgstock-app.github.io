@@ -1,0 +1,59 @@
+name: WAI · instalador Windows por sucursal
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/**'
+      - '.github/workflows/wai-local-windows.yml'
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar instalador verificado (solo main, tras prueba física)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: 'x64'
+      - name: Pruebas de conector y cifrado
+        run: node --test tools/wai-connector/*.test.mjs
+      - name: Preparar runtime privado y único
+        run: node tools/wai-connector/windows/build-payload.mjs windows-payload
+      - name: Dependencias fijadas en lockfile
+        working-directory: windows-payload
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Compilar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Falta Inno Setup en el runner" }
+          & $iscc tools/wai-connector/windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash windows-output/GESTLOK-WAI.exe -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows
+          path: windows-output/GESTLOK-WAI.exe
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main'
+    needs: installer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows
+      - name: Publicar archivo general sin credenciales
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create wai-local-v1 GESTLOK-WAI.exe --target "${{ github.sha }}" --title "GESTLOK WAI · Respaldo local Windows" --notes "Instalador general. Vinculación privada por sucursal y aprobación de administradora. Sin credenciales centrales."

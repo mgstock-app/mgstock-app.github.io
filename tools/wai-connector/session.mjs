@@ -1,7 +1,7 @@
 // Connection management; optional bounded test transport runs only after a verified heartbeat.
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
 export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{}}){
-  let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0;
+  let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
   const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
@@ -9,8 +9,8 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
   async function connect(reset=false){
     const current=++epoch;
     mark('reconectando');
-    try{
-      socket=await transport({reset,revision,onEvent:event=>{
+    const start=(async()=>{try{
+      const nextSocket=await transport({reset,revision,onEvent:event=>{
         if(closed||current!==epoch)return;
         if(event.type==='qr'){
           if(typeof event.qr==='string'&&event.qr.length>=16&&event.qr.length<=2048){mark('qr');qr=event.qr;qrAt=now();}
@@ -26,8 +26,10 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
           epoch++;socket=null;
         }
       }});
-      if(closed||current!==epoch){await socket?.close();socket=null;}
-    }catch{if(current===epoch){mark('desconectado');retryAt=now()+Math.min(60000,2000*2**Math.min(attempt++,5));}}
+      if(closed||current!==epoch){await nextSocket?.close();return;}
+      socket=nextSocket;
+    }catch{if(current===epoch){mark('desconectado');retryAt=now()+Math.min(60000,2000*2**Math.min(attempt++,5));}}})();
+    connecting=start;try{await start;}finally{if(connecting===start)connecting=null;}
   }
   async function tick(){
     if(closed||busy)return;
@@ -65,6 +67,6 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       mark('sin_senal');revision=null;await end().catch(()=>{});logger('Sin acceso al control remoto; sesión pausada hasta nueva comprobación.');
     }finally{busy=false;}
   }
-  async function close(){closed=true;mark('sin_senal');await end();}
+  async function close(){closed=true;mark('sin_senal');await end();await connecting;}
   return {tick,close,state:()=>state};
 }

@@ -69,8 +69,10 @@ async function init(){
    const setupBox=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'},node('h2',{},'Comercios WAI'),node('p',{class:'hint'},'Habilitación exclusiva de la administración. El rubro de cada local se define en Comercios → WAI. En Prueba, usá únicamente líneas de ensayo autorizadas.'),button('Administrar rubro y habilitación',()=>void configureCommerce(setupBox),'btn primary'),button('Registrar número de ensayo',()=>void registerTrial(setupBox),'btn')):null;
    const central=result.administradora===true?node('section',{class:'connection-card'}):null;
    const health=result.administradora===true?node('section',{class:'wai-admin-health connection-card'}):null;
-   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
+   const backups=result.administradora===true?node('section',{class:'connection-card'}):null;
+   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,backups,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
    if(health){startAdminHealth(health,mine,central);}
+   if(backups)void renderBackupSettings(backups,null);
    return;
   }
   sessionLocal=locals.find(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
@@ -169,11 +171,12 @@ function renderAdminDashboard(mine){
    node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!blocked?register:null);
  }
  const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
+ const backups=node('section',{class:'connection-card'});
  const heading=node('div',{class:'wa-admin-title'},node('div',{},node('div',{class:'wa-admin-kicker'},'ADMINISTRACIÓN · PRODUCCIÓN'),node('h1',{},'Panel de GESTLOK WAI'),node('p',{},'Gestioná empresas, cuotas y números desde un solo lugar.')));
- function setTab(t){tab=t;paint();}
+ function setTab(t){tab=t;paint();if(t==='avisos')void renderBackupSettings(backups,null);}
  const tabButtons={locales:button('Locales',()=>setTab('locales'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
  tabButtons.avisos.append(alertBadge);tabs.append(...Object.values(tabButtons));
- connectionHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Conexiones y avisos'),node('p',{},'Los avisos se actualizan dentro de este panel cada 10 segundos. Las sesiones guardadas se recuperan sin QR cuando WhatsApp todavía las acepta.')),health,central);
+ connectionHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Conexiones y avisos'),node('p',{},'Los avisos se actualizan dentro de este panel cada 10 segundos. Las sesiones guardadas se recuperan sin QR cuando WhatsApp todavía las acepta.')),health,central,backups);
  trialHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Tu laboratorio privado'),node('p',{},'Probá la misma experiencia de gastronomía de Mi Gusto con tu celular, sin afectar números, chats ni pedidos comerciales.')),node('article',{class:'wa-admin-trial'},node('div',{class:'wa-admin-trial-icon','aria-hidden':'true'},'↗'),node('h3',{},'GESTLOK WAI · Prueba'),state('Base independiente','ok'),node('p',{},'Controlá tu línea de ensayo, la vinculación por QR, el menú, las conversaciones y los pedidos. La sesión se valida contra la base de Prueba, nunca contra producción.'),node('div',{class:'actions'},node('a',{class:'btn primary',href:'/chat/wai/prueba/'},'Abrir laboratorio privado'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-munro'},'Probar Munro'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-torcuato'},'Probar Don Torcuato'))));
  function paymentPanel(g,o){
   if(!o.id)return node('p',{class:'wa-admin-warning'},'Asigná un responsable al local para administrar su cuota.');
@@ -744,10 +747,55 @@ function openDrawer(kind){
   const local=button('Datos del local',()=>{settingsPanel?.destruir();host.waiSettings=null;host.replaceChildren();settingsPanel=window.GestLokChatPanel.montar(host,{sb,embebido:true,waiSlug:slug});},'btn');
   const attention=button('Atención WAI',()=>{settingsPanel?.destruir();settingsPanel=null;void renderAttentionSettings(host);},'btn primary');
   const editor=button('Botones y respuestas',()=>{settingsPanel?.destruir();settingsPanel=null;void renderCartaEditor(host);},'btn');
-  tabs.append(local,attention,editor,excluded);drawerBody.append(tabs,host);
+  const backup=(sessionLocal?.nivel==='configurar'||portal?.administradora)?button('Servidor y vinculación',()=>{settingsPanel?.destruir();settingsPanel=null;void renderBackupSettings(host,sessionLocal.id);},'btn'):null;
+  tabs.append(...[local,attention,editor,excluded,backup].filter(Boolean));drawerBody.append(tabs,host);
   void renderAttentionSettings(host);
  }
  else{renderConnection();void refresh();}
+}
+// One general Windows installer, no global credentials. Enrollment uses a private,
+ // single-use, local-scoped code after authenticating in WAI.
+async function renderBackupSettings(host,local){
+ const mine=generation,identity=Symbol();host.waiSettings=identity;
+ const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
+ const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
+ const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
+ host.replaceChildren(heading,node('p',{class:'hint'},'Una computadora de comercio solo puede atender su propia sucursal. El archivo del servidor global no se comparte.'),status,list,codeHost);
+ let busy=false;
+ const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
+ async function update(action='listar',id=null){
+  if(busy||!alive())return;busy=true;status.textContent='Consultando…';
+  try{
+   const d=await call(action,id);if(!alive())return;
+   if(action==='codigo'){
+    const code=(trialEnvironment()?'T-':'P-')+d.codigo;
+    const field=node('input',{type:'text',readonly:true,value:code,'aria-label':'Código de vinculación'});
+    codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},'Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en el instalador de esta PC. No compartas el código. Se usa una sola vez.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>codeHost.replaceChildren(),'btn')));
+    setTimeout(()=>{if(alive()&&codeHost.contains(field))codeHost.replaceChildren();},600000);
+    status.textContent='Código preparado.';return;
+   }
+   const isAdmin=d.administradora===true;
+   // Only expose the production installer after administration explicitly enables the feature.
+   const installURL='https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
+   const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
+    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,rel:'noopener noreferrer'},'⬇ Descargar GESTLOK WAI para Windows'):null,
+    local&&d.habilitado?button('Generar código de esta sucursal',()=>void update('codigo'),'btn primary'):null,
+    isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+     if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
+    },'btn'):null);
+   const cards=(d.equipos||[]).map(x=>{
+    const online=Date.parse(x.senal_at||'')>Date.now()-45000;
+    return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')),
+      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':!d.habilitado?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando preparación del servidor central':online?'Respaldo en espera':'Equipo sin señal'),
+      node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
+      !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de esta PC? Se conserva el historial. Si la computadora ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
+   });
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. La PC necesita permanecer encendida, con internet y sesión de Windows iniciada.':'Respaldo local todavía deshabilitado. La atención central continúa sin cambios.'),actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay computadoras registradas.')]));
+   status.textContent='';
+  }catch(e){if(alive())status.textContent=e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':'Servidor de respaldo no disponible. La conexión central no cambia.';}
+  finally{busy=false;}
+ }
+ await update();
 }
 async function renderWaiExclusions(host){
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
