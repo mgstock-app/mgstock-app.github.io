@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 adb install "$1"
-adb shell am start -n ar.com.gestlok.wai.backup/.MainActivity
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell am start -W -n ar.com.gestlok.wai.backup/.MainActivity
+# Start-up and window transitions can cause a transient null accessibility root.
+# Retry instead of treating the first UIAutomator error as failure.
+dump_ui(){
+  rm -f /tmp/wai-ui.xml
+  adb shell rm -f /sdcard/wai-ui.xml
+  adb shell uiautomator dump /sdcard/wai-ui.xml >/dev/null 2>&1 && adb pull /sdcard/wai-ui.xml /tmp/wai-ui.xml >/dev/null 2>&1 && test -s /tmp/wai-ui.xml
+}
 for i in $(seq 1 15); do
-  adb shell uiautomator dump /sdcard/wai-ui.xml >/dev/null
-  adb pull /sdcard/wai-ui.xml /tmp/wai-ui.xml >/dev/null
+  if ! dump_ui; then sleep 2; continue; fi
   if grep -q 'Verificar instalación' /tmp/wai-ui.xml; then break; fi
   sleep 2
 done
+test -s /tmp/wai-ui.xml || { adb shell dumpsys activity activities | tail -45; exit 1; }
 python3 - <<'PY'
 import re, subprocess, xml.etree.ElementTree as ET
 root=ET.parse('/tmp/wai-ui.xml')
@@ -16,8 +25,7 @@ xy=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
 subprocess.run(['adb','shell','input','tap',str((xy[0]+xy[2])//2),str((xy[1]+xy[3])//2)],check=True)
 PY
 for i in $(seq 1 24); do
-  adb shell uiautomator dump /sdcard/wai-ui.xml >/dev/null
-  adb pull /sdcard/wai-ui.xml /tmp/wai-ui.xml >/dev/null
+  if ! dump_ui; then sleep 2; continue; fi
   if grep -q 'Instalación completa y verificada' /tmp/wai-ui.xml; then
     echo 'APK autónomo: runtime, transporte y cifrado comprobados sin vincular WhatsApp.'
     adb uninstall ar.com.gestlok.wai.backup
@@ -26,6 +34,6 @@ for i in $(seq 1 24); do
   if grep -q 'No se pudo comprobar el runtime' /tmp/wai-ui.xml; then break; fi
   sleep 3
 done
-cat /tmp/wai-ui.xml
+cat /tmp/wai-ui.xml || true
 adb logcat -d -t 200
 exit 1
