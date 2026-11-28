@@ -83,10 +83,23 @@ def collect(abi, output, manifests):
         for paragraph in raw.decode().split("\n\n"):
             info = fields(paragraph)
             if info.get("Package") and info.get("Architecture") in {arch, "all"}:
-                # Signed index lists current release; don't silently prefer a duplicate.
+                # The signed index may retain multiple versions. Use Debian's
+                # version ordering rather than index order or lexicographic sort.
                 name = info["Package"]
-                if name in packages:
-                    raise RuntimeError("Duplicate package " + name)
+                previous = packages.get(name)
+                if previous:
+                    if info["Version"] == previous["Version"]:
+                        if info["SHA256"] != previous["SHA256"]:
+                            raise RuntimeError("Conflicting signed records for " + name)
+                        continue
+                    newer = subprocess.run(
+                        ["dpkg", "--compare-versions", info["Version"], "gt", previous["Version"]],
+                        check=False,
+                    )
+                    if newer.returncode == 1:
+                        continue
+                    if newer.returncode != 0:
+                        raise RuntimeError("Invalid package version for " + name)
                 packages[name] = info
         # Resolve the exact current signed dependency set, not recommendations or scripts.
         selected = {}
