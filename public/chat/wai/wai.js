@@ -767,9 +767,9 @@ function openDrawer(kind,section=''){
   tab('Botones y respuestas',h=>void renderCartaEditor(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
   const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
-  if(!trialEnvironment())tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id));
+  const account=!trialEnvironment()?tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')})):null;
   drawerBody.append(tabs,slot);
-  (section==='sincronizacion'?sync:attention).click();
+  (section==='sincronizacion'?sync:section==='cuenta'&&account?account:attention).click();
  }
  else{renderConnection();void refresh();}
 }
@@ -1176,11 +1176,12 @@ function renderConnection(){
    authorizationHost=node('div',{class:'authorization-host'});
    connectionList=node('div',{class:'connection-cards'});
    riskHost=node('div',{class:'wai-riesgo'});
-   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
+   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),!trialEnvironment()?button('Cargar o cambiar mi número de WhatsApp',()=>openDrawer('config','cuenta'),'btn primary'):null,riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
    void loadRisk();
  }
  paintRisk();
- const cards=rows.map(r=>{
+ const visibleRows=!portal?.administradora&&rows.some(r=>r.habilitada)?rows.filter(r=>r.habilitada):rows;
+ const cards=visibleRows.map(r=>{
   const box=node('article',{class:'connection-card'},node('h3',{},r.numero),node('strong',{},labels[r.estado]||'Sin estado comprobado'),node('p',{class:'hint'},'Última señal de Node.js: '+(r.senal_at?time(r.senal_at):'Nunca')));
   if(r.estado==='conectado'&&r.wa_verificada_at)box.append(node('p',{class:'hint'},'Última respuesta de WhatsApp: '+time(r.wa_verificada_at)));
   if(r.estado==='verificando')box.append(node('p',{class:'hint'},'El servicio informa conexión, pero WhatsApp todavía no la confirmó. Actualizá el conector y escaneá un QR nuevo.'));
@@ -1189,7 +1190,7 @@ function renderConnection(){
    try{const q=window.qrcode(0,'M');q.addData(r.qr);q.make();box.append(node('img',{src:q.createDataURL(5,4),alt:'QR privado de WhatsApp', 'data-expira':r.qr_vence}),node('p',{},'Desde el WhatsApp del local: Dispositivos vinculados → Vincular un dispositivo. Escaneá este código, válido hasta '+time(r.qr_vence)+'.'));}catch{/* No QR simulado */}
   }
   if(r.habilitada&&r.preparada&&['qr','qr_vencido','desconectado'].includes(r.estado))box.append(node('div',{class:'actions'},button('Restablecer señal',()=>void connectionAction('reconectar',r.id),'btn',{disabled:connectionBusy}),button('Generar nuevo QR',()=>void connectionAction('qr',r.id),'btn primary',{disabled:connectionBusy})));
-  if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'El servicio de conexión debe estar en línea. Contactá a soporte GESTLOK; no hace falta que el cliente te entregue su teléfono.'));
+  if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'El servidor central debe estar en línea para generar el QR. Si acabás de guardar el número y aceptar la vinculación, esperá unos segundos. Si la señal no vuelve, contactá a soporte GESTLOK.'));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&!r.preparada)box.append(button('Preparar y descargar configuración',()=>void prepareTrial(r),'btn primary',{disabled:connectionBusy}));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&r.preparada&&r.estado==='sin_senal')box.append(button('Reemplazar configuración privada',()=>void prepareTrial(r,true),'btn',{disabled:connectionBusy}));
   if(r.centralizada)box.append(node('p',{class:'hint'},'Administrada por el servidor central. No requiere una consola ni configuración privada por local.'));
@@ -1206,7 +1207,7 @@ function renderConnection(){
   }
   return box;
  });
- connectionList.replaceChildren(...(cards.length?cards:[node('p',{},'No hay números disponibles.')]));
+ connectionList.replaceChildren(...(cards.length?cards:[node('p',{},trialEnvironment()?'No hay números disponibles.':'Todavía no hay un WhatsApp asignado. Cargá tu número y guardalo para continuar.')]));
  if(authorizationDraft){
    const online=rows.some(r=>r.id===authorizationDraft.id&&r.estado==='conectado'&&r.habilitada);
    authorizationDraft.submit.disabled=connectionBusy||!online;
@@ -1228,7 +1229,7 @@ function paintRisk(){
  const sig=riesgo?JSON.stringify(riesgo):'';if(riskPainted===riskHost&&riskSignature===sig)return;riskPainted=riskHost;riskSignature=sig;
  if(!riesgo){riskHost.replaceChildren(node('p',{class:'hint'},'Comprobando la aceptación del dueño…'));return;}
  if(riesgo.error){riskHost.replaceChildren(node('p',{class:'error'},riesgo.error));return;}
- if(riesgo.aceptado){riskHost.replaceChildren(node('p',{class:'hint'},'Conexión no oficial aceptada por el dueño el '+new Date(riesgo.aceptado_at).toLocaleDateString('es-AR')+'.'));return;}
+ if(riesgo.aceptado){riskHost.replaceChildren(node('p',{class:'hint'},'Aceptación de conexión no oficial registrada el '+new Date(riesgo.aceptado_at).toLocaleDateString('es-AR')+'.'));return;}
  const check=node('input',{type:'checkbox'}),status=node('p',{class:'hint',role:'status'});
  const accept=button('Aceptar y continuar',async()=>{
   if(!check.checked||riesgoBusy)return;riesgoBusy=true;accept.disabled=true;
@@ -1239,7 +1240,7 @@ function paintRisk(){
  riskHost.replaceChildren(node('article',{class:'connection-card wai-riesgo-card'},node('h3',{},'Antes de vincular'),
   node('p',{},'GESTLOK WAI se conecta como un dispositivo vinculado de WhatsApp, igual que WhatsApp Web. No es la API oficial de Meta: WhatsApp puede restringir o bloquear el número si detecta uso automatizado.'),
   node('p',{class:'hint'},'Para reducir el riesgo: usá un número dedicado al local, el asistente responde solo a clientes que escriben primero y nunca envía mensajes masivos. Podés seguir atendiendo desde el teléfono en todo momento.'),
-  ...(riesgo.puede_aceptar?[node('label',{class:'consent-line'},check,node('span',{},'Entiendo el riesgo y lo acepto para este local')),accept,status]:[node('p',{class:'hint'},'El dueño del local tiene que aceptarlo desde su cuenta para que se genere el QR.')])));
+  ...(riesgo.puede_aceptar?[node('label',{class:'consent-line'},check,node('span',{},'Entiendo el riesgo y lo acepto para este local')),accept,status]:[node('p',{class:'hint'},'La persona responsable habilitada para este local tiene que aceptarlo desde su cuenta para que se genere el QR.')])));
 }
 function openRelink(id){
  if(connectionBusy||!authorizationHost||!rows.some(r=>r.id===id&&r.habilitada&&r.preparada))return;

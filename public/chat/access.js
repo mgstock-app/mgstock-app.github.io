@@ -107,7 +107,7 @@ async function approveRequested(sb,host,{onDone=()=>location.replace('/wai/')}={
  card.append(el('p',{},account.empresa+' · '+account.local),el('p',{},'¿Generaste este QR en una computadora que reconocés? Solo autorizá dispositivos de confianza.'),confirm,btn('Cancelar',onDone),status);
  return true;
 }
-async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search}={}){
+async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null}={}){
  host.replaceChildren(el('h2',{},'Mi cuenta y contacto'),el('p',{role:'status'},'Consultando…'));
  try{
    const [contact,account]=await Promise.all([rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:'leer'}),me(sb)]);
@@ -115,9 +115,11 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
    const status=el('p',{role:'status',class:'hint nota'});
    const mail=el('input',{type:'email',autocomplete:'email',maxlength:254});mail.value=contact?.email||'';
    const phone=el('input',{type:'tel',autocomplete:'tel',maxlength:25,placeholder:'+54 9 11 …'});phone.value=contact?.numero||'';
+   const connect=typeof onConnect==='function'&&contact?.wai?btn('Vincular WhatsApp por QR',onConnect,'btn'):null;
+   if(connect)connect.hidden=!phone.value;
    async function save(action,b,more){
      b.disabled=true;status.textContent='Guardando…';
-     try{const data=await rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:action,...more});mail.value=data.email||'';phone.value=data.numero||'';status.textContent='Guardado para este local.';}
+     try{const data=await rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:action,...more});mail.value=data.email||'';phone.value=data.numero||'';if(connect)connect.hidden=!phone.value;status.textContent=action==='numero'&&data.wai&&phone.value&&connect?'Número guardado. Abrí Vincular WhatsApp por QR.':'Guardado para este local.';}
      catch(e){status.textContent=e.message||'No se pudo guardar.';}finally{b.disabled=false;}
    }
    const saveMail=btn('Guardar email',()=>void save('email',saveMail,{p_email:mail.value}),'btn primary');
@@ -135,7 +137,7 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
      account?el('p',{},'Usuario: '+account.username+' · '+account.local):null,
      el('p',{class:'hint nota'},'El número y email son opcionales. No cambian tu usuario ni tus permisos.'),
      label('Email de contacto (opcional)',mail),saveMail,
-     label('WhatsApp (opcional · un número)',phone),savePhone,
+     label('WhatsApp (opcional · un número)',phone),savePhone,connect,
      el('p',{class:'hint nota'},contact?.wai?'Para usar un número nuevo, vinculalo con el QR de WhatsApp en Conexión.':'El número se guarda como contacto. No activa WAI.'),
      account?googleStatus:null,account&&!account.google?google:null,status);
  }catch(e){if(host.isConnected)host.replaceChildren(el('p',{role:'alert'},e.message||'No se pudo consultar la cuenta.'));}
