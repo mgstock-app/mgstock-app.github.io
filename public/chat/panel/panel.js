@@ -40,6 +40,7 @@
   const EMBED = !!op.embebido;
   const LOCAL = String(op.local || '').toLowerCase();
   const WAI_SLUG = !DEMO && EMBED && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(op.waiSlug||'') ? op.waiSlug : '';
+  const WAI_SECTION = WAI_SLUG && ['ajustes','mensajes','carta'].includes(op.waiSection) ? op.waiSection : '';
   const ADMIN_CONFIG = !DEMO && !EMBED && /^[0-9a-f-]{36}$/i.test(new URLSearchParams(location.search).get('configurar')||'') ? new URLSearchParams(location.search).get('configurar') : '';
   const raiz = EMBED ? (destino.shadowRoot || destino.attachShadow({mode: 'open'})) : destino;
   const GRUPOS_PANEL = [
@@ -190,9 +191,9 @@
         const r=await rpc('wai_portal_inicio',{p_slug:WAI_SLUG});
         const a=(r?.locales||[]).find(s=>s.slug===WAI_SLUG);
         if(!a||!['gestionar','configurar'].includes(a.nivel))throw Error('Tu cuenta no tiene acceso a este local.');
-        S.suc=a; S.sucursales=[a]; S.pestana='ajustes';
+        S.suc=a; S.sucursales=[a]; S.pestana=WAI_SECTION||'ajustes';
         $('empresa').textContent=[a.empresa,a.nombre].filter(Boolean).join(' · ');
-        $('panel').setAttribute('aria-busy','false'); $('navegacion-panel').hidden=false; mostrar();return;
+        $('panel').setAttribute('aria-busy','false'); $('navegacion-panel').hidden=!!WAI_SECTION; if(WAI_SECTION)marco.querySelector('.tope').hidden=true; mostrar();return;
       }catch(e){return fijo('Sin acceso a la configuración',e.message);}
     }
     if (ADMIN_CONFIG) {
@@ -234,6 +235,7 @@
     }
   }
   function seccionPermitida(pestana) {
+    if (WAI_SECTION) return pestana===WAI_SECTION && (pestana!=='carta'||puede('configurar'));
     if (WAI_SLUG) return ['ajustes','carta','mensajes','excluidos'].includes(pestana)&&(pestana!=='excluidos'||puede('configurar'));
     if (ADMIN_CONFIG) return ['ajustes','carta','mensajes','excluidos'].includes(pestana)&&puede('configurar');
     if (pestana==='excluidos') return puede('configurar')&&!DEMO;
@@ -1839,3 +1841,4 @@
     montar(document.getElementById(script.dataset.montar), {demo: Q.get('demo') === '1', local: Q.get('local') || ''});
   }
 })();
+
