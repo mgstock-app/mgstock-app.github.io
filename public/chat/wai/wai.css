@@ -309,3 +309,7 @@ a{color:#087a98}
 .menu-editor:empty{display:none}.menu-edit-form{background:#fff;border:1px solid #c9d9e5;border-radius:10px;padding:13px;display:grid;gap:10px}.menu-edit-form h3{margin:0}.menu-edit-form label{display:grid;gap:5px;font-size:13px;font-weight:650}.menu-edit-form input,.menu-edit-form select{border:1px solid #bbcad6;border-radius:7px;padding:9px;min-width:0;max-width:100%;font:inherit;background:white;color:inherit}
 .menu-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:540px){.wai-menu-settings{padding:12px}.menu-product-name{max-width:calc(100% - 107px)}.menu-row-admin{margin-left:18px}.menu-category-actions{padding:8px}.menu-products{padding:0 9px}.menu-control{min-height:36px}.menu-product{gap:6px}.menu-search input{max-width:none}.menu-category-head h3{font-size:13px}}
+
+
+/* Acceso de sucursal por usuario y QR. */
+.gl-local-access-form{display:grid;gap:12px;width:100%}.gl-local-access-form form{display:grid;gap:12px}.gl-local-access-form>button{width:100%}.gl-login-qr{text-align:center;padding:14px;border:1px solid #d5dfe5;border-radius:12px}.gl-login-qr img{display:block;max-width:100%;height:auto;margin:0 auto 10px}.gl-login-qr[hidden]{display:none!important}

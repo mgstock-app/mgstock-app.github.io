@@ -9,7 +9,7 @@
   const CFG = window.GESTLOK_CHAT_CONFIG || {
     url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
     key: (window.SPM_CONFIG && window.SPM_CONFIG.key) || ''};
-  const VERSION_CSS = '20261127portal1';
+  const VERSION_CSS = '20261128accesos1';
   const el = (tag, props = {}, ...hijos) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -45,7 +45,7 @@
   const raiz = EMBED ? (destino.shadowRoot || destino.attachShadow({mode: 'open'})) : destino;
   const GRUPOS_PANEL = [
     {id:'pedidos', titulo:'Pedidos', items:[['pedidos','Tarjetas de pedidos'],['whatsapp','WAI (WhatsApp)'],['reporte','Historial diario'],['stock','Stock'],['clientes','Clientes']]},
-    {id:'ajustes', titulo:'Configuración', items:[['ajustes','Datos del local'],['carta','Carta y precios'],['mensajes','Bot y mensajes'],['excluidos','Números excluidos']]},
+    {id:'ajustes', titulo:'Configuración', items:[['ajustes','Datos del local'],['carta','Carta y precios'],['mensajes','Bot y mensajes'],['excluidos','Números excluidos'],['cuenta','Mi cuenta']]},
     {id:'soporte', titulo:'Reclamos', items:[['soporte','Reclamos']]}
   ];
   const grupoDe = pestana => GRUPOS_PANEL.find(g=>g.items.some(([id])=>id===pestana));
@@ -56,6 +56,7 @@
         'aria-label': DEMO ? 'Demostración de GESTLOK Chat' : 'Volver a GESTLOK', text: '‹'}),
       el('img', {class: 'tope-marca', src: '/chat/gestlok-monograma.svg', alt: '', width: 29, height: 32, 'aria-hidden': 'true'}),
       el('div', {class: 'tope-texto'}, el('h1', {text: WAI_SLUG ? 'Configuración WAI' : 'GESTLOK Chat'}), el('p', {id: 'empresa', text: 'Cargando…'})),
+      (!EMBED&&!DEMO?el('button',{type:'button',class:'boton',id:'panel-logout',hidden:true,onclick:async()=>{await sb?.auth.signOut({scope:'local'});location.reload();},text:'Cerrar sesión'}):null),
       el('label', {class: 'oculto', for: 'sucursal', text: 'Sucursal'}), el('select', {id: 'sucursal', hidden: true})),
     el('div', {class:'navegacion-panel', id:'navegacion-panel', hidden:true},
       el('nav', {class:'pestanas', id:'pestanas', role:'tablist', 'aria-label':'Secciones principales'},
@@ -144,7 +145,7 @@
   }
   let sb = op.sb || null;
   if (!DEMO && !sb) {
-    try { sb = window.supabase.createClient(CFG.url, CFG.key, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: false}}); }
+    try { sb = window.supabase.createClient(CFG.url, CFG.key, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: !EMBED}}); }
     catch { /* se informa abajo */ }
   }
   function avisarAnfitrion(pendientes) {
@@ -184,7 +185,17 @@
     if (!DEMO && !sb) return fijo('No se pudo iniciar', 'Recargá la página.');
     if (!DEMO) {
       const {data} = await sb.auth.getSession();
-      if (!data?.session) return fijo('Entrá a GESTLOK', 'Iniciá sesión en GESTLOK con tu cuenta y volvé a abrir el panel.', ['Ir a GESTLOK', '/']);
+      if (!data?.session) {
+        if(!EMBED&&window.GestlokLocalAccess){
+          $('panel').setAttribute('aria-busy','false');
+          contenido.replaceChildren(el('section',{class:'bloque'},el('h2',{text:'Ingresá a GESTLOK Chat'}),
+            window.GestlokLocalAccess.loginForm(sb,{plan:'chat',onSignedIn:()=>location.reload()})));
+          return;
+        }
+        return fijo('Entrá a GESTLOK', 'Iniciá sesión con tu usuario y contraseña.', ['Ir a GESTLOK', '/login/']);
+      }
+      if($('panel-logout'))$('panel-logout').hidden=false;
+      if(!EMBED&&window.GestlokLocalAccess&&await window.GestlokLocalAccess.redirectManaged(sb,'chat'))return;
     }
     if (WAI_SLUG) {
       try {
@@ -239,6 +250,7 @@
     if (WAI_SLUG) return ['ajustes','carta','mensajes','excluidos'].includes(pestana)&&(pestana!=='excluidos'||puede('configurar'));
     if (ADMIN_CONFIG) return ['ajustes','carta','mensajes','excluidos'].includes(pestana)&&puede('configurar');
     if (pestana==='excluidos') return puede('configurar')&&!DEMO;
+    if (pestana==='cuenta') return !DEMO&&puede('gestionar')&&!!window.GestlokLocalAccess;
     if (pestana==='whatsapp') return puede('gestionar')&&!DEMO;
     if (['charlas','soporte','clientes'].includes(pestana)) return puede('gestionar');
     if (['ajustes','mensajes'].includes(pestana)) return puede('ver');
@@ -272,9 +284,13 @@
     if (avisoSoporte) { avisoSoporte.textContent = String(S.suc?.reclamos || 0);
       avisoSoporte.hidden = !(S.suc?.reclamos > 0); }
     ({pedidos: verPedidos, soporte: verSoporte, reporte:verReporte, stock: verStock, carta: verCarta,
-      whatsapp:verWhatsApp, excluidos:verExcluidos,mensajes: verMensajes, ajustes: verAjustes, charlas: verCharlas,clientes:verClientes})[S.pestana]();
+      whatsapp:verWhatsApp, excluidos:verExcluidos,mensajes: verMensajes, ajustes: verAjustes, cuenta:verCuenta, charlas: verCharlas,clientes:verClientes})[S.pestana]();
   }
 
+  function verCuenta(){
+    const host=el('section',{class:'bloque gl-local-contact'});contenido.replaceChildren(host);
+    void window.GestlokLocalAccess.renderContact(host,sb,S.suc.id);
+  }
   // ------------------------------------------------------------------------------------------- pedidos
   function waiLocalView(sucursal,active){
     const box=el('section',{class:'bloque'},el('h2',{text:'Recuperar conexión de WhatsApp'}),el('p',{class:'nota',text:'Solo los números autorizados de esta sucursal. Intentá recuperar la sesión; si WhatsApp pide autorización, escaneá el QR desde el celular del local. No activa envíos.'}));
@@ -1841,4 +1857,5 @@
     montar(document.getElementById(script.dataset.montar), {demo: Q.get('demo') === '1', local: Q.get('local') || ''});
   }
 })();
+
 
