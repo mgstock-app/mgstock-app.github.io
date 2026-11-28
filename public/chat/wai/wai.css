@@ -313,3 +313,18 @@ a{color:#087a98}
 
 /* Acceso de sucursal por usuario y QR. */
 .gl-local-access-form{display:grid;gap:12px;width:100%}.gl-local-access-form form{display:grid;gap:12px}.gl-local-access-form>button{width:100%}.gl-login-qr{text-align:center;padding:14px;border:1px solid #d5dfe5;border-radius:12px}.gl-login-qr img{display:block;max-width:100%;height:auto;margin:0 auto 10px}.gl-login-qr[hidden]{display:none!important}
+
+/* Administrator access editor and visible per-local download. */
+.wa-admin-access-list{display:grid;gap:12px;margin-top:14px}
+.wa-admin-access-card>summary{display:flex;gap:12px;align-items:center;flex-wrap:wrap;cursor:pointer;list-style:none}
+.wa-admin-access-card>summary::-webkit-details-marker{display:none}
+.wa-admin-access-card>summary>span:first-child{display:grid;flex:1;min-width:145px;gap:3px}
+.wa-admin-access-card>summary .btn{white-space:normal;font-weight:650}
+.wa-admin-access-card[open]>summary{padding-bottom:14px;border-bottom:1px solid #e0e8ec}
+.wa-admin-access-form{display:grid;gap:10px;max-width:580px;padding-top:12px}
+.wa-admin-access-form label{display:grid;gap:5px}
+.wa-admin-access-form input:not([type=checkbox]),.wa-admin-access-form select{width:100%;min-width:0;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#173044}
+.wa-admin-access-form input[type=checkbox]{width:20px;height:20px}
+.wai-download-card{border:1px solid #96c4cd;background:#f0f9fb;padding:16px}
+.wai-download-card>a{display:inline-flex;margin:4px 8px 4px 0}
+@media(max-width:520px){.wa-admin-access-card>summary .btn{width:100%;justify-content:center}.wa-admin-access-form{max-width:100%}.wai-download-card>a{display:flex;justify-content:center;margin-right:0}}

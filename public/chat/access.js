@@ -140,5 +140,51 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
      account?googleStatus:null,account&&!account.google?google:null,status);
  }catch(e){if(host.isConnected)host.replaceChildren(el('p',{role:'alert'},e.message||'No se pudo consultar la cuenta.'));}
 }
-window.GestlokLocalAccess=Object.freeze({emailFor,portal,loginForm,approveRequested,renderContact,redirectManaged,me,invoke});
+// Shared administrator editor: keep the existing company/local identity; never
+// create another branch when assigning credentials to an existing one.
+function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
+ const status=el('p',{role:'status',class:'hint'});
+ const field=(name,attrs,value='')=>{const input=el('input',attrs);input.value=value;return {input,view:label(name,input)};};
+ const plan=el('select',{required:true},el('option',{value:'wai'},'GESTLOK WAI'),el('option',{value:'chat'},'GESTLOK Chat'));
+ plan.value=account?.plan||(local.activo?'wai':'chat');
+ const rubro=el('select',{required:true},...Object.entries({gastronomia:'Gastronomía',cafeteria:'Cafetería / panadería',almacen:'Almacén / kiosco',perfumeria:'Perfumería',ferreteria:'Ferretería',mascotas:'Mascotas',servicios:'Servicios',otro:'Otro'}).map(([value,name])=>el('option',{value},name)));
+ rubro.value=local.rubro||'gastronomia';
+ const user=field('Usuario',{required:true,minlength:3,maxlength:40,autocomplete:'off',pattern:'[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,39}'},account?.username||'');
+ const password=field(account?'Nueva contraseña':'Contraseña',{type:'password',required:true,minlength:10,maxlength:72,autocomplete:'new-password'});
+ const mail=field('Email de contacto (opcional)',{type:'email',maxlength:254,autocomplete:'off'},account?.email||'');
+ const phone=field('WhatsApp (opcional · un número)',{type:'tel',maxlength:25,placeholder:'+54 9 11 …',autocomplete:'off'},account?.numero||'');
+ const enabled=el('input',{type:'checkbox',checked:account?.enabled===true});
+ const save=el('button',{class:'btn primary',type:'submit'},account?'Guardar acceso':'Crear usuario y contraseña');
+ let busy=false;
+ const form=el('form',{class:'wai-settings wa-admin-access-form',onsubmit:async e=>{
+  e.preventDefault();if(busy||!form.reportValidity())return;
+  if(!account&&!ALIAS.test(user.input.value.trim().toLowerCase())){status.textContent='Usá entre 3 y 40 caracteres: letras, números, puntos, guiones o guión bajo.';return;}
+  if(!confirm(account?'¿Guardar el acceso de '+local.nombre+'? Si cambiás el número, se pausa la vinculación anterior.':'¿Crear la cuenta para '+local.nombre+'? No se creará otro local.'))return;
+  busy=true;save.disabled=true;status.textContent='Guardando…';
+  try{
+   const result=account?await rpc(sb,'local_account_admin',{p_accion:'editar',p_user:account.user_id,p_plan:plan.value,p_enabled:enabled.checked,
+      ...(mail.input.value.trim()!==(account.email||'')?{p_email:mail.input.value.trim()}:{}),
+      ...(phone.input.value.trim()!==(account.numero||'')?{p_numero:phone.input.value.trim()}: {})}):
+     await invoke(sb,{action:'create',tenant:local.tenant,local_id:local.local_id,company:local.empresa,username:user.input.value.trim(),password:password.input.value,plan:plan.value,rubro:rubro.value,email:mail.input.value.trim()||null,phone:phone.input.value.trim()||null});
+   if(!result?.ok)throw Error('No se confirmó el acceso.');
+   password.input.value='';status.textContent='Acceso guardado.';await onSaved(result);
+  }catch(e){status.textContent=e.message||'No se pudo guardar el acceso.';}
+  finally{busy=false;save.disabled=false;}
+ }},
+ account?el('p',{},'Usuario: ',el('strong',{},account.username)):user.view,
+ account?null:password.view,label('Plan',plan),account?label('Cuenta habilitada',enabled):label('Rubro',rubro),
+ mail.view,phone.view,!account?el('p',{class:'hint'},'Si dejás el número vacío, se conserva la vinculación existente. Podés asignarlo después.'):null,
+ save,status);
+ const resetStatus=el('p',{role:'status',class:'hint'});
+ const resetButton=el('button',{type:'submit',class:'btn'},'Cambiar contraseña');
+ const reset=account?el('form',{class:'wai-settings wa-admin-access-form',onsubmit:async e=>{
+  e.preventDefault();if(busy||!confirm('¿Reemplazar la contraseña de '+account.username+'?'))return;
+  busy=true;resetButton.disabled=true;resetStatus.textContent='Guardando…';
+  try{const r=await invoke(sb,{action:'reset_password',user_id:account.user_id,password:password.input.value});if(!r?.ok)throw Error('No se confirmó el cambio.');resetStatus.textContent='Contraseña actualizada.';}
+  catch(e){resetStatus.textContent=e.message||'No se pudo cambiar la contraseña.';}
+  finally{password.input.value='';busy=false;resetButton.disabled=false;}
+ }},password.view,resetButton,resetStatus):null;
+ host.replaceChildren(form,reset,el('p',{class:'hint'},'La contraseña no se muestra después de guardarla. El local solo puede ingresar con su acceso asignado.'));
+}
+window.GestlokLocalAccess=Object.freeze({emailFor,portal,loginForm,approveRequested,renderContact,renderAdminAccount,redirectManaged,me,invoke});
 })();

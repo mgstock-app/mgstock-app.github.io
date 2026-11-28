@@ -97,7 +97,7 @@ function renderAdminDashboard(mine){
  const RUBROS={gastronomia:'Gastronomía',cafeteria:'Cafetería o panadería',almacen:'Almacén o kiosco',perfumeria:'Perfumería o cosmética',ferreteria:'Ferretería',mascotas:'Pet shop',servicios:'Servicios',otro:'Otro rubro'};
  const CUOTAS={al_dia:['Activo · al día','ok'],exento:['Activo · sin cargo','ok'],impago:['Inactivo · cuota impaga','bad'],vencida:['Cuota vencida · revisar','bad'],sin_registrar:['Cuota sin registrar','neutral']};
  const visible=()=>mine===generation&&!destroyed&&dashboard.isConnected;
- let tab='locales',company=null,owner=null,filter='',commercial=[],organization=[],cuotas=[],loading=false,ready=false,error='',noticeText='',noticed=0,healthKnown=false;
+ let tab='locales',company=null,owner=null,filter='',commercial=[],organization=[],cuotas=[],loading=false,ready=false,error='',noticeText='',noticed=0,healthKnown=false,accounts=[],accountsError='',accessFilter='',accessTarget=null;
  const state=(text,kind='neutral')=>node('span',{class:'wa-admin-badge '+kind},node('i',{'aria-hidden':'true'}),text);
  const dateLabel=d=>d?new Date(d+'T12:00:00').toLocaleDateString('es-AR'):'';
  const cuotaFor=(t,id)=>cuotas.find(c=>c.tenant===t&&c.owner===id)||{estado:'sin_registrar'};
@@ -125,10 +125,10 @@ function renderAdminDashboard(mine){
   loading=true;error='';noticeText=action?'Guardando cambios…':'Actualizando información…';paint();
   try{
    if(action)await action();
-   const [cr,or,cu]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_organizacion'),rpc('wai_admin_cuotas')]);
+   const [cr,or,cu,ac]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_organizacion'),rpc('wai_admin_cuotas'),rpc('local_account_admin',{p_accion:'listar'}).then(data=>({data})).catch(e=>({error:e.message}))]);
    if(!visible())return;
    if(![cr,or,cu].every(Array.isArray))throw Error('Respuesta de administración incompleta.');
-   commercial=cr;organization=or;cuotas=cu;ready=true;noticeText=action?'Cambios guardados.':'';
+   commercial=cr;organization=or;cuotas=cu;accounts=Array.isArray(ac.data)?ac.data:[];accountsError=ac.error||(!Array.isArray(ac.data)?'No se pudo confirmar el listado de accesos.':'');ready=true;noticeText=action?'Cambios guardados.':'';
   }catch(e){if(visible()){error=e.message||'No se pudo consultar el panel.';noticeText='';ready=false;}}
   finally{loading=false;if(visible())paint();}
  }
@@ -141,11 +141,13 @@ function renderAdminDashboard(mine){
   if(typeof confirmation.showModal==='function'){if(!confirmation.open)confirmation.showModal();}else confirmation.setAttribute('open','');
  };
  const disabled=()=>loading||!ready;
+ const accountFor=r=>accounts.find(a=>a.tenant_id===r.tenant&&a.local_id===r.local_id);
+ const openAccess=r=>{accessTarget=r?[r.tenant,r.local_id]:null;accessFilter='';setTab('accesos');};
  const localHref=r=>valid(r.slug)?portalHref(r.slug):null;
  const orgAction=(r,action,extra={})=>rpc('wai_admin_organizacion',{p_accion:action,p_tenant:r.tenant,p_local:r.local_id,...extra});
  const commercialAction=(r,action,extra={})=>rpc('wai_admin_comercial',{p_accion:action,p_tenant:r.tenant,p_local:r.local_id,...extra});
  function localCard(r,own){
-  const o=orgFor(r),rub=o.rubro||r.rubro||'',numbers=registered(r),pay=cuotaFor(r.tenant,own.id),blocked=pay.estado==='impago';
+  const account=accountFor(r),o=orgFor(r),rub=o.rubro||r.rubro||'',numbers=registered(r),pay=cuotaFor(r.tenant,own.id),blocked=pay.estado==='impago';
   const rubro=node('select',{required:true,disabled:disabled()||r.activo,'aria-label':'Rubro de '+r.nombre},node('option',{value:''},'Elegí el rubro'),...Object.entries(RUBROS).map(([k,v])=>node('option',{value:k,selected:k===rub},v)));
   const ownerSelect=node('select',{'aria-label':'Responsable de '+r.nombre,disabled:disabled()},node('option',{value:''},'Sin asignar'),...(o.duenos||[]).map(d=>node('option',{value:d.id,selected:d.id===o.responsable_id},d.nombre)));
   const ownerForm=node('form',{class:'wa-admin-inline',onsubmit:e=>{e.preventDefault();if(r.activo&&cuotaFor(r.tenant,ownerSelect.value).estado==='impago'){alert('Pausá el local antes de asignar un responsable con cuota impaga.');return;}mutate(()=>orgAction(r,'responsable',{p_owner:ownerSelect.value}));}},node('label',{},'Responsable',ownerSelect),node('button',{type:'submit',class:'btn',disabled:disabled()},'Guardar'));
@@ -161,14 +163,14 @@ function renderAdminDashboard(mine){
   return node('article',{class:'wa-admin-local'},node('div',{class:'wa-admin-card-head'},node('div',{},node('small',{class:'hint'},RUBROS[rub]||'Rubro sin asignar'),node('h3',{},r.nombre)),state(r.activo?'WAI habilitado':'WAI inactivo',r.activo?'ok':'bad')),
    node('p',{class:'hint'},numbers.length+' número(s) registrado(s) · '+(o.plantilla?'Configuración base de la empresa':'Configuración independiente')),
    blocked?node('p',{class:'wa-admin-warning'},'Cuota impaga. Registrá el pago antes de reactivar el local.'):null,
-   node('div',{class:'actions'},button(r.activo?'Pausar local':'Habilitar local',()=>confirmAction(r.activo?'¿Pausar WAI en '+r.nombre+'? Se conserva toda la configuración.':'¿Habilitar WAI en '+r.nombre+'?',()=>commercialAction(r,'local',{p_activo:!r.activo,p_rubro:rub})),r.activo?'btn':'btn primary',{disabled:disabled()||(!r.activo&&(!Object.hasOwn(RUBROS,rub)||blocked))}),href&&r.activo?node('a',{class:'btn',href},'Abrir espacio de atención'):null),
+   node('div',{class:'actions'},!account?button(r.activo?'Pausar local':'Habilitar local',()=>confirmAction(r.activo?'¿Pausar WAI en '+r.nombre+'? Se conserva toda la configuración.':'¿Habilitar WAI en '+r.nombre+'?',()=>commercialAction(r,'local',{p_activo:!r.activo,p_rubro:rub})),r.activo?'btn':'btn primary',{disabled:disabled()||(!r.activo&&(!Object.hasOwn(RUBROS,rub)||blocked))}):null,href&&r.activo?node('a',{class:'btn',href},'Abrir espacio de atención'):null,button(account?'Editar usuario y contraseña':'Crear usuario y contraseña',()=>openAccess(r),'btn primary',{disabled:disabled()})),
    node('details',{class:'wa-admin-config'},node('summary',{},'Configuración del local y responsable'),rubroForm,ownerForm,r.id&&rub?button('Usar configuración como base de la empresa',()=>confirmAction('¿Usar los ajustes de este local como base para futuros locales?',()=>orgAction(r,'plantilla')),'btn',{disabled:disabled()}):null),
-   node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!blocked?register:null);
+   node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!blocked&&!account?register:null);
  }
- const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
+ const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),accessHost=node('section',{class:'wa-admin-content',hidden:true}),syncHost=node('section',{class:'wa-admin-content',hidden:true}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
  const heading=node('div',{class:'wa-admin-title'},node('div',{},node('div',{class:'wa-admin-kicker'},'ADMINISTRACIÓN · PRODUCCIÓN'),node('h1',{},'Panel de GESTLOK WAI'),node('p',{},'Gestioná empresas, cuotas y números desde un solo lugar.')));
- function setTab(t){tab=t;paint();}
- const tabButtons={locales:button('Locales',()=>setTab('locales'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
+ function setTab(t){tab=t;paint();if(t==='sincronizacion')void renderBackupSettings(syncHost,null);}
+ const tabButtons={locales:button('Locales',()=>setTab('locales'),'wa-admin-tab'),accesos:button('Accesos por local',()=>openAccess(null),'wa-admin-tab'),sincronizacion:button('Sincronización',()=>setTab('sincronizacion'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
  tabButtons.avisos.append(alertBadge);tabs.append(...Object.values(tabButtons));
  connectionHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Conexiones y avisos'),node('p',{},'Los avisos se actualizan dentro de este panel cada 10 segundos. Las sesiones guardadas se recuperan sin QR cuando WhatsApp todavía las acepta.')),health,central);
  trialHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Tu laboratorio privado'),node('p',{},'Probá la misma experiencia de gastronomía de Mi Gusto con tu celular, sin afectar números, chats ni pedidos comerciales.')),node('article',{class:'wa-admin-trial'},node('div',{class:'wa-admin-trial-icon','aria-hidden':'true'},'↗'),node('h3',{},'GESTLOK WAI · Prueba'),state('Base independiente','ok'),node('p',{},'Controlá tu línea de ensayo, la vinculación por QR, el menú, las conversaciones y los pedidos. La sesión se valida contra la base de Prueba, nunca contra producción.'),node('div',{class:'actions'},node('a',{class:'btn primary',href:'/chat/wai/prueba/'},'Abrir laboratorio privado'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-munro'},'Probar Munro'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-torcuato'},'Probar Don Torcuato'))));
@@ -205,18 +207,34 @@ function renderAdminDashboard(mine){
   const shared=o.authorized.filter(r=>!o.locals.includes(r));
   localHost.replaceChildren(back,node('div',{class:'wa-admin-section-heading'},node('h2',{},o.nombre),node('p',{},g.nombre+' · '+o.locals.length+' local(es) a cargo')),paymentPanel(g,o),node('h3',{class:'wa-admin-subheading'},'Locales a cargo'),node('div',{class:'wa-admin-local-grid'},...(o.locals.length?o.locals.map(r=>localCard(r,o)):[node('p',{class:'hint'},'No hay locales asignados como responsable principal.')])),shared.length?node('section',{class:'wa-admin-payment'},node('h3',{},'Otros locales con acceso autorizado'),node('p',{class:'hint'},'La gestión comercial queda a cargo del responsable asignado.'),...shared.map(r=>node('p',{},r.nombre))):null);
  }
+ function paintAccess(){
+  if(!ready||accountsError){accessHost.replaceChildren(node('h2',{},'Accesos por local'),node('p',{role:'status'},loading?'Cargando accesos…':accountsError||'No pudimos consultar los locales.'),button('Reintentar',()=>void reload(),'btn',{disabled:loading}));return;}
+  const search=node('input',{type:'search',class:'wa-admin-search',placeholder:'Buscar empresa o local…','aria-label':'Buscar acceso',value:accessFilter});
+  const grid=node('div',{class:'wa-admin-access-list'});
+  const renderList=()=>{
+   const list=commercial.filter(r=>(!accessTarget||(r.tenant===accessTarget[0]&&r.local_id===accessTarget[1]))&&((r.empresa+' '+r.nombre).toLocaleLowerCase('es').includes(accessFilter.toLocaleLowerCase('es').trim())));
+   grid.replaceChildren(...(list.length?list.map(r=>{
+    const account=accountFor(r),detail=node('details',{class:'wa-admin-local wa-admin-access-card',open:!!accessTarget});
+    const form=node('div');detail.append(node('summary',{},node('span',{},node('strong',{},r.nombre),node('small',{class:'hint'},r.empresa)),state(account?(account.enabled?'Acceso habilitado':'Acceso pausado'):'Sin usuario',account?.enabled?'ok':'neutral'),node('span',{class:'btn'},account?'Editar acceso':'Crear usuario y contraseña')),form);
+    window.GestlokLocalAccess.renderAdminAccount(form,sb,{...r,rubro:orgFor(r).rubro||r.rubro},account,{onSaved:async()=>{accessTarget=[r.tenant,r.local_id];await reload();if(ready){noticeText='Acceso guardado para '+r.nombre+'.';paint();}}});
+    return detail;
+   }):[node('p',{class:'hint'},'No se encontraron locales.')]));
+  };
+  search.addEventListener('input',()=>{accessFilter=search.value;renderList();});
+  accessHost.replaceChildren(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Usuarios y contraseñas'),node('p',{},'Asigná o cambiá el acceso de cualquier local existente sin duplicarlo.')),accessTarget?button('‹ Ver todos los locales',()=>openAccess(null),'btn'):search,grid);renderList();
+ }
  function paint(){
   if(!visible())return;
   for(const [t,b] of Object.entries(tabButtons)){b.classList.toggle('active',tab===t);b.setAttribute('aria-pressed',String(tab===t));}
-  localHost.hidden=tab!=='locales';trialHost.hidden=tab!=='prueba';connectionHost.hidden=tab!=='avisos';
+  localHost.hidden=tab!=='locales';accessHost.hidden=tab!=='accesos';syncHost.hidden=tab!=='sincronizacion';trialHost.hidden=tab!=='prueba';connectionHost.hidden=tab!=='avisos';
   const gs=groups();
   const metric=(label,value,detail)=>node('div',{class:'wa-admin-metric'},node('small',{},label),node('strong',{},value),node('span',{},detail));
   summary.replaceChildren(metric('Empresas',ready?gs.length:'—','Con locales registrados'),metric('Locales WAI',ready?commercial.filter(r=>r.activo).length:'—','Habilitados'),metric('Líneas activas',ready?commercial.filter(r=>r.activo).reduce((n,r)=>n+registered(r).filter(x=>x.activo).length,0):'—','En producción'),metric('Avisos de conexión',healthKnown?noticed:'—','Requieren revisión'));
   topNotice.className='wa-admin-status'+(error?' error':'');topNotice.textContent=error||noticeText||'';
   alertBadge.textContent=healthKnown?String(noticed):'…';alertBadge.classList.toggle('warn',healthKnown&&noticed>0);
-  if(tab==='locales')paintLocales();
+  if(tab==='locales')paintLocales();else if(tab==='accesos')paintAccess();
  }
- dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/login/?admin_locales=1'},'Administrar accesos y locales'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,trialHost,connectionHost,confirmation);
+ dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/login/?admin_locales=1'},'Comercios y nuevos locales'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,accessHost,syncHost,trialHost,connectionHost,confirmation);
  root.replaceChildren(dashboard);
  startAdminHealth(health,mine,central,(data,ok,latency=[])=>{
   if(!visible())return;healthKnown=ok;noticed=ok?new Set([...data.filter(r=>r.habilitada&&r.estado!=='conectado').map(r=>r.id),...latency.filter(r=>r.demora>0||r.inciertos>0).map(r=>r.id)]).size:0;
@@ -369,7 +387,7 @@ function renderShell(){
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
   orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
-  button('⚙',()=>openDrawer('config'),'icon-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
+  button('⚙ Ajustes',()=>openDrawer('config'),'toolbar-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
   button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost),
   node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
    node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose)),overlay);
@@ -732,7 +750,7 @@ async function refresh(){
  }catch{if(mine===generation&&!destroyed){rows=[];chats=[];if(orderAlertHost)orderAlertHost.hidden=true;lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
  finally{running=false;}
 }
-function openDrawer(kind){
+function openDrawer(kind,section=''){
  settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;drawerKind=kind;overlay.hidden=false;
  drawerTitle.textContent=kind==='config'?'Configuración del local':'Vinculación de WhatsApp';
  if(kind==='config'){
@@ -748,10 +766,10 @@ function openDrawer(kind){
   tab('Bot y mensajes',panel('mensajes'));
   tab('Botones y respuestas',h=>void renderCartaEditor(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
-  tab('Sincronización',h=>void renderBackupSettings(h,sessionLocal.id));
+  const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
   if(!trialEnvironment())tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id));
   drawerBody.append(tabs,slot);
-  attention.click();
+  (section==='sincronizacion'?sync:attention).click();
  }
  else{renderConnection();void refresh();}
 }
@@ -935,8 +953,10 @@ async function renderBackupSettings(host,local){
  const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
  const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
  const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
- const instructions=node('div',{class:'wai-setting-card'},node('strong',{},'Acceso de gestión · esta sucursal'),node('p',{class:'hint'},'El archivo de acceso abre solo el panel de este local. No contiene claves, no es un servidor de respaldo y no reemplaza el instalador.'),button('Descargar acceso del local',()=>{const url=new URL(portalHref(slug),location.origin).href;const html='<!doctype html><meta charset="utf-8"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>';const href=URL.createObjectURL(new Blob([html],{type:'text/html'}));const a=node('a',{href,download:'GESTLOK-WAI-'+slug+'.html'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);},'btn'));
- host.replaceChildren(heading,instructions,node('p',{class:'hint'},'iPhone/iPad: abrí WAI en Safari y usá Compartir → Agregar a inicio. Es acceso de gestión, no un respaldo continuo.'),node('p',{class:'hint'},'Designá una PC Windows y un celular Android como respaldo de esta sucursal. Las demás computadoras y teléfonos ingresan con usuario y contraseña. Nunca reciben el servidor global.'),status,list,codeHost);
+ const url=local?new URL(portalHref(slug),location.origin).href:'';
+ const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
+ const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Descarga de acceso · '+sessionLocal.nombre),node('p',{class:'hint'},'Abrí este archivo en otra PC o teléfono con internet e ingresá con tu usuario y contraseña. No contiene claves ni el servidor global.'),node('a',{class:'btn primary',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Descargar acceso del local'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone/iPad: en Safari, Compartir → Agregar a inicio. Es acceso de gestión, no un respaldo continuo.')):null;
+ host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'El respaldo Windows o Android requiere un instalador publicado, pruebas de recuperación y vinculación privada. Nunca se descarga el servidor global.'),status,list,codeHost));
  let busy=false;
  const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
  async function update(action='listar',id=null){
@@ -962,10 +982,10 @@ async function renderBackupSettings(host,local){
     local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver compilaciones Android de Prueba':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
-    isAdmin&&!local&&d.habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
+    isAdmin&&!local&&d.android_habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
      if(confirm(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?'))void update(d.android_habilitado?'deshabilitar_android':'habilitar_android');
     },'btn'):null,
-    isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+    isAdmin&&!local&&d.habilitado?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
      if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
     },'btn'):null);
    const cards=(d.equipos||[]).map(x=>{
@@ -975,11 +995,15 @@ async function renderBackupSettings(host,local){
       node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
       !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo local todavía deshabilitado. La atención central continúa sin cambios; la descarga autónoma aparece al aprobar y publicar el instalador.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    status.textContent='';
-  }catch(e){if(alive())status.textContent=e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'El instalador autónomo aún no está habilitado para producción: faltan las pruebas físicas de respaldo. El servidor central sigue activo. No descargues Termux ni compartas las claves.';}
+  }catch(e){if(alive()){
+   const missing=/wai_respaldo_panel|schema cache|no existe|does not exist/i.test(e.message||'');
+   status.textContent=missing?'Respaldo autónomo pendiente de publicación para producción. El acceso al panel no depende de este servicio.':e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'No pudimos consultar el estado del respaldo. Volvé a intentar.';
+   if(!missing)list.replaceChildren(button('Reintentar',()=>void update(),'btn'));else list.replaceChildren();
+  }}
   finally{busy=false;}
  }
  await update();
@@ -1152,7 +1176,7 @@ function renderConnection(){
    authorizationHost=node('div',{class:'authorization-host'});
    connectionList=node('div',{class:'connection-cards'});
    riskHost=node('div',{class:'wai-riesgo'});
-   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh())));
+   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
    void loadRisk();
  }
  paintRisk();

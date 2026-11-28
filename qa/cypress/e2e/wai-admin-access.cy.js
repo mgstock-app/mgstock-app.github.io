@@ -1,0 +1,45 @@
+/* Access administration: fictional accounts and stores only. */
+const adminMock=`
+window.accessCalls=[];window.accessAccounts=[];
+const stores=[{tenant:'empresa-a',local_id:'munro',id:'s-munro',slug:'mi-gusto-munro',empresa:'Mi Gusto',nombre:'Munro',rubro:'gastronomia',activo:true,numeros:[]},{tenant:'empresa-a',local_id:'torcuato',id:'s-torcuato',slug:'mi-gusto-torcuato',empresa:'Mi Gusto',nombre:'Torcuato',rubro:'gastronomia',activo:true,numeros:[]}];
+window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),getSession:async()=>({data:{session:{user:{id:'ficticio'}}}}),onAuthStateChange(){}},
+functions:{invoke:async(name,{body})=>{window.accessCalls.push(body);if(body.action==='create'){const account={user_id:'fake-user',username:body.username,tenant_id:body.tenant,local_id:body.local_id,plan:body.plan,enabled:true,email:body.email,numero:body.phone};window.accessAccounts.push(account);return {data:{ok:true,...account}};}return {data:{ok:true}};}},
+rpc:async(n,a={})=>{
+ if(n==='gestlok_chat_local_account_admin'){if(a.p_accion==='listar')return {data:window.accessAccounts};window.accessCalls.push(a);return {data:{ok:true}};}
+ if(n==='gestlok_chat_wai_portal_inicio')return {data:{administradora:true,locales:[]}};
+ if(n==='gestlok_chat_wai_admin_comercial')return {data:stores};
+ if(n==='gestlok_chat_wai_admin_organizacion'||n==='gestlok_chat_wai_admin_cuotas')return {data:[]};
+ if(n==='gestlok_chat_wai_respaldo_panel')return {error:{message:'Could not find the function public.gestlok_chat_wai_respaldo_panel in the schema cache'}};
+ return {data:[]};
+}}}};
+`;
+describe('Administración WAI · accesos existentes',()=>{
+ for(const width of [375,1280]){
+  it('crea y cambia la contraseña de un local sin crear otra sucursal a '+width+'px',()=>{
+   cy.viewport(width,850);
+   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:adminMock});
+   cy.visit('/wai/');
+   cy.contains('button','Accesos por local').click();
+   cy.get('.wa-admin-access-card').should('have.length',2);
+   cy.contains('.wa-admin-access-card','Munro').find('summary').click();
+   cy.contains('.wa-admin-access-card','Munro').within(()=>{
+    cy.contains('label','Usuario').find('input').type('munro-demo');
+    cy.contains('label','Contraseña').find('input').type('Solo-Prueba-123',{log:false});
+    cy.contains('button','Crear usuario y contraseña').click();
+   });
+   cy.contains('.wa-admin-access-card','Munro').should('contain','Acceso habilitado').and('contain','munro-demo');
+   cy.contains('.wa-admin-access-card','Munro').within(()=>{
+    cy.contains('label','Nueva contraseña').find('input').type('Nueva-Prueba-456',{log:false});
+    cy.contains('button','Cambiar contraseña').click();
+    cy.contains('Contraseña actualizada.').should('be.visible');
+   });
+   cy.window().then(w=>{expect(w.accessCalls[0]).to.include({tenant:'empresa-a',local_id:'munro',phone:null});expect(w.accessCalls[1]).to.include({action:'reset_password',user_id:'fake-user'});expect(w.document.documentElement.scrollWidth).to.be.at.most(w.innerWidth);});
+   cy.contains('button','Ver todos los locales').click();
+   cy.contains('.wa-admin-access-card','Torcuato').should('contain','Sin usuario');
+   cy.contains('button','Sincronización').click();
+   cy.contains('Respaldo autónomo pendiente de publicación').should('be.visible');
+   cy.contains('Descargar acceso del local').should('not.exist');
+  });
+ }
+});
+
