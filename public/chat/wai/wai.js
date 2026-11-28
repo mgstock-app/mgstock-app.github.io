@@ -776,9 +776,9 @@ async function renderBackupSettings(host,local){
    }
    const isAdmin=d.administradora===true;
    // Only expose the production installer after administration explicitly enables the feature.
-   const installURL='https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
+   const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-windows.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
    const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
-    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,rel:'noopener noreferrer'},'⬇ Descargar GESTLOK WAI para Windows'):null,
+    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver instaladores de Prueba (Windows)':'⬇ Descargar GESTLOK WAI para Windows'):null,
     local&&d.habilitado?button('Generar código de esta sucursal',()=>void update('codigo'),'btn primary'):null,
     isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
      if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
