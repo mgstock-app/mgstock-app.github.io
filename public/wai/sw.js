@@ -7,3 +7,15 @@ self.addEventListener('fetch',e=>{
   if(e.request.mode!=='navigate')return;
   e.respondWith(fetch(e.request).catch(()=>new Response(OFFLINE,{headers:{'content-type':'text/html; charset=utf-8'}})));
 });
+
+self.addEventListener('notificationclick',e=>{
+ e.notification.close();
+ const local=e.notification.data?.local;
+ if(typeof local!=='string'||!(/^[a-z0-9]+(-[a-z0-9]+)*$/).test(local)||local.length>60)return;
+ const href=new URL('/wai/?local='+encodeURIComponent(local),self.location.origin).href;
+ e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
+  const existing=clients.find(c=>c.url===href);
+  if(existing)return existing.focus();
+  return self.clients.openWindow(href);
+ }));
+});
