@@ -60,8 +60,9 @@ Deno.serve(async (req:Request) => {
    }
    const brandCreate=b.action==="create_company_local";
    if(b.action!=="create"&&!brandCreate)return json(req,{error:"Acción inválida"},400);
+   const phone=str(b.phone).trim()||null;
    if(brandCreate&&(!UUID.test(str(b.company_id))||str(b.owner_name).trim().length<2||str(b.owner_name).trim().length>100||
-     str(b.local_name).trim().length<2||str(b.local_name).trim().length>80||!/^\+[1-9][0-9]{7,14}$/.test(str(b.phone))))return json(req,{error:"Revisá el dueño, nombre y WhatsApp del local."},400);
+     str(b.local_name).trim().length<2||str(b.local_name).trim().length>80||(b.phone!=null&&typeof b.phone!=="string")||(phone!==null&&!/^\+[1-9][0-9]{7,14}$/.test(phone))))return json(req,{error:"Revisá el dueño, nombre y WhatsApp del local."},400);
    const username=str(b.username).trim().toLowerCase();
    if(!ALIAS.test(username)||!["chat","wai"].includes(b.plan))return json(req,{error:"Usuario o plan inválido."},400);
    if(author.data.some((x:Record<string,unknown>)=>x.username===username||(b.tenant&&b.local_id&&x.tenant_id===b.tenant&&x.local_id===b.local_id)))return json(req,{error:"El usuario o el local ya tiene un acceso administrado. Editalo desde Locales."},409);
@@ -69,7 +70,7 @@ Deno.serve(async (req:Request) => {
    if(created.error||!created.data?.user)return json(req,{error:"No se pudo crear el usuario. Elegí un nombre único y una contraseña válida."},400);
    const id=created.data.user.id;
    const r=brandCreate?await userClient.rpc("gestlok_chat_wai_admin_alta",{p_empresa:b.company_id,p_user:id,p_username:username,
-     p_nombre_local:str(b.local_name).trim(),p_dueno:str(b.owner_name).trim(),p_numero:b.phone,p_plan:b.plan,p_rubro:str(b.rubro)||"gastronomia"}):
+     p_nombre_local:str(b.local_name).trim(),p_dueno:str(b.owner_name).trim(),p_numero:phone,p_plan:b.plan,p_rubro:str(b.rubro)||"gastronomia"}):
      await userClient.rpc("gestlok_chat_local_account_admin",{p_accion:"crear",p_user:id,p_username:username,
      p_tenant:str(b.tenant)||null,p_local:str(b.local_id)||null,p_empresa:str(b.company)||null,
      p_nombre_local:str(b.local_name)||null,p_plan:b.plan,p_rubro:str(b.rubro)||"gastronomia",

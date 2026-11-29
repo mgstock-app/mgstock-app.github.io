@@ -219,9 +219,18 @@ function renderAdminDashboard(mine){
   const name=node('input',{required:true,minlength:2,maxlength:80,autocomplete:'off'});
   const rubro=node('select',{required:true},...Object.entries(RUBROS).map(([k,v])=>node('option',{value:k,selected:k===(g?.rubro||'gastronomia')},v)));
   const ownerName=node('input',{required:true,minlength:2,maxlength:100,autocomplete:'off'});
-  const phone=node('input',{type:'tel',required:true,placeholder:'+54911…',autocomplete:'off'});
+  const phone=node('input',{type:'tel',placeholder:'+54911…',autocomplete:'off'});
   const user=node('input',{required:true,minlength:3,maxlength:40,autocapitalize:'none',spellcheck:'false',autocomplete:'off'});
   const pw=node('input',{type:'password',required:true,minlength:10,maxlength:72,autocomplete:'new-password'});
+  const eye=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'22',height:'22',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))eye.setAttribute(k,v);
+  const eyeShape=document.createElementNS(eye.namespaceURI,'path');eyeShape.setAttribute('d','M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z');eye.append(eyeShape);
+  const eyePupil=document.createElementNS(eye.namespaceURI,'circle');eyePupil.setAttribute('cx','12');eyePupil.setAttribute('cy','12');eyePupil.setAttribute('r','3');eye.append(eyePupil);
+  const eyeSlash=document.createElementNS(eye.namespaceURI,'path');eyeSlash.setAttribute('d','M3 3l18 18');eyeSlash.setAttribute('visibility','hidden');eye.append(eyeSlash);
+  const togglePw=button(eye,()=>{
+   const visible=pw.type==='password';pw.type=visible?'text':'password';
+   togglePw.setAttribute('aria-label',visible?'Ocultar contraseña':'Mostrar contraseña');togglePw.setAttribute('aria-pressed',String(visible));eyeSlash.setAttribute('visibility',visible?'visible':'hidden');
+  },'wa-admin-password-toggle',{'aria-label':'Mostrar contraseña','aria-pressed':'false'});
   const plan=node('select',{},node('option',{value:'wai'},'GESTLOK WAI'),node('option',{value:'chat'},'GESTLOK Chat'));
   const feedback=node('p',{role:'status',class:'hint'}),save=node('button',{type:'submit',class:'btn primary'},g?'Crear local y acceso':'Crear empresa');
   const cancel=button('Cancelar',closeCreate,'btn');
@@ -230,10 +239,10 @@ function renderAdminDashboard(mine){
    e.preventDefault();if(saving)return;
    const number=phone.value.trim().replace(/[ ()-]/g,''),username=user.value.trim().toLowerCase();
    if(g&&!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)){feedback.textContent='El usuario debe tener entre 3 y 40 letras, números, puntos o guiones.';return;}
-   if(g&&!/^\+[1-9]\d{7,14}$/.test(number)){feedback.textContent='Ingresá el WhatsApp con código de país, por ejemplo +54911…';return;}
+   if(g&&phone.value.trim()&&!/^\+[1-9]\d{7,14}$/.test(number)){feedback.textContent='Ingresá el WhatsApp con código de país, por ejemplo +54911…';return;}
    saving=true;save.disabled=cancel.disabled=true;feedback.textContent='Guardando…';
    try{
-    const result=g?await window.GestlokLocalAccess.invoke(sb,{action:'create_company_local',company_id:g.id,owner_name:ownerName.value.trim(),local_name:name.value.trim(),phone:number,username,password:pw.value,plan:plan.value,rubro:rubro.value}):
+    const result=g?await window.GestlokLocalAccess.invoke(sb,{action:'create_company_local',company_id:g.id,owner_name:ownerName.value.trim(),local_name:name.value.trim(),phone:number||null,username,password:pw.value,plan:plan.value,rubro:rubro.value}):
       await rpc('wai_admin_empresas',{p_accion:'crear',p_nombre:name.value.trim(),p_rubro:rubro.value});
     if(!result?.ok||!result.company_id)throw Error('No se confirmó el alta. Actualizá antes de reintentar.');
     pw.value='';closeCreate();company=result.company_id;owner=null;filter='';await reload();
@@ -242,9 +251,9 @@ function renderAdminDashboard(mine){
    finally{saving=false;save.disabled=cancel.disabled=false;}
   }},g?node('label',{},'Nombre del dueño o responsable',ownerName):null,
    node('label',{},g?'Nombre del local':'Nombre de la empresa',name),
-   g?node('label',{},'WhatsApp del local',phone):null,
+   g?node('label',{},'WhatsApp del local (opcional)',phone):null,
    g?node('label',{},'Usuario',user):null,
-   g?node('label',{},'Contraseña (mínimo 10 caracteres)',pw):null,
+   g?node('div',{class:'wa-admin-password'},node('label',{},'Contraseña (mínimo 10 caracteres)',pw),togglePw):null,
    g?node('label',{},'Servicio',plan):null,
    !g||!g.rubro?node('label',{},'Rubro',rubro):node('p',{class:'hint'},'Rubro: '+(RUBROS[g.rubro]||g.rubro)),
    g?node('p',{class:'hint'},'Se usa la carta y configuración base de '+g.nombre+' si está disponible. No se copian sesiones de WhatsApp ni datos privados de otro local.'):null,
