@@ -124,12 +124,13 @@ jobs:
           Set-Content -Path (Join-Path $dest 'ci-perfil.mjs') -Value $script
           & $node (Join-Path $dest 'ci-perfil.mjs'); if ($LASTEXITCODE -ne 0) { throw "No se creó el perfil de prueba" }
           Remove-Item (Join-Path $dest 'ci-perfil.mjs')
+          # Start-Process -Wait esperaría también al respaldo, que queda corriendo a propósito.
           $count = { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $node }).Count }
-          Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -Wait
+          (Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru).WaitForExit()
           Start-Sleep -Seconds 6
           if ((& $count) -ne 2) { throw "Se esperaban supervisor y conector ocultos; hay $(& $count)" }
           # Doble inicio (por ejemplo, reabrir sesión): nunca duplica el respaldo.
-          Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -Wait
+          (Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru).WaitForExit()
           Start-Sleep -Seconds 4
           if ((& $count) -ne 2) { throw "El respaldo quedó duplicado: $(& $count)" }
           # Caída abrupta del conector: el supervisor lo vuelve a levantar.
