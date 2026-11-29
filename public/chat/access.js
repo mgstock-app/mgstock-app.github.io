@@ -160,6 +160,17 @@ function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
  rubro.value=local.rubro||'gastronomia';
  const user=field('Usuario',{required:true,minlength:3,maxlength:40,autocomplete:'off',pattern:'[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,39}'},account?.username||'');
  const password=field(account?'Nueva contraseña':'Contraseña',{type:'password',required:true,minlength:10,maxlength:72,autocomplete:'new-password'});
+ const eye=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'22',height:'22',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))eye.setAttribute(k,v);
+ const shape=document.createElementNS(eye.namespaceURI,'path');shape.setAttribute('d','M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z');eye.append(shape);
+ const pupil=document.createElementNS(eye.namespaceURI,'circle');pupil.setAttribute('cx','12');pupil.setAttribute('cy','12');pupil.setAttribute('r','3');eye.append(pupil);
+ const slash=document.createElementNS(eye.namespaceURI,'path');slash.setAttribute('d','M3 3l18 18');eye.append(slash);
+ const toggle=btn(eye,()=>setPasswordVisible(password.input.type==='password'),'wa-admin-password-toggle');
+ function setPasswordVisible(visible){
+  password.input.type=visible?'text':'password';toggle.setAttribute('aria-label',visible?'Ocultar contraseña':'Mostrar contraseña');toggle.setAttribute('aria-pressed',String(visible));slash.setAttribute('visibility',visible?'visible':'hidden');
+ }
+ setPasswordVisible(false);
+ password.view=el('div',{class:'wa-admin-password'},password.view,toggle);
  const mail=field('Email de contacto (opcional)',{type:'email',maxlength:254,autocomplete:'off'},account?.email||'');
  const phone=field('WhatsApp (opcional · un número)',{type:'tel',maxlength:25,placeholder:'+54 9 11 …',autocomplete:'off'},account?.numero||'');
  const enabled=el('input',{type:'checkbox',checked:account?.enabled===true});
@@ -176,7 +187,7 @@ function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
       ...(phone.input.value.trim()!==(account.numero||'')?{p_numero:phone.input.value.trim()}: {})}):
      await invoke(sb,{action:'create',tenant:local.tenant,local_id:local.local_id,company:local.empresa,username:user.input.value.trim(),password:password.input.value,plan:plan.value,rubro:rubro.value,email:mail.input.value.trim()||null,phone:phone.input.value.trim()||null});
    if(!result?.ok)throw Error('No se confirmó el acceso.');
-   password.input.value='';status.textContent='Acceso guardado.';await onSaved(result);
+   password.input.value='';setPasswordVisible(false);status.textContent='Acceso guardado.';await onSaved(result);
   }catch(e){status.textContent=e.message||'No se pudo guardar el acceso.';}
   finally{busy=false;save.disabled=false;}
  }},
@@ -191,7 +202,7 @@ function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
   busy=true;resetButton.disabled=true;resetStatus.textContent='Guardando…';
   try{const r=await invoke(sb,{action:'reset_password',user_id:account.user_id,password:password.input.value});if(!r?.ok)throw Error('No se confirmó el cambio.');resetStatus.textContent='Contraseña actualizada.';}
   catch(e){resetStatus.textContent=e.message||'No se pudo cambiar la contraseña.';}
-  finally{password.input.value='';busy=false;resetButton.disabled=false;}
+  finally{password.input.value='';setPasswordVisible(false);busy=false;resetButton.disabled=false;}
  }},password.view,resetButton,resetStatus):null;
  host.replaceChildren(form,reset,el('p',{class:'hint'},'La contraseña no se muestra después de guardarla. El local solo puede ingresar con su acceso asignado.'));
 }
