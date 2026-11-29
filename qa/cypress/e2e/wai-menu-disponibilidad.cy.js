@@ -89,6 +89,20 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.contains('Precio guardado para este local').should('be.visible');
   cy.window().then(win=>expect(win.priceCalls.find(x=>x.p_accion==='guardar').p_datos).to.include({id:'especial',tipo:'producto',precio:1100,alcance:'local'}));
  });
+ it('muestra las fotos de la carta de la empresa y permite ampliarlas sin afectar los pedidos',()=>{
+  cy.viewport(375,850);
+  const paginas=[{id:'carta_pizzas',label:'Pizzas Family',url:'https://gestlok.com.ar/chat/carta-wai/pizzas-family.jpg'},{id:'carta_empanadas',label:'Empanadas y promociones',url:'https://gestlok.com.ar/chat/carta-wai/empanadas-promos.jpg'}];
+  cy.intercept('GET','https://gestlok.com.ar/chat/carta-wai/*',{body:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="#fff"/></svg>',headers:{'content-type':'image/svg+xml'}});
+  cy.intercept('POST','**/rest/v1/rpc/gestlok_chat_wai_menu',{statusCode:200,headers:{'access-control-allow-origin':'*'},body:{ok:true,local:'Mi Gusto - Prueba',paginas,productos:[{id:'p',nombre:'Empanada',precio:100,categoria:'Empanadas',grupos:[]}]}});
+  cy.visit('/chat/wai/menu/#29000000-0000-4000-8000-000000000015');
+  cy.contains('h2','Carta con imágenes').should('be.visible');
+  cy.get('.photo-card img').should('have.length',2).first().should('have.attr','src',paginas[0].url);
+  cy.get('button[aria-label="Ver imagen: Pizzas Family"]').click();
+  cy.get('#modal').should('be.visible').find('img').should('have.attr','src',paginas[0].url);
+  cy.get('#close').click();
+  cy.get('[aria-label="Agregar Empanada"]').should('not.be.disabled').click();
+  cy.get('#bar').should('be.visible');
+ });
  it('el menú del cliente conserva los agotados visibles y no seleccionables, incluidos los sabores',()=>{
   cy.viewport(375,850);
   cy.intercept('POST','**/rest/v1/rpc/gestlok_chat_wai_menu',{statusCode:200,headers:{'access-control-allow-origin':'*'},body:{ok:true,local:'Local de prueba',productos:[
