@@ -48,21 +48,27 @@ if grep -q '@[A-Z_]*@' "$work/AndroidManifest.xml"; then echo 'Manifest incomple
 "$tools/aapt2" link --manifest "$work/AndroidManifest.xml" -I "$android" "${rename[@]}" -o "$work/unaligned.apk"
 (cd "$work/apk" && zip -q -r "$work/unaligned.apk" classes.dex assets lib)
 "$tools/zipalign" -f -P 16 4 "$work/unaligned.apk" "$work/aligned.apk"
+firma=ensayo
+if [[ "$edicion" == comercial ]]; then firma=SIN-FIRMA-PERMANENTE; fi
 if [[ "$edicion" == comercial && -n "${ANDROID_KEYSTORE_B64:-}" && -n "${ANDROID_KEYSTORE_PASS:-}" ]]; then
   # Permanent key: decoded only inside the temporary work directory.
-  umask 077
   # Pasted secrets may carry spaces or line breaks; neither appears in base64 or in the key's password.
+  umask 077
   printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$work/release.p12"
   ks_pass="$(printf '%s' "$ANDROID_KEYSTORE_PASS" | tr -d '[:space:]')"
   # Non-secret diagnostics: keystore file digest and password length only.
   echo "Clave permanente: archivo $(sha256sum "$work/release.p12" | cut -c1-12)…, contraseña de ${#ks_pass} caracteres"
-  KS_PASS="$ks_pass" "$tools/apksigner" sign --ks "$work/release.p12" --ks-type PKCS12 --ks-key-alias gestlok-wai --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$out/$apk" "$work/aligned.apk"
-  firma=permanente
-else
+  if KS_PASS="$ks_pass" "$tools/apksigner" sign --ks "$work/release.p12" --ks-type PKCS12 --ks-key-alias gestlok-wai --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$out/$apk" "$work/aligned.apk" 2>/dev/null; then
+    firma=permanente
+  else
+    # A wrong secret blocks only the commercial publication, never the trial build.
+    echo "::warning::La clave permanente no abrió: revisá ANDROID_KEYSTORE_PASS. El APK comercial queda SIN-FIRMA-PERMANENTE y no se puede publicar."
+  fi
+fi
+if [[ "$firma" != permanente ]]; then
   # Ephemeral, non-commercial signature: each build must be reinstalled.
   keytool -genkeypair -keystore "$work/test.jks" -storepass changeit -keypass changeit -alias wai-test -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=GESTLOK WAI Prueba, O=GESTLOK' >/dev/null 2>&1
   "$tools/apksigner" sign --ks "$work/test.jks" --ks-key-alias wai-test --ks-pass pass:changeit --key-pass pass:changeit --out "$out/$apk" "$work/aligned.apk"
-  firma=$([[ "$edicion" == comercial ]] && echo SIN-FIRMA-PERMANENTE || echo ensayo)
 fi
 "$tools/apksigner" verify --verbose "$out/$apk" >/dev/null
 cert=$("$tools/apksigner" verify --print-certs "$out/$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
