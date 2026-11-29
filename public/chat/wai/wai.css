@@ -392,3 +392,6 @@ a{color:#087a98}
 .wai-category-photo img{max-width:100%;max-height:140px;object-fit:contain;border-radius:8px;background:#fff;justify-self:start}
 .wai-category-photo .actions{display:flex;flex-wrap:wrap;gap:8px}
 .wai-category-photo .actions .btn{justify-self:auto;min-height:36px}
+/* Confirmaciones del respaldo dentro del panel (sin confirm() del navegador). */
+.wai-inline-confirm{border-color:#e5c9a8;background:#fffaf3}
+.wai-inline-confirm p{margin:0 0 8px}
