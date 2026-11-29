@@ -18,9 +18,11 @@ describe('WAI · respaldo de Windows y Android y gestión iOS',()=>{
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
   cy.visit('/wai/?local=mi-gusto-munro');
   cy.get('[aria-label="Configuración del local"]').click();
-  cy.contains('button','Servidor y vinculación').click();
+  cy.contains('button','Sincronización y descarga').click();
   cy.contains('iPhone / iPad · App de gestión').should('be.visible');
   cy.contains('iOS no permite un servidor continuo').should('be.visible');
+  cy.contains('No requieren Termux ni descargar componentes adicionales').should('be.visible');
+  cy.contains('Windows se inicia al ingresar a su sesión').should('be.visible');
   cy.contains('button','Código para PC Windows').should('be.visible');
   cy.contains('button','Código para Android').should('not.exist');
   cy.window().then(win=>{win.androidEnabled=true;});

@@ -15,14 +15,14 @@ test("la raíz es el inicio publicitario y los enlaces de la app siguen yendo a 
   assert.match(page, /conocer\\\\\/\?\|demo\\\\\/\?\|/);
   const login = read("app/login/page.tsx");
   assert.match(login, /<StockRuntime \/>/);
-  assert.match(login, /#registrarme/);
-  assert.match(login, /\[data-au=\\"up\\"\]/);
+  assert.doesNotMatch(login, /#registrarme/);
+  assert.doesNotMatch(login, /data-au=/);
 });
 
 test("el inicio publicita GESTLOK Chat con cuadros reales, contacto sin número personal y Emma", () => {
   const home = read("components/gestlok-home.tsx");
   assert.match(home, /href="\/login\/">Ingresar</);
-  assert.match(home, /href="\/login\/#registrarme">Registrarme</);
+  assert.match(home, /href="\/#contacto">Solicitar acceso</);
   assert.match(home, /Así funciona GESTLOK Chat/);
   assert.match(home, /GESTLOK WAI/);
   assert.match(home, /Local, productos y precios de ejemplo/);
@@ -44,7 +44,7 @@ test("Emma responde los temas principales y deriva lo demás a Contacto", { skip
   assert.match(responderEmma("¿Cómo funciona?").texto, /Hacer un pedido/);
   assert.equal(responderEmma("¿Tienen caja?").contacto, true);
   assert.match(responderEmma("¿Y las reseñas?").texto, /Google/);
-  assert.match(responderEmma("¿Cómo me registro?").texto, /Registrarme/);
+  assert.match(responderEmma("¿Cómo me registro?").texto, /usuario y contraseña/);
   const precio = responderEmma("CUANTO SALE?");
   assert.match(precio.texto, /\$ 70\.000 por mes para el primer local, con soporte incluido/);
   assert.match(precio.texto, /15% de descuento: \$ 59\.500/);
@@ -139,4 +139,5 @@ test("el panel de la creadora tiene la bandeja de mensajes de la web", () => {
   assert.match(mod, /mailto:/);
   assert.match(read("components/stock-runtime.tsx"), /gestlok-contacto-web\.js/);
 });
+
 

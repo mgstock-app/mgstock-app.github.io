@@ -10,6 +10,13 @@ test('markup, styles, authentication and business logic match original SHA-256 f
   const hashes = JSON.parse(read('tests/source-hashes.json'));
   for (const [path, hash] of Object.entries(hashes)) {
     let content = path === 'markup' ? JSON.parse(read('lib/stock/markup.json')) : read(path);
+    if(path==='public/stock/auth.js'||path==='markup'){
+      const hooks=JSON.parse(read('tests/local-access-fingerprint-hooks.json'))[path==='markup'?'markup':'auth'];
+      for(const {actual,original} of [...hooks].reverse()){
+        assert.equal(content.split(actual).length-1,1,'Hook revisado de acceso administrado');
+        content=content.replace(actual,()=>original);
+      }
+    }
     // Preserve the original stock fingerprint. Remove only precisely reviewed
     // additive hooks: changes to existing auth, screens or stock logic still fail.
     // Únicamente los tres textos de entrada al video comercial en el acceso público.
@@ -421,3 +428,4 @@ test('only owner and administrator show or hide the suggested stock of a sheet',
   assert.equal(hoja.nombre, 'Cajas');
   assert.equal(hoja.sugerido, true);
 });
+

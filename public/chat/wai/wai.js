@@ -40,23 +40,20 @@ let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
 const portalHref=s=>portalBase+'?local='+encodeURIComponent(s);
 function login(){
- const email=node('input',{type:'email',autocomplete:'email',required:true}),password=node('input',{type:'password',autocomplete:'current-password',required:true}),status=node('p',{role:'status',class:'hint'});
- const form=node('form',{onsubmit:async e=>{e.preventDefault();status.textContent='Ingresando…';submit.disabled=true;try{const r=await sb.auth.signInWithPassword({email:email.value.trim(),password:password.value});password.value='';if(r.error)throw Error(r.error.code==='email_not_confirmed'?'Confirmá tu correo o solicitá un nuevo enlace.':'Revisá el email y la contraseña.');await init();}catch(x){status.textContent=x.message;}finally{submit.disabled=false;}}});
- const submit=node('button',{class:'btn primary',type:'submit'},'Ingresar');
- form.append(node('label',{},'Email',email),node('label',{},'Contraseña',password),submit);
- const google=button('Ingresar con Google',async()=>{try{const r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+portalBase+(slug?'?local='+encodeURIComponent(slug):'')}});if(r.error)throw r.error;}catch{status.textContent='No se pudo iniciar con Google. Ingresá desde GESTLOK.';}});
- const resend=button('Reenviar confirmación de correo',async()=>{
-  if(!email.value.trim()||!email.checkValidity()){status.textContent='Escribí el email de tu cuenta.';return;}
-  resend.disabled=true;try{await sb.auth.resend({type:'signup',email:email.value.trim(),options:{emailRedirectTo:location.origin+portalBase}});status.textContent='Si la confirmación está pendiente, revisá tu correo y spam. No compartas el enlace.';}catch{status.textContent='No se pudo solicitar. Reintentá más tarde.';}finally{setTimeout(()=>resend.disabled=false,60000);}
- });
- access(trialPanel?'Ingresá al panel WAI de prueba':slug?'Ingresá al espacio del local':'Ingresá a GESTLOK WAI',trialEnvironment()?'Usá tu cuenta de prueba. El acceso se comprueba para esta sucursal.':slug?'Usá tu usuario y contraseña de GESTLOK. El acceso se comprueba para esta sucursal.':'Usá tu usuario y contraseña de GESTLOK. Vas a ver solo los locales que tenés autorizados.',google,form,resend,status,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
+ const title=trialPanel?'Ingresá al panel WAI de prueba':slug?'Ingresá al espacio del local':'Ingresá a GESTLOK WAI';
+ const form=window.GestlokLocalAccess.loginForm(sb,{plan:'wai',trial:trialEnvironment(),redirect:location.origin+portalBase+(slug?'?local='+encodeURIComponent(slug):''),onSignedIn:()=>void init()});
+ access(title,'Ingresá con el usuario y contraseña que te asignó la administración. Solo vas a acceder a tus locales autorizados.',form,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
 }
 async function init(){
  const mine=++generation;destroyed=false;clearInterval(navigatorTimer);
  try{
+  if(params.has('aprobar_qr')&&!trialEnvironment()){
+   if(await window.GestlokLocalAccess.approveRequested(sb,root))return;
+  }
   const {data,error}=await sb.auth.getUser();
   if(mine!==generation)return;
   if(error||!data?.user)return login();
+  if(!trialEnvironment()&&await window.GestlokLocalAccess.redirectManaged(sb,'wai'))return;
   const result=await rpc('wai_portal_inicio',{p_slug:slug});
   if(mine!==generation)return;
   portal=result;if(trialPanel&&result?.administradora!==true){access('Acceso exclusivo de administración','Este laboratorio está reservado a la administradora de GESTLOK.',button('Cerrar sesión',()=>void logout()),node('a',{href:'/login/'},'Volver al panel'));return;}const locals=Array.isArray(result?.locales)?result.locales:[];
@@ -69,7 +66,7 @@ async function init(){
    const setupBox=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'},node('h2',{},'Comercios WAI'),node('p',{class:'hint'},'Habilitación exclusiva de la administración. El rubro de cada local se define en Comercios → WAI. En Prueba, usá únicamente líneas de ensayo autorizadas.'),button('Administrar rubro y habilitación',()=>void configureCommerce(setupBox),'btn primary'),button('Registrar número de ensayo',()=>void registerTrial(setupBox),'btn')):null;
    const central=result.administradora===true?node('section',{class:'connection-card'}):null;
    const health=result.administradora===true?node('section',{class:'wai-admin-health connection-card'}):null;
-   const backups=result.administradora===true?node('section',{class:'connection-card'}):null;
+   const backups=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'}):null;
    access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,backups,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
    if(health){startAdminHealth(health,mine,central);}
    if(backups)void renderBackupSettings(backups,null);
@@ -102,7 +99,7 @@ function renderAdminDashboard(mine){
  const RUBROS={gastronomia:'Gastronomía',cafeteria:'Cafetería o panadería',almacen:'Almacén o kiosco',perfumeria:'Perfumería o cosmética',ferreteria:'Ferretería',mascotas:'Pet shop',servicios:'Servicios',otro:'Otro rubro'};
  const CUOTAS={al_dia:['Activo · al día','ok'],exento:['Activo · sin cargo','ok'],impago:['Inactivo · cuota impaga','bad'],vencida:['Cuota vencida · revisar','bad'],sin_registrar:['Cuota sin registrar','neutral']};
  const visible=()=>mine===generation&&!destroyed&&dashboard.isConnected;
- let tab='locales',company=null,owner=null,filter='',commercial=[],organization=[],cuotas=[],loading=false,ready=false,error='',noticeText='',noticed=0,healthKnown=false;
+ let tab='locales',company=null,owner=null,filter='',commercial=[],organization=[],cuotas=[],loading=false,ready=false,error='',noticeText='',noticed=0,healthKnown=false,accounts=[],accountsError='',accessFilter='',accessTarget=null;
  const state=(text,kind='neutral')=>node('span',{class:'wa-admin-badge '+kind},node('i',{'aria-hidden':'true'}),text);
  const dateLabel=d=>d?new Date(d+'T12:00:00').toLocaleDateString('es-AR'):'';
  const cuotaFor=(t,id)=>cuotas.find(c=>c.tenant===t&&c.owner===id)||{estado:'sin_registrar'};
@@ -130,10 +127,10 @@ function renderAdminDashboard(mine){
   loading=true;error='';noticeText=action?'Guardando cambios…':'Actualizando información…';paint();
   try{
    if(action)await action();
-   const [cr,or,cu]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_organizacion'),rpc('wai_admin_cuotas')]);
+   const [cr,or,cu,ac]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_organizacion'),rpc('wai_admin_cuotas'),rpc('local_account_admin',{p_accion:'listar'}).then(data=>({data})).catch(e=>({error:e.message}))]);
    if(!visible())return;
    if(![cr,or,cu].every(Array.isArray))throw Error('Respuesta de administración incompleta.');
-   commercial=cr;organization=or;cuotas=cu;ready=true;noticeText=action?'Cambios guardados.':'';
+   commercial=cr;organization=or;cuotas=cu;accounts=Array.isArray(ac.data)?ac.data:[];accountsError=ac.error||(!Array.isArray(ac.data)?'No se pudo confirmar el listado de accesos.':'');ready=true;noticeText=action?'Cambios guardados.':'';
   }catch(e){if(visible()){error=e.message||'No se pudo consultar el panel.';noticeText='';ready=false;}}
   finally{loading=false;if(visible())paint();}
  }
@@ -146,11 +143,13 @@ function renderAdminDashboard(mine){
   if(typeof confirmation.showModal==='function'){if(!confirmation.open)confirmation.showModal();}else confirmation.setAttribute('open','');
  };
  const disabled=()=>loading||!ready;
+ const accountFor=r=>accounts.find(a=>a.tenant_id===r.tenant&&a.local_id===r.local_id);
+ const openAccess=r=>{accessTarget=r?[r.tenant,r.local_id]:null;accessFilter='';setTab('accesos');};
  const localHref=r=>valid(r.slug)?portalHref(r.slug):null;
  const orgAction=(r,action,extra={})=>rpc('wai_admin_organizacion',{p_accion:action,p_tenant:r.tenant,p_local:r.local_id,...extra});
  const commercialAction=(r,action,extra={})=>rpc('wai_admin_comercial',{p_accion:action,p_tenant:r.tenant,p_local:r.local_id,...extra});
  function localCard(r,own){
-  const o=orgFor(r),rub=o.rubro||r.rubro||'',numbers=registered(r),pay=cuotaFor(r.tenant,own.id),blocked=pay.estado==='impago';
+  const account=accountFor(r),o=orgFor(r),rub=o.rubro||r.rubro||'',numbers=registered(r),pay=cuotaFor(r.tenant,own.id),blocked=pay.estado==='impago';
   const rubro=node('select',{required:true,disabled:disabled()||r.activo,'aria-label':'Rubro de '+r.nombre},node('option',{value:''},'Elegí el rubro'),...Object.entries(RUBROS).map(([k,v])=>node('option',{value:k,selected:k===rub},v)));
   const ownerSelect=node('select',{'aria-label':'Responsable de '+r.nombre,disabled:disabled()},node('option',{value:''},'Sin asignar'),...(o.duenos||[]).map(d=>node('option',{value:d.id,selected:d.id===o.responsable_id},d.nombre)));
   const ownerForm=node('form',{class:'wa-admin-inline',onsubmit:e=>{e.preventDefault();if(r.activo&&cuotaFor(r.tenant,ownerSelect.value).estado==='impago'){alert('Pausá el local antes de asignar un responsable con cuota impaga.');return;}mutate(()=>orgAction(r,'responsable',{p_owner:ownerSelect.value}));}},node('label',{},'Responsable',ownerSelect),node('button',{type:'submit',class:'btn',disabled:disabled()},'Guardar'));
@@ -166,17 +165,16 @@ function renderAdminDashboard(mine){
   return node('article',{class:'wa-admin-local'},node('div',{class:'wa-admin-card-head'},node('div',{},node('small',{class:'hint'},RUBROS[rub]||'Rubro sin asignar'),node('h3',{},r.nombre)),state(r.activo?'WAI habilitado':'WAI inactivo',r.activo?'ok':'bad')),
    node('p',{class:'hint'},numbers.length+' número(s) registrado(s) · '+(o.plantilla?'Configuración base de la empresa':'Configuración independiente')),
    blocked?node('p',{class:'wa-admin-warning'},'Cuota impaga. Registrá el pago antes de reactivar el local.'):null,
-   node('div',{class:'actions'},button(r.activo?'Pausar local':'Habilitar local',()=>confirmAction(r.activo?'¿Pausar WAI en '+r.nombre+'? Se conserva toda la configuración.':'¿Habilitar WAI en '+r.nombre+'?',()=>commercialAction(r,'local',{p_activo:!r.activo,p_rubro:rub})),r.activo?'btn':'btn primary',{disabled:disabled()||(!r.activo&&(!Object.hasOwn(RUBROS,rub)||blocked))}),href&&r.activo?node('a',{class:'btn',href},'Abrir espacio de atención'):null),
+   node('div',{class:'actions'},!account?button(r.activo?'Pausar local':'Habilitar local',()=>confirmAction(r.activo?'¿Pausar WAI en '+r.nombre+'? Se conserva toda la configuración.':'¿Habilitar WAI en '+r.nombre+'?',()=>commercialAction(r,'local',{p_activo:!r.activo,p_rubro:rub})),r.activo?'btn':'btn primary',{disabled:disabled()||(!r.activo&&(!Object.hasOwn(RUBROS,rub)||blocked))}):null,href&&r.activo?node('a',{class:'btn',href},'Abrir espacio de atención'):null,button(account?'Editar usuario y contraseña':'Crear usuario y contraseña',()=>openAccess(r),'btn primary',{disabled:disabled()})),
    node('details',{class:'wa-admin-config'},node('summary',{},'Configuración del local y responsable'),rubroForm,ownerForm,r.id&&rub?button('Usar configuración como base de la empresa',()=>confirmAction('¿Usar los ajustes de este local como base para futuros locales?',()=>orgAction(r,'plantilla')),'btn',{disabled:disabled()}):null),
-   node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!blocked?register:null);
+   node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!blocked&&!account?register:null);
  }
- const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
- const backups=node('section',{class:'connection-card'});
+ const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),accessHost=node('section',{class:'wa-admin-content',hidden:true}),syncHost=node('section',{class:'wa-admin-content',hidden:true}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
  const heading=node('div',{class:'wa-admin-title'},node('div',{},node('div',{class:'wa-admin-kicker'},'ADMINISTRACIÓN · PRODUCCIÓN'),node('h1',{},'Panel de GESTLOK WAI'),node('p',{},'Gestioná empresas, cuotas y números desde un solo lugar.')));
- function setTab(t){tab=t;paint();if(t==='avisos')void renderBackupSettings(backups,null);}
- const tabButtons={locales:button('Locales',()=>setTab('locales'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
+ function setTab(t){tab=t;paint();if(t==='sincronizacion')void renderBackupSettings(syncHost,null);}
+ const tabButtons={locales:button('Locales',()=>setTab('locales'),'wa-admin-tab'),accesos:button('Accesos por local',()=>openAccess(null),'wa-admin-tab'),sincronizacion:button('Sincronización',()=>setTab('sincronizacion'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
  tabButtons.avisos.append(alertBadge);tabs.append(...Object.values(tabButtons));
- connectionHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Conexiones y avisos'),node('p',{},'Los avisos se actualizan dentro de este panel cada 10 segundos. Las sesiones guardadas se recuperan sin QR cuando WhatsApp todavía las acepta.')),health,central,backups);
+ connectionHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Conexiones y avisos'),node('p',{},'Los avisos se actualizan dentro de este panel cada 10 segundos. Las sesiones guardadas se recuperan sin QR cuando WhatsApp todavía las acepta.')),health,central);
  trialHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Tu laboratorio privado'),node('p',{},'Probá la misma experiencia de gastronomía de Mi Gusto con tu celular, sin afectar números, chats ni pedidos comerciales.')),node('article',{class:'wa-admin-trial'},node('div',{class:'wa-admin-trial-icon','aria-hidden':'true'},'↗'),node('h3',{},'GESTLOK WAI · Prueba'),state('Base independiente','ok'),node('p',{},'Controlá tu línea de ensayo, la vinculación por QR, el menú, las conversaciones y los pedidos. La sesión se valida contra la base de Prueba, nunca contra producción.'),node('div',{class:'actions'},node('a',{class:'btn primary',href:'/chat/wai/prueba/'},'Abrir laboratorio privado'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-munro'},'Probar Munro'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-torcuato'},'Probar Don Torcuato'))));
  function paymentPanel(g,o){
   if(!o.id)return node('p',{class:'wa-admin-warning'},'Asigná un responsable al local para administrar su cuota.');
@@ -211,18 +209,34 @@ function renderAdminDashboard(mine){
   const shared=o.authorized.filter(r=>!o.locals.includes(r));
   localHost.replaceChildren(back,node('div',{class:'wa-admin-section-heading'},node('h2',{},o.nombre),node('p',{},g.nombre+' · '+o.locals.length+' local(es) a cargo')),paymentPanel(g,o),node('h3',{class:'wa-admin-subheading'},'Locales a cargo'),node('div',{class:'wa-admin-local-grid'},...(o.locals.length?o.locals.map(r=>localCard(r,o)):[node('p',{class:'hint'},'No hay locales asignados como responsable principal.')])),shared.length?node('section',{class:'wa-admin-payment'},node('h3',{},'Otros locales con acceso autorizado'),node('p',{class:'hint'},'La gestión comercial queda a cargo del responsable asignado.'),...shared.map(r=>node('p',{},r.nombre))):null);
  }
+ function paintAccess(){
+  if(!ready||accountsError){accessHost.replaceChildren(node('h2',{},'Accesos por local'),node('p',{role:'status'},loading?'Cargando accesos…':accountsError||'No pudimos consultar los locales.'),button('Reintentar',()=>void reload(),'btn',{disabled:loading}));return;}
+  const search=node('input',{type:'search',class:'wa-admin-search',placeholder:'Buscar empresa o local…','aria-label':'Buscar acceso',value:accessFilter});
+  const grid=node('div',{class:'wa-admin-access-list'});
+  const renderList=()=>{
+   const list=commercial.filter(r=>(!accessTarget||(r.tenant===accessTarget[0]&&r.local_id===accessTarget[1]))&&((r.empresa+' '+r.nombre).toLocaleLowerCase('es').includes(accessFilter.toLocaleLowerCase('es').trim())));
+   grid.replaceChildren(...(list.length?list.map(r=>{
+    const account=accountFor(r),detail=node('details',{class:'wa-admin-local wa-admin-access-card',open:!!accessTarget});
+    const form=node('div');detail.append(node('summary',{},node('span',{},node('strong',{},r.nombre),node('small',{class:'hint'},r.empresa)),state(account?(account.enabled?'Acceso habilitado':'Acceso pausado'):'Sin usuario',account?.enabled?'ok':'neutral'),node('span',{class:'btn'},account?'Editar acceso':'Crear usuario y contraseña')),form);
+    window.GestlokLocalAccess.renderAdminAccount(form,sb,{...r,rubro:orgFor(r).rubro||r.rubro},account,{onSaved:async()=>{accessTarget=[r.tenant,r.local_id];await reload();if(ready){noticeText='Acceso guardado para '+r.nombre+'.';paint();}}});
+    return detail;
+   }):[node('p',{class:'hint'},'No se encontraron locales.')]));
+  };
+  search.addEventListener('input',()=>{accessFilter=search.value;renderList();});
+  accessHost.replaceChildren(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Usuarios y contraseñas'),node('p',{},'Asigná o cambiá el acceso de cualquier local existente sin duplicarlo.')),accessTarget?button('‹ Ver todos los locales',()=>openAccess(null),'btn'):search,grid);renderList();
+ }
  function paint(){
   if(!visible())return;
   for(const [t,b] of Object.entries(tabButtons)){b.classList.toggle('active',tab===t);b.setAttribute('aria-pressed',String(tab===t));}
-  localHost.hidden=tab!=='locales';trialHost.hidden=tab!=='prueba';connectionHost.hidden=tab!=='avisos';
+  localHost.hidden=tab!=='locales';accessHost.hidden=tab!=='accesos';syncHost.hidden=tab!=='sincronizacion';trialHost.hidden=tab!=='prueba';connectionHost.hidden=tab!=='avisos';
   const gs=groups();
   const metric=(label,value,detail)=>node('div',{class:'wa-admin-metric'},node('small',{},label),node('strong',{},value),node('span',{},detail));
   summary.replaceChildren(metric('Empresas',ready?gs.length:'—','Con locales registrados'),metric('Locales WAI',ready?commercial.filter(r=>r.activo).length:'—','Habilitados'),metric('Líneas activas',ready?commercial.filter(r=>r.activo).reduce((n,r)=>n+registered(r).filter(x=>x.activo).length,0):'—','En producción'),metric('Avisos de conexión',healthKnown?noticed:'—','Requieren revisión'));
   topNotice.className='wa-admin-status'+(error?' error':'');topNotice.textContent=error||noticeText||'';
   alertBadge.textContent=healthKnown?String(noticed):'…';alertBadge.classList.toggle('warn',healthKnown&&noticed>0);
-  if(tab==='locales')paintLocales();
+  if(tab==='locales')paintLocales();else if(tab==='accesos')paintAccess();
  }
- dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,trialHost,connectionHost,confirmation);
+ dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/login/?admin_locales=1'},'Comercios y nuevos locales'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,accessHost,syncHost,trialHost,connectionHost,confirmation);
  root.replaceChildren(dashboard);
  startAdminHealth(health,mine,central,(data,ok,latency=[])=>{
   if(!visible())return;healthKnown=ok;noticed=ok?new Set([...data.filter(r=>r.habilitada&&r.estado!=='conectado').map(r=>r.id),...latency.filter(r=>r.demora>0||r.inciertos>0).map(r=>r.id)]).size:0;
@@ -351,7 +365,7 @@ async function registerTrial(box){
 function clearPrivate(){
  generation++;resetOrderAlerts();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
-async function logout(){clearPrivate();await sb.auth.signOut();login();}
+async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function renderShell(){
  resetOrderAlerts();
  orderAlertScope='gestlok-wai-order-alerts:'+slug;
@@ -375,7 +389,7 @@ function renderShell(){
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
   orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
-  button('⚙',()=>openDrawer('config'),'icon-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
+  button('⚙ Ajustes',()=>openDrawer('config'),'toolbar-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
   button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost),
   node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
    node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose)),overlay);
@@ -738,29 +752,213 @@ async function refresh(){
  }catch{if(mine===generation&&!destroyed){rows=[];chats=[];if(orderAlertHost)orderAlertHost.hidden=true;lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
  finally{running=false;}
 }
-function openDrawer(kind){
+function openDrawer(kind,section=''){
  settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;drawerKind=kind;overlay.hidden=false;
  drawerTitle.textContent=kind==='config'?'Configuración del local':'Vinculación de WhatsApp';
  if(kind==='config'){
-  const host=node('div'),tabs=node('div',{class:'wai-config-tabs'});
-  const excluded=button('Números excluidos',()=>{settingsPanel?.destruir();settingsPanel=null;void renderWaiExclusions(host);},'btn');
-  const local=button('Datos del local',()=>{settingsPanel?.destruir();host.waiSettings=null;host.replaceChildren();settingsPanel=window.GestLokChatPanel.montar(host,{sb,embebido:true,waiSlug:slug});},'btn');
-  const attention=button('Atención WAI',()=>{settingsPanel?.destruir();settingsPanel=null;void renderAttentionSettings(host);},'btn primary');
-  const editor=button('Botones y respuestas',()=>{settingsPanel?.destruir();settingsPanel=null;void renderCartaEditor(host);},'btn');
-  const backup=(sessionLocal?.nivel==='configurar'||portal?.administradora)?button('Servidor y vinculación',()=>{settingsPanel?.destruir();settingsPanel=null;void renderBackupSettings(host,sessionLocal.id);},'btn'):null;
-  tabs.append(...[local,attention,editor,excluded,backup].filter(Boolean));drawerBody.append(tabs,host);
-  void renderAttentionSettings(host);
+  const slot=node('div'),tabs=node('div',{class:'wai-config-tabs'});
+  let host=null;
+  function show(render){settingsPanel?.destruir();settingsPanel=null;if(host)host.waiSettings=null;host=node('div');slot.replaceChildren(host);render(host);}
+  const tab=(label,render)=>{const b=button(label,()=>{for(const x of tabs.querySelectorAll('button')){x.classList.remove('primary');x.setAttribute('aria-pressed','false');}b.classList.add('primary');b.setAttribute('aria-pressed','true');show(render);},'btn',{'aria-pressed':'false'});tabs.append(b);return b;};
+  const panel=section=>h=>{settingsPanel=window.GestLokChatPanel.montar(h,{sb,embebido:true,waiSlug:slug,waiSection:section});};
+  tab('Datos del local',panel('ajustes'));
+  const attention=tab('Atención WAI',h=>void renderAttentionSettings(h));
+  tab('Menú',h=>void renderMenuSettings(h));
+  if(portal?.administradora===true)tab('Precios y carta',h=>void renderPriceSettings(h));
+  tab('Bot y mensajes',panel('mensajes'));
+  tab('Botones y respuestas',h=>void renderCartaEditor(h));
+  tab('Números excluidos',h=>void renderWaiExclusions(h));
+  const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
+  const account=!trialEnvironment()?tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')})):null;
+  drawerBody.append(tabs,slot);
+  (section==='sincronizacion'?sync:section==='cuenta'&&account?account:attention).click();
  }
  else{renderConnection();void refresh();}
 }
-// One general Windows installer, no global credentials. Enrollment uses a private,
- // single-use, local-scoped code after authenticating in WAI.
+/* Disponibilidad WAI. La base autoriza cada acción por empresa y sucursal.
+ * El catálogo se comparte; los interruptores nunca afectan otro local. */
+async function renderMenuSettings(host){
+ const mine=generation,local=sessionLocal?.id,identity=Symbol();
+ host.waiSettings=identity;
+ const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
+ const status=node('p',{class:'menu-status',role:'status','aria-live':'polite'}),list=node('div',{class:'menu-categories'}),formHost=node('div',{class:'menu-editor'});
+ const toolbar=node('div',{class:'menu-toolbar'});
+ let data=null,busy=false;
+ const names={azul:'Azul',celeste:'Celeste',naranja:'Naranja',brillante:'Azul brillante',rojo:'Rojo',verde:'Verde',violeta:'Violeta'};
+ const ctrl=(label,fn,kind='')=>button(label,fn,'menu-control '+kind);
+ const search=node('input',{type:'search',placeholder:'Buscar producto…','aria-label':'Buscar en Menú'});
+ search.addEventListener('input',()=>paint());
+ host.replaceChildren(node('section',{class:'wai-menu-settings'},
+   node('div',{class:'menu-intro'},node('div',{},node('h2',{},'Menú'),node('p',{},'Disponibilidad · '+(sessionLocal?.nombre||'Tu local'))),
+     ctrl('Actualizar',()=>void action('ver'))),
+   node('p',{class:'hint'},'Encendé o apagá lo que hay en stock. Los agotados siguen visibles para el cliente, pero no se pueden agregar al pedido. Cada local tiene sus propios estados.'),
+   node('div',{class:'menu-legend'},node('span',{class:'menu-dot on'}),'Disponible',node('span',{class:'menu-dot off'}),'Sin stock'),
+   node('div',{class:'menu-search'},search,toolbar),status,formHost,list));
+ function setBusy(value){busy=value;host.querySelectorAll('button,input,select').forEach(x=>{if(x!==search)x.disabled=value;});}
+ async function action(name,params={}){
+  if(busy||!alive())return;
+  setBusy(true);status.textContent=name==='ver'?'Cargando disponibilidad…':'Guardando…';
+  try{
+   const result=await rpc('wai_menu_ajustes',{p_sucursal:local,p_accion:name,p_datos:params});
+   if(!alive())return;
+   if(!Array.isArray(result?.categorias))throw Error('No se pudo comprobar el catálogo.');
+   data=result;
+   if(name!=='ver')formHost.replaceChildren();
+   status.textContent=name==='ver'?'':name.startsWith('stock')?'Disponibilidad guardada.':'Catálogo actualizado.';
+   paint();
+  }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar. Volvé a intentar.';}
+  finally{if(alive())setBusy(false);}
+ }
+ function edit(category,item=null){
+  if(!data?.administradora||busy)return;
+  const isProduct=category&&item!==undefined, editing=!!item;
+  const name=node('input',{type:'text',required:true,maxlength:isProduct?160:80,'aria-label':'Nombre'});
+  const order=node('input',{type:'number',min:0,max:10000,required:true,'aria-label':'Orden'});
+  name.value=item?.nombre||'';order.value=String(item?.orden??(isProduct?(Math.max(0,...category.productos.map(p=>p.orden))+10):(Math.max(0,...data.categorias.map(c=>c.orden))+10)));
+  const note=node('input',{type:'text',maxlength:160,'aria-label':'Referencia'});note.value=item?.nota||'';
+  const color=node('select',{'aria-label':'Color'},Object.entries(names).map(([k,v])=>node('option',{value:k},v)));color.value=item?.color||'azul';
+  const cat=node('select',{'aria-label':'Categoría'},data.categorias.map(c=>node('option',{value:c.id},c.nombre)));if(isProduct)cat.value=category.id;
+  const mapping=node('input',{type:'text',maxlength:160,'aria-label':'Nombre en carta existente',placeholder:'Opcional: nombre exacto en la carta de precios'});
+  const form=node('form',{class:'menu-edit-form',onsubmit:e=>{
+   e.preventDefault();const payload={nombre:name.value.trim(),orden:Number(order.value)};
+   if(editing)payload.id=item.id;
+   if(isProduct){payload.categoria_id=cat.value;payload.nota=note.value.trim();if(!editing&&mapping.value.trim())payload.producto_nombre=mapping.value.trim();}
+   else payload.color=color.value;
+   void action((editing?'editar_':'crear_')+(isProduct?'producto':'categoria'),payload);
+  }},node('h3',{},(editing?'Editar ':'Agregar ')+(isProduct?'producto':'categoría')),node('label',{},'Nombre',name),
+  isProduct?node('label',{},'Categoría',cat):node('label',{},'Color',color),node('label',{},'Orden',order),
+  isProduct?node('label',{},'Referencia (opcional)',note):null,
+  isProduct&&!editing?node('label',{},'Vinculación con un producto de carta existente',mapping,node('small',{},'Sin un precio cargado no se podrá agregar al pedido.')):null,
+  node('p',{class:'hint'},'Este cambio del catálogo se aplica a toda la empresa, incluidos futuros locales.'),
+  node('div',{class:'actions'},node('button',{type:'submit',class:'btn primary'},'Guardar'),button('Cancelar',()=>formHost.replaceChildren())));
+  formHost.replaceChildren(form);form.scrollIntoView({block:'nearest',behavior:'smooth'});name.focus();
+ }
+ // category: null for a new category; category object for a product editor.
+ function paint(){
+  if(!data||!alive())return;
+  toolbar.replaceChildren(data.administradora?ctrl('+ Categoría',()=>edit(null,null),'admin'):node('span',{class:'hint'},'Edición del catálogo reservada a la administradora.'));
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const q=norm(search.value.trim());
+  const cards=data.categorias.map(c=>{
+   const products=c.productos.filter(p=>!q||norm(p.nombre+' '+p.nota+' '+c.nombre).includes(q));
+   if(q&&!products.length)return null;
+   const count=c.productos.filter(p=>p.disponible).length;
+   const header=node('div',{class:'menu-category-head','data-color':names[c.color]?c.color:'azul'},
+     node('h3',{},c.nombre),node('span',{class:'menu-count'},count+'/'+c.productos.length));
+   const actions=node('div',{class:'menu-category-actions'},
+    ctrl('Encender todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:true}),'on'),
+    ctrl('Apagar todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:false}),'off'),
+    data.administradora?ctrl('+ Producto',()=>edit(c,null),'admin'):null,
+    data.administradora?ctrl('Editar categoría',()=>edit(null,c),'admin'):null,
+    data.administradora?ctrl('Quitar categoría',()=>{if(confirm('¿Quitar esta categoría y sus productos del menú de toda la empresa? No se borrarán pedidos ni precios históricos.'))void action('quitar_categoria',{id:c.id});},'admin'):null);
+   const rows=products.map(p=>node('div',{class:'menu-product'},
+     node('span',{class:'menu-dot '+(p.disponible?'on':'off'),'aria-hidden':'true'}),
+     node('div',{class:'menu-product-name'},node('strong',{},p.nombre),p.nota?node('small',{},p.nota):null,
+       data.administradora&&!p.vinculado?node('small',{class:'menu-pending'},'Sin precio asociado'):null),
+     ctrl(p.disponible?'Apagar':'Encender',()=>void action('stock',{id:p.id,disponible:!p.disponible}),p.disponible?'off':'on'),
+     node('span',{class:'menu-sr'},p.disponible?'Disponible':'Sin stock'),
+     data.administradora?node('div',{class:'menu-row-admin'},ctrl('Editar',()=>edit(c,p),'admin'),ctrl('Quitar',()=>{if(confirm('¿Quitar '+p.nombre+' del menú de toda la empresa?'))void action('quitar_producto',{id:p.id});},'admin')):null));
+   const section=node('section',{class:'menu-category'},header,actions,node('div',{class:'menu-products'},rows.length?rows:node('p',{class:'hint'},'Sin productos')));
+   return section;
+  }).filter(Boolean);
+  list.replaceChildren(...(cards.length?cards:[node('p',{class:'hint'},q?'No encontramos productos.':'Esta empresa todavía no tiene categorías de disponibilidad.')]));
+ }
+ await action('ver');
+}
+
+/* JPEG for the customer uses a complete, server-provided list. An old photo is
+ * kept in storage; never overlay a price of unknown position or leave a stale
+ * printed price in a generated image. */
+async function renderPricePhoto(page){
+ const rows=page.productos||[];
+ if(!rows.length)throw Error('No hay productos asociados a esta foto.');
+ const canvas=document.createElement('canvas'),w=1080,g=canvas.getContext('2d');
+ if(!g)throw Error('Este navegador no permite generar la carta.');
+ const wrap=(value,max)=>{const lines=[];let line='';for(const word of String(value).split(/\s+/)){const next=(line?line+' ':'')+word;if(g.measureText(next).width>max&&line){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);return lines;};
+ const plan=()=>{g.font='600 30px Arial';return rows.map(p=>({p,lines:wrap(p.nombre,650)}));};
+ const artwork={
+  almuerzos:['almuerzos',.51,.16,.47,.17],
+  empanadas_promos:['empanadas-promos',.72,.31,.16,.095],
+  empanadas_sabores:['empanadas-sabores',.12,.57,.36,.135],
+  pizzas_family:['pizzas-family',.44,.008,.51,.138],
+  pizzas_indi:['pizzas-indi-promos',.70,.042,.293,.218]
+ };
+ const known=/^mi gusto(?: \(prueba\))?$/i.test(String(sessionLocal.empresa||'').trim())?artwork[page.clave]:null;
+ let photo=null;
+ if(known){photo=await new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src='/chat/carta-wai/'+known[0]+'.jpg';});}
+ const banner=photo?210:0;
+ const layout=plan();const h=240+banner+layout.reduce((sum,r)=>sum+72+32*(r.lines.length-1),0);
+ if(h>12000)throw Error('Esta carta tiene demasiados productos para una sola foto.');
+ canvas.width=w;canvas.height=h;
+ g.fillStyle='#111110';g.fillRect(0,0,w,h);g.fillStyle='#d7b976';g.fillRect(45,30,w-90,4);
+ g.textAlign='center';g.font='700 43px Arial';g.fillStyle='#fff';g.fillText(sessionLocal.empresa||'Carta del comercio',w/2,94,w-96);
+ g.font='600 33px Arial';g.fillStyle='#d7b976';g.fillText(page.titulo,w/2,148,w-96);
+ if(photo){const [,x,y,cw,ch]=known;const sw=photo.naturalWidth*cw,sh=photo.naturalHeight*ch,scale=Math.min(900/sw,180/sh);const dw=sw*scale,dh=sh*scale;g.drawImage(photo,photo.naturalWidth*x,photo.naturalHeight*y,sw,sh,(w-dw)/2,172,dw,dh);}
+ g.textAlign='left';let y=200+banner;
+ for(const r of layout){
+  g.font='600 30px Arial';g.fillStyle='#f5f5f3';r.lines.forEach((line,i)=>g.fillText(line,48,y+32*i));
+  g.font='700 35px Arial';g.textAlign='right';g.fillStyle='#d7b976';g.fillText(new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2,minimumFractionDigits:0}).format(Number(r.p.precio)),w-48,y);
+  g.textAlign='left';y+=48+32*(r.lines.length-1);g.fillStyle='#393630';g.fillRect(48,y,w-96,1);y+=24;
+ }
+ g.textAlign='center';g.font='22px Arial';g.fillStyle='#d7b976';g.fillText('Disponibilidad según el stock de cada sucursal.',w/2,h-28);
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.83));
+ if(!blob||blob.size>2097152)throw Error('La foto generada excede el tamaño permitido.');
+ return blob;
+}
+async function renderPriceSettings(host){
+ const local=sessionLocal?.id,mine=generation,identity=Symbol();host.waiSettings=identity;
+ const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
+ const status=node('p',{class:'hint',role:'status'}),list=node('div',{class:'menu-categories'}),editor=node('div',{class:'menu-editor'});
+ host.replaceChildren(node('h2',{},'Precios y carta'),node('p',{class:'hint'},'Solo administración. Elegí si el precio cambia únicamente en este local o en toda la empresa, incluidos futuros locales. No modifica el stock. Si el producto ya figura en una foto, se genera una carta actualizada con sus precios; los nuevos artículos no se agregan a las fotos.'),status,editor,list);
+ let data=null,busy=false;
+ async function load(){try{data=await rpc('wai_precios',{p_sucursal:local});if(alive())paint();}catch(e){if(alive())status.textContent=e.message;}}
+ function paint(){
+  list.replaceChildren(...Object.entries((data?.precios||[]).reduce((acc,p)=>{(acc[p.categoria]??=[]).push(p);return acc;},Object.create(null))).map(([cat,rows])=>node('section',{class:'menu-category'},
+    node('div',{class:'menu-category-head','data-color':'azul'},node('h3',{},cat)),
+    node('div',{class:'menu-products'},rows.map(p=>node('div',{class:'menu-product'},node('div',{class:'menu-product-name'},node('strong',{},p.nombre),node('small',{},p.precio==null?'Sin precio':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(p.precio)))),button('Editar precio',()=>edit(p),'menu-control admin')))))));
+ }
+ function edit(p){
+  if(busy)return;
+  const input=node('input',{type:'number',min:0.01,max:100000000,step:'0.01',required:true,'aria-label':'Nuevo precio'});input.value=p.precio??'';
+  const scope=node('select',{'aria-label':'Aplicar precio'},node('option',{value:'local'},'Solo este local'),node('option',{value:'empresa'},'Toda la empresa (actuales y futuros locales)'));
+  const submit=node('button',{type:'submit',class:'btn primary'},'Guardar precio');
+  const form=node('form',{class:'menu-edit-form',onsubmit:async e=>{
+   e.preventDefault();if(busy||!alive())return;
+   const payload={id:p.id,precio:Number(input.value),alcance:scope.value,...(p.tipo==='producto'?{tipo:'producto'}:{})};
+   if(!Number.isFinite(payload.precio)||payload.precio<=0)return;
+   busy=true;submit.disabled=true;status.textContent='Comprobando precios y fotos…';
+   try{
+    const plan=await rpc('wai_precios',{p_sucursal:local,p_accion:'preparar',p_datos:payload});
+    if(!alive())return;
+    const fotos=[];
+    for(const page of plan.fotos||[]){
+     status.textContent='Generando foto actualizada: '+page.titulo;
+     const blob=await renderPricePhoto(page);
+     if(!alive())return;
+     const bucket=sb.storage.from('gestlok-chat-cartas'),path=page.sucursal+'/'+crypto.randomUUID()+'.jpg';
+     const {error}=await bucket.upload(path,blob,{contentType:'image/jpeg',upsert:false});if(error)throw Error(error.message||'No se pudo actualizar la foto.');
+     fotos.push({sucursal:page.sucursal,clave:page.clave,url:bucket.getPublicUrl(path).data.publicUrl});
+    }
+    if(!alive())return;
+    data=await rpc('wai_precios',{p_sucursal:local,p_accion:'guardar',p_datos:{...payload,version:plan.version,fotos}});
+    if(alive()){editor.replaceChildren();paint();status.textContent='Precio guardado'+(payload.alcance==='empresa'?' para toda la empresa':' para este local')+(fotos.length?' y '+fotos.length+(fotos.length===1?' foto actualizada.':' fotos actualizadas.'):'.');}
+   }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar. Revisá la carta y volvé a intentar.';}
+   finally{busy=false;submit.disabled=false;}
+  }},node('h3',{},p.nombre),node('label',{},'Nuevo precio (ARS)',input),node('label',{},'Aplicar a',scope),node('p',{class:'hint'},'Las fotos asociadas se actualizan con este precio. Las promociones mantienen su precio propio, que también podés editar.'),submit,button('Cancelar',()=>{if(!busy)editor.replaceChildren();},'btn'));
+  editor.replaceChildren(form);form.scrollIntoView({block:'nearest'});input.focus();
+ }
+ await load();
+}
+
 async function renderBackupSettings(host,local){
  const mine=generation,identity=Symbol();host.waiSettings=identity;
  const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
  const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
  const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
- host.replaceChildren(heading,node('p',{class:'hint'},'Designá una PC Windows y un celular Android como respaldo de esta sucursal. Las demás computadoras y teléfonos ingresan con usuario y contraseña. Nunca reciben el servidor global.'),status,list,codeHost);
+ const url=local?new URL(portalHref(slug),location.origin).href:'';
+ const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
+ const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Descarga de acceso · '+sessionLocal.nombre),node('p',{class:'hint'},'Abrí este archivo en otra PC o teléfono con internet e ingresá con tu usuario y contraseña. No contiene claves ni el servidor global.'),node('a',{class:'btn primary',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Descargar acceso del local'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone / iPad · App de gestión: en Safari, Compartir → Agregar a inicio. iOS no permite un servidor continuo con la pantalla apagada.')):null;
+ host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Una vez publicado y aprobado, instalá el respaldo una sola vez en la PC Windows o el teléfono Android de tu sucursal. Windows se inicia al ingresar a su sesión; Android, al encender y desbloquear el teléfono con el respaldo activo. Ambos reintentan cuando vuelve internet, sin volver a vincular si WhatsApp conserva la sesión. No requieren Termux ni descargar componentes adicionales. Nunca se descarga el servidor global.'),status,list,codeHost));
  let busy=false;
  const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
  async function update(action='listar',id=null){
@@ -780,14 +978,16 @@ async function renderBackupSettings(host,local){
    const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-windows.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
    const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-android.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
    const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46190827551/artifacts/15280804187',target:'_blank',rel:'noopener noreferrer'},'Descargar Windows · ensayo'):null,
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46191215620/artifacts/15282006328',target:'_blank',rel:'noopener noreferrer'},'Descargar Android · ensayo'):null,
     local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver instaladores de Prueba (Windows)':'⬇ Descargar GESTLOK WAI para Windows'):null,
     local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver compilaciones Android de Prueba':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
-    isAdmin&&!local&&d.habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
+    isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
      if(confirm(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?'))void update(d.android_habilitado?'deshabilitar_android':'habilitar_android');
     },'btn'):null,
-    isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+    isAdmin&&!local&&(trialEnvironment()||d.habilitado)?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
      if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
     },'btn'):null);
    const cards=(d.equipos||[]).map(x=>{
@@ -797,15 +997,20 @@ async function renderBackupSettings(host,local){
       node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
       !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo local todavía deshabilitado. La atención central continúa sin cambios.'),
-    node('div',{class:'wai-setting-card'},node('strong',{},'iPhone / iPad · App de gestión'),node('p',{class:'hint'},'En Safari abrí WAI, tocá Compartir y Agregar a inicio. Ingresá con tu usuario habitual. iOS no permite un servidor continuo con pantalla apagada; no cuenta como respaldo automático.'),node('a',{class:'btn',href:trialEnvironment()?'/chat/wai/prueba/':'/wai/'},'Abrir WAI')),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Inicio automático al volver a encender y recuperación de internet. Android debe mantener el servicio activo y contar con permisos de batería y notificaciones.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
+    
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    status.textContent='';
-  }catch(e){if(alive())status.textContent=e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'Servidor de respaldo no disponible. La conexión central no cambia.';}
+  }catch(e){if(alive()){
+   const missing=/wai_respaldo_panel|schema cache|no existe|does not exist/i.test(e.message||'');
+   status.textContent=missing?'Respaldo autónomo pendiente de publicación para producción. El acceso al panel no depende de este servicio.':e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'No pudimos consultar el estado del respaldo. Volvé a intentar.';
+   if(!missing)list.replaceChildren(button('Reintentar',()=>void update(),'btn'));else list.replaceChildren();
+  }}
   finally{busy=false;}
  }
  await update();
 }
+
 async function renderWaiExclusions(host){
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
  const alive=()=>generation===me&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
@@ -858,7 +1063,7 @@ async function renderCartaEditor(host){
  try{
   let data=await rpc('wai_carta_editor',{p_sucursal:local});if(!alive())return;
   const list=node('div',{class:'wai-settings'}),status=node('p',{class:'hint',role:'status'});
-  const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'),button('Editar respuestas de atención',()=>void renderAttentionSettings(host),'btn'));
+  const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'));
   function show(){if(!alive())return;list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
   function edit(p){
    const title=node('input',{type:'text',maxlength:60,required:true,value:p?.titulo||''});
@@ -929,7 +1134,7 @@ async function renderAttentionSettings(host){
     const config={pregunta:title.value.trim(),bienvenida_auto:auto.checked,pedidos:orders.checked,agente_activo:agent.checked,seguimiento_min:Number(follow.value),cierre_auto:closeAuto.checked,cierre_min:Number(closeMinutes.value),opciones:fields.map(f=>({label:f.label.value.trim(),respuesta:f.answer.value.trim(),humano:f.person.checked,imagen_url:f.person.checked?'':f.photo.value()}))};
     await rpc('wai_atencion_config',{p_sucursal:local,p_config:config});if(me===generation&&host.waiSettings===identity){status.textContent='Configuración guardada para este local.';void refresh();}
    }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
-  }},node('h2',{},'Atención del comercio'),node('p',{class:'hint'},'Estas opciones sirven para productos, servicios, reservas o consultas. Cada local define su propia atención.'),node('label',{},'Pregunta o bienvenida',title),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Envía opciones seleccionables dentro de WhatsApp.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Ajustes → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Ajustes → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'Al confirmar el gerente, se envía la invitación opcional a reseñar. La conversación queda abierta durante 4 horas desde la invitación. El cliente puede hacer otro pedido o reportar un problema. Los reclamos pendientes no se cierran automáticamente. No se envían encuestas de entrega y el historial se conserva.'),node('h3',{},'Opciones personalizadas de WhatsApp'),node('label',{class:'wai-check'},auto,'Enviar menú personalizado al inicio si el asistente está desactivado'),node('p',{class:'hint'},'Prueba con selección nativa por encuesta. Elegí respuesta automática configurada o atención humana. No requiere IA paga.'),items,button('+ Agregar opción',add,'btn'),submit,status);
+  }},node('h2',{},'Atención del comercio'),node('p',{class:'hint'},'Estas opciones sirven para productos, servicios, reservas o consultas. Cada local define su propia atención.'),node('label',{},'Pregunta o bienvenida',title),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Envía opciones seleccionables dentro de WhatsApp.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'Al confirmar el gerente, se envía la invitación opcional a reseñar. La conversación queda abierta durante 4 horas desde la invitación. El cliente puede hacer otro pedido o reportar un problema. Los reclamos pendientes no se cierran automáticamente. No se envían encuestas de entrega y el historial se conserva.'),node('h3',{},'Opciones personalizadas de WhatsApp'),node('label',{class:'wai-check'},auto,'Enviar menú personalizado al inicio si el asistente está desactivado'),node('p',{class:'hint'},'Prueba con selección nativa por encuesta. Elegí respuesta automática configurada o atención humana. No requiere IA paga.'),items,button('+ Agregar opción',add,'btn'),submit,status);
   host.replaceChildren(form);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
@@ -973,11 +1178,12 @@ function renderConnection(){
    authorizationHost=node('div',{class:'authorization-host'});
    connectionList=node('div',{class:'connection-cards'});
    riskHost=node('div',{class:'wai-riesgo'});
-   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh())));
+   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),!trialEnvironment()?button('Cargar o cambiar mi número de WhatsApp',()=>openDrawer('config','cuenta'),'btn primary'):null,riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
    void loadRisk();
  }
  paintRisk();
- const cards=rows.map(r=>{
+ const visibleRows=!portal?.administradora&&rows.some(r=>r.habilitada)?rows.filter(r=>r.habilitada):rows;
+ const cards=visibleRows.map(r=>{
   const box=node('article',{class:'connection-card'},node('h3',{},r.numero),node('strong',{},labels[r.estado]||'Sin estado comprobado'),node('p',{class:'hint'},'Última señal de Node.js: '+(r.senal_at?time(r.senal_at):'Nunca')));
   if(r.estado==='conectado'&&r.wa_verificada_at)box.append(node('p',{class:'hint'},'Última respuesta de WhatsApp: '+time(r.wa_verificada_at)));
   if(r.estado==='verificando')box.append(node('p',{class:'hint'},'El servicio informa conexión, pero WhatsApp todavía no la confirmó. Actualizá el conector y escaneá un QR nuevo.'));
@@ -986,7 +1192,7 @@ function renderConnection(){
    try{const q=window.qrcode(0,'M');q.addData(r.qr);q.make();box.append(node('img',{src:q.createDataURL(5,4),alt:'QR privado de WhatsApp', 'data-expira':r.qr_vence}),node('p',{},'Desde el WhatsApp del local: Dispositivos vinculados → Vincular un dispositivo. Escaneá este código, válido hasta '+time(r.qr_vence)+'.'));}catch{/* No QR simulado */}
   }
   if(r.habilitada&&r.preparada&&['qr','qr_vencido','desconectado'].includes(r.estado))box.append(node('div',{class:'actions'},button('Restablecer señal',()=>void connectionAction('reconectar',r.id),'btn',{disabled:connectionBusy}),button('Generar nuevo QR',()=>void connectionAction('qr',r.id),'btn primary',{disabled:connectionBusy})));
-  if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'El servicio de conexión debe estar en línea. Contactá a soporte GESTLOK; no hace falta que el cliente te entregue su teléfono.'));
+  if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'El servidor central debe estar en línea para generar el QR. Si acabás de guardar el número y aceptar la vinculación, esperá unos segundos. Si la señal no vuelve, contactá a soporte GESTLOK.'));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&!r.preparada)box.append(button('Preparar y descargar configuración',()=>void prepareTrial(r),'btn primary',{disabled:connectionBusy}));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&r.preparada&&r.estado==='sin_senal')box.append(button('Reemplazar configuración privada',()=>void prepareTrial(r,true),'btn',{disabled:connectionBusy}));
   if(r.centralizada)box.append(node('p',{class:'hint'},'Administrada por el servidor central. No requiere una consola ni configuración privada por local.'));
@@ -1003,7 +1209,7 @@ function renderConnection(){
   }
   return box;
  });
- connectionList.replaceChildren(...(cards.length?cards:[node('p',{},'No hay números disponibles.')]));
+ connectionList.replaceChildren(...(cards.length?cards:[node('p',{},trialEnvironment()?'No hay números disponibles.':'Todavía no hay un WhatsApp asignado. Cargá tu número y guardalo para continuar.')]));
  if(authorizationDraft){
    const online=rows.some(r=>r.id===authorizationDraft.id&&r.estado==='conectado'&&r.habilitada);
    authorizationDraft.submit.disabled=connectionBusy||!online;
@@ -1025,7 +1231,7 @@ function paintRisk(){
  const sig=riesgo?JSON.stringify(riesgo):'';if(riskPainted===riskHost&&riskSignature===sig)return;riskPainted=riskHost;riskSignature=sig;
  if(!riesgo){riskHost.replaceChildren(node('p',{class:'hint'},'Comprobando la aceptación del dueño…'));return;}
  if(riesgo.error){riskHost.replaceChildren(node('p',{class:'error'},riesgo.error));return;}
- if(riesgo.aceptado){riskHost.replaceChildren(node('p',{class:'hint'},'Conexión no oficial aceptada por el dueño el '+new Date(riesgo.aceptado_at).toLocaleDateString('es-AR')+'.'));return;}
+ if(riesgo.aceptado){riskHost.replaceChildren(node('p',{class:'hint'},'Aceptación de conexión no oficial registrada el '+new Date(riesgo.aceptado_at).toLocaleDateString('es-AR')+'.'));return;}
  const check=node('input',{type:'checkbox'}),status=node('p',{class:'hint',role:'status'});
  const accept=button('Aceptar y continuar',async()=>{
   if(!check.checked||riesgoBusy)return;riesgoBusy=true;accept.disabled=true;
@@ -1036,7 +1242,7 @@ function paintRisk(){
  riskHost.replaceChildren(node('article',{class:'connection-card wai-riesgo-card'},node('h3',{},'Antes de vincular'),
   node('p',{},'GESTLOK WAI se conecta como un dispositivo vinculado de WhatsApp, igual que WhatsApp Web. No es la API oficial de Meta: WhatsApp puede restringir o bloquear el número si detecta uso automatizado.'),
   node('p',{class:'hint'},'Para reducir el riesgo: usá un número dedicado al local, el asistente responde solo a clientes que escriben primero y nunca envía mensajes masivos. Podés seguir atendiendo desde el teléfono en todo momento.'),
-  ...(riesgo.puede_aceptar?[node('label',{class:'consent-line'},check,node('span',{},'Entiendo el riesgo y lo acepto para este local')),accept,status]:[node('p',{class:'hint'},'El dueño del local tiene que aceptarlo desde su cuenta para que se genere el QR.')])));
+  ...(riesgo.puede_aceptar?[node('label',{class:'consent-line'},check,node('span',{},'Entiendo el riesgo y lo acepto para este local')),accept,status]:[node('p',{class:'hint'},'La persona responsable habilitada para este local tiene que aceptarlo desde su cuenta para que se genere el QR.')])));
 }
 function openRelink(id){
  if(connectionBusy||!authorizationHost||!rows.some(r=>r.id===id&&r.habilitada&&r.preparada))return;
@@ -1084,4 +1290,6 @@ setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();
 })();
+
+
 

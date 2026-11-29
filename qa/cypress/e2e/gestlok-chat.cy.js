@@ -166,7 +166,13 @@ describe('GESTLOK Chat · panel', () => {
 
   it('sin sesión pide entrar a GESTLOK', () => {
     cy.visit('/chat/panel/');
-    cy.contains('Entrá a GESTLOK');
+    cy.contains('h2','Ingresá a GESTLOK Chat').should('be.visible');
+    cy.get('.gl-local-access-form input[autocomplete="username"]').should('be.visible');
+    cy.get('.gl-local-access-form input[autocomplete="current-password"]').should('be.visible');
+    cy.contains('button','Ingresar con QR').should('be.visible');
+    cy.contains('button','Ingresar con Google').should('be.visible');
+    cy.get('#comandas-resumen').should('not.be.visible');
+    cy.contains('Registrarme').should('not.exist');
   });
 
   it('el gerente marca terminado, rechaza con motivo, marca agotado y edita mensajes (demostración)', () => {

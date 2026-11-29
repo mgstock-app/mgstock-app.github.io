@@ -297,3 +297,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .tarjeta .estado{background:var(--estado-borde,var(--azul));color:#fff;padding:4px 9px}
 .filtro-estado:not(.todos){background:var(--estado-fondo);color:var(--estado-texto);border-color:var(--estado-borde)}
 .filtro-estado:not(.todos)[aria-pressed="true"]{background:var(--estado-borde);color:white}
+
+
+.gl-local-access-form{display:grid;gap:12px;max-width:440px;margin:12px auto}.gl-local-access-form form{display:grid;gap:12px}.gl-local-access-form label,.gl-local-contact label{display:grid;gap:6px}.gl-local-access-form input,.gl-local-contact input{border:1px solid #cad6df;border-radius:10px;padding:11px;width:100%;box-sizing:border-box}.gl-local-access-form .btn,.gl-local-contact .btn{border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#fff;color:#19344d;cursor:pointer}.gl-local-access-form .primary,.gl-local-contact .primary{background:#176477;color:white}.gl-login-qr{text-align:center}.gl-login-qr img{max-width:100%;height:auto}.gl-login-qr[hidden]{display:none!important}
+
+.comandas-resumen[hidden]{display:none!important}

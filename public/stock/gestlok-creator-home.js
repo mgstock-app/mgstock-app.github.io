@@ -631,8 +631,82 @@
       '<p class="gl-ch-app-tip">El diseño y las reglas de permisos vienen de la microapp. La empresa configura su catálogo, productos y ajustes por local.</p>'+
       '</section>';
   }
+  // Accesos de WAI/Chat: altas por usuario y contraseña, sin depender de un email público.
+  let managedAccounts=[],managedLoaded=false,managedBusy=false,managedError='';
+  async function loadManagedAccounts(force=false){
+    if(!premiumAdmin()||managedBusy||(!force&&managedLoaded))return;
+    managedBusy=true;managedError='';
+    try{
+      const r=await window.GestLokSupabase.rpc('gestlok_chat_local_account_admin',{p_accion:'listar'});
+      if(r.error||!Array.isArray(r.data))throw Error('No pudimos consultar los accesos administrados.');
+      managedAccounts=r.data;
+    }catch(e){managedError=e.message||'No se pudieron consultar los accesos.';}
+    finally{managedBusy=false;managedLoaded=true;if(tab==='locales')api?.render?.();}
+  }
+  const managedFor=(tenant,id)=>managedAccounts.find(a=>a.tenant_id===tenant&&a.local_id===id);
+  const accessOptions=(plan='wai')=>(!plan?'<option value="" selected>Elegí el plan</option>':'')+'<option value="wai"'+(plan==='wai'?' selected':'')+'>GESTLOK WAI</option><option value="chat"'+(plan==='chat'?' selected':'')+'>GESTLOK Chat</option>';
+  const accessRubros=()=>Object.entries({gastronomia:'Gastronomía',cafeteria:'Cafetería / panadería',almacen:'Almacén / kiosco',perfumeria:'Perfumería',ferreteria:'Ferretería',mascotas:'Mascotas',servicios:'Servicios',otro:'Otro'}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');
+  function managedCreateForm({tenant='',id='',company='',name='',plan='wai',scope='local'}={}){
+    if(!premiumAdmin())return '';
+    const heading=scope==='company'?'+ Agregar empresa con acceso WAI / Chat':scope==='branch'?'+ Agregar local con acceso WAI / Chat':'Crear usuario y contraseña';
+    return '<details class="gl-ch-add-company gl-managed-access" data-managed-details><summary>'+heading+'</summary>'+
+      '<form data-managed-create class="gl-ch-add-company-form" data-tenant="'+esc(tenant)+'" data-local="'+esc(id)+'" data-company="'+esc(company)+'">'+
+      (scope==='company'?'<label>Nombre de la empresa<input name="company" required minlength="2" maxlength="80" autocomplete="organization"></label>':'')+
+      (scope!=='local'?'<label>Nombre del local<input name="local_name" required minlength="2" maxlength="80" autocomplete="off" placeholder="Ej. Local principal"></label>':'<p>Local: '+esc(name)+'</p>')+
+      '<label>Usuario<input name="username" required minlength="3" maxlength="40" autocomplete="off" placeholder="Ej. mi-gusto-munro"></label>'+
+      '<label>Contraseña<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label>'+
+      '<label>Plan<select name="plan" required>'+accessOptions(plan)+'</select></label>'+
+      '<label>Rubro<select name="rubro">'+accessRubros()+'</select></label>'+
+      '<label>Email de contacto (opcional)<input name="email" type="email" maxlength="254" autocomplete="off"></label>'+
+      '<label>WhatsApp (opcional · un número)<input name="phone" type="tel" maxlength="25" placeholder="+54 9 11 …" autocomplete="off"></label>'+
+      '<p><small>La cuenta se habilita para este local. El usuario podrá poner o cambiar su número y email. La contraseña no se puede consultar después: podés reemplazarla desde acá.</small></p>'+
+      '<button class="btn primary" type="submit">Crear usuario y habilitar local</button><p role="status" data-managed-status></p></form></details>';
+  }
+  function managedEditForm(a,name){
+    const link=a.plan==='wai'?'/wai/':'/chat/panel/';
+    return '<details class="gl-managed-access gl-ch-add-company" data-managed-details><summary>Editar usuario y contraseña · '+esc(a.username)+' · '+(a.enabled?'Habilitado':'Pausado')+'</summary>'+
+      '<form data-managed-edit data-user="'+esc(a.user_id)+'" class="gl-ch-add-company-form"><p><b>'+esc(name)+'</b> · Usuario: '+esc(a.username)+'</p>'+
+      '<label>Plan<select name="plan">'+accessOptions(a.plan)+'</select></label>'+
+      '<label><input type="checkbox" name="enabled"'+(a.enabled?' checked':'')+'> Cuenta habilitada</label>'+
+      '<label>Email de contacto (opcional)<input type="email" name="email" value="'+esc(a.email||'')+'" maxlength="254"></label>'+
+      '<label>WhatsApp (opcional · un número)<input type="tel" name="phone" value="'+esc(a.numero||'')+'" maxlength="25"></label>'+
+      '<button type="submit" class="btn primary">Guardar acceso</button><p role="status" data-managed-status></p>'+
+      '<small>Compartile el usuario y la contraseña que elegiste. <a href="'+link+'" target="_blank" rel="noopener">Abrir ingreso</a></small></form>'+
+      '<form data-managed-reset data-user="'+esc(a.user_id)+'" class="gl-ch-add-company-form"><label>Nueva contraseña<input name="password" type="password" minlength="10" maxlength="72" required autocomplete="new-password"></label>'+
+      '<button type="submit" class="btn">Cambiar contraseña</button><p role="status" data-managed-status></p></form></details>';
+  }
+  document.addEventListener('click',ev=>{
+    if(ev.target?.closest?.('[data-managed-retry]'))void loadManagedAccounts(true);
+  });
+  document.addEventListener('submit',async ev=>{
+    const f=ev.target;if(!f?.matches?.('[data-managed-create],[data-managed-edit],[data-managed-reset]'))return;
+    ev.preventDefault();if(!premiumAdmin()||!f.reportValidity()||f.dataset.busy)return;
+    const d=new FormData(f),value=k=>String(d.get(k)||'').trim(),status=f.querySelector('[data-managed-status]'),submit=f.querySelector('[type="submit"]');
+    const create=f.hasAttribute('data-managed-create'),reset=f.hasAttribute('data-managed-reset');
+    if(!window.confirm(create?'¿Crear y habilitar esta cuenta de local?':reset?'¿Cambiar la contraseña de esta cuenta?':'¿Guardar los cambios de este local? Si cambia el número, se pausa su vinculación anterior.'))return;
+    f.dataset.busy='1';submit.disabled=true;status.textContent='Guardando…';
+    try{
+      const sb=window.GestLokSupabase;
+      let result;
+      if(create||reset){
+        const body=create?{action:'create',tenant:f.dataset.tenant||null,local_id:f.dataset.local||null,company:value('company')||f.dataset.company||null,
+          local_name:value('local_name')||null,username:value('username'),password:String(d.get('password')||''),plan:value('plan'),rubro:value('rubro'),email:value('email')||null,phone:value('phone')||null}
+          :{action:'reset_password',user_id:f.dataset.user,password:String(d.get('password')||'')};
+        result=await window.GestlokLocalAccess.invoke(sb,body);
+      }else{
+        const r=await sb.rpc('gestlok_chat_local_account_admin',{p_accion:'editar',p_user:f.dataset.user,p_plan:value('plan'),p_enabled:d.has('enabled'),...(value('email')!==(managedAccounts.find(a=>a.user_id===f.dataset.user)?.email||'')?{p_email:value('email')}:{}),...(value('phone')!==(managedAccounts.find(a=>a.user_id===f.dataset.user)?.numero||'')?{p_numero:value('phone')}:{})});
+        if(r.error)throw Error(r.error.message);result=r.data;
+      }
+      if(!result?.ok)throw Error('No se confirmó el acceso.');
+      if(f.elements.password)f.elements.password.value='';
+      status.textContent=reset?'Contraseña actualizada.':'Acceso guardado.';
+      api?.toast?.(reset?'Contraseña actualizada.':'Acceso guardado para '+(result.username||'el local')+'.');
+      if(!reset){await Promise.all([window.GestLokOwnerAreas?.refreshAdmin?.(),loadManagedAccounts(true),loadLocalPlans()]);}
+    }catch(e){status.textContent=e.message||'No se pudo guardar.';}
+    finally{delete f.dataset.busy;if(submit.isConnected)submit.disabled=false;}
+  });
   function crearEmpresaForm(){
-    return '<details class="gl-ch-add-company"><summary>+ Agregar empresa</summary>'+
+    return '<details class="gl-ch-add-company"><summary>+ Agregar empresa de otras aplicaciones (por correo)</summary>'+
       '<form data-ch-create-business class="gl-ch-add-company-form">'+
       '<p>Creá un espacio independiente con su primer local. Solo se habilitan las apps que asignes después.</p>'+
       '<label>Nombre de la tienda<input name="nombre" required minlength="2" maxlength="100" autocomplete="organization" placeholder="Ej. Tienda Central"></label>'+
@@ -918,7 +992,7 @@
       '<option value="premium"'+(chosen==='premium'?' selected':'')+'>GESTLOK WAI</option></select></label>'+
       '<small role="status">'+esc(!localPlans?'Consultando plan…':!info.local?'Local pendiente de registro':paused?'Empresa pausada · gestioná su estado desde Habilitación':label)+'</small>'+
       '<div data-ch-local-premium'+(chosen==='premium'?'':' hidden')+'>'+
-      '<label>Número(s) de WhatsApp del comercio<textarea name="numeros" rows="2" maxlength="3050" placeholder="+54 9 11 … (uno por línea)"'+disabled+'>'+esc(draft?.numbers||'')+'</textarea></label>'+
+      '<label>Número de WhatsApp del comercio<textarea name="numeros" rows="1" maxlength="25" placeholder="+54 9 11 …"'+disabled+'>'+esc(draft?.numbers||'')+'</textarea></label>'+
       '<small>GESTLOK WAI se habilita al guardar el primer número. No lo vincula ni activa la IA. Los números existentes se conservan.</small></div>'+
       '<button type="submit" class="btn primary"'+disabled+'>Guardar plan</button>'+
       (info.local?'<button type="button" class="btn" data-ch-local-wa="'+esc(key)+'"'+(pending?' disabled':'')+'>Administrar WAI (WhatsApp)</button>':'')+
@@ -941,8 +1015,8 @@
     if(!info.local||info.empresa?.habilitada===false||!['chat','premium'].includes(plan))return;
     localPlanDraftSave(form);
     const phones=plan==='premium'?String(form.elements.numeros.value||'').split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean):[];
-    if(phones.length>50||phones.some(p=>!premiumWAValidPhone(p))){
-      api?.toast?.('Ingresá hasta 50 números válidos con + y código de país.',true);return;
+    if(phones.length>1||phones.some(p=>!premiumWAValidPhone(p))){
+      api?.toast?.('Ingresá un número válido con + y código de país.',true);return;
     }
     if(plan==='premium'&&!info.enabled.length&&!phones.length){
       api?.toast?.('Ingresá el número de WhatsApp para habilitar GESTLOK WAI.',true);return;
@@ -982,6 +1056,7 @@
   // Vista exclusiva de la cuenta administradora aprobada. Solo cambia presentación.
   // La lista de empresas/locales y la autorización de ingreso siguen viniendo del servidor.
   function premiumLocales(p) {
+    if(!managedLoaded&&!managedBusy)queueMicrotask(()=>loadManagedAccounts());
     if((!localPlansTried||localPlansIndex!==localPlanIndex())&&!localPlansBusy)queueMicrotask(()=>loadLocalPlans());
     const grouped=window.GestLokOwnerAreas?.creatorBrands?.()||[];
     const companies=grouped.length?grouped:(window.GestLokOwnerAreas?.creatorCompanies?.()||[]);
@@ -1009,7 +1084,9 @@
       const localCards=locals.map(l=>'<div class="gl-ch-premium-local-entry"><button type="button" class="gl-ch-premium-local" '+attrs(l)+
         ' aria-label="Ingresar a '+esc(l.name||l.id)+' de '+esc(c.name)+'">'+
         '<span class="gl-ch-premium-local-icon">'+svg(storeIcon,19)+'</span><span>'+esc(l.name||l.id)+'</span>'+
-        '<span aria-hidden="true">→</span></button>'+localChatPlanView(c,l)+'</div>').join('');
+        '<span aria-hidden="true">→</span></button>'+
+        (managedFor(l.tenant_id||c.tenant_id,l.id)?managedEditForm(managedFor(l.tenant_id||c.tenant_id,l.id),l.name||l.id):
+          (managedLoaded&&!managedError?managedCreateForm({tenant:l.tenant_id||c.tenant_id,id:l.id,company:c.name,name:l.name||l.id,plan:localPlanData(l.tenant_id||c.tenant_id,l.id).plan==='premium'?'wai':''}):localChatPlanView(c,l)))+'</div>').join('');
       return '<details class="gl-ch-premium-company gl-company-folder" data-creator-company="'+esc(c.tenant_id)+'"'+(localPlanOpen.has(c.tenant_id)?' open':'')+'>'+
         '<summary aria-label="Seleccionar empresa '+esc(c.name)+'">'+
         '<span class="gl-ch-premium-company-icon">'+svg(businessIcon,27)+'</span>'+
@@ -1018,12 +1095,14 @@
         '<span class="gl-ch-premium-select">Seleccionar empresa <span aria-hidden="true">→</span></span>'+
         '</summary><div class="gl-ch-premium-company-locals">'+
         (localCards||'<p>Esta empresa todavía no tiene locales creados.</p>')+
+        managedCreateForm({tenant:c.tenant_id,company:c.name,scope:'branch'})+
         (window.GestLokOwnerAreas?.creatorAddLocalForm?.(c.tenant_id)||'')+
         appsHTML+'</div></details>';
     }).join('');
     return '<div class="gl-ch-premium-locales">'+stats+
       '<section class="gl-ch-premium-directory" aria-label="Empresas y locales">'+
-      '<header><div><h2>Locales</h2><p>Elegí una empresa y asigná el plan de Chat de cada sucursal.</p><p><b>Tarifas mensuales (ARS):</b> GESTLOK Chat (web) $ 70.000 · GESTLOK WAI $ 150.000 · Local adicional (opcional) $ 50.000 por local. Importes informativos; no modifican los cobros automáticamente.</p></div></header>'+crearEmpresaForm()+
+      '<header><div><h2>Locales</h2><p>Elegí una empresa y asigná el plan de Chat de cada sucursal.</p><p><b>Tarifas mensuales (ARS):</b> GESTLOK Chat (web) $ 70.000 · GESTLOK WAI $ 150.000 · Local adicional (opcional) $ 50.000 por local. Importes informativos; no modifican los cobros automáticamente.</p></div></header>'+managedCreateForm({scope:'company'})+crearEmpresaForm()+
+      (managedError?'<p role="alert">'+esc(managedError)+' <button type="button" class="btn" data-managed-retry>Reintentar accesos</button></p>' :'')+
       (localPlansError?'<p role="alert">'+esc(localPlansError)+' <button type="button" class="btn" data-ch-local-plans-refresh>Reintentar</button></p>':'')+
       (loading?fallback:'<div class="gl-ch-premium-company-grid">'+
         (cards||'<p class="gl-ch-premium-empty">No hay empresas disponibles.</p>')+'</div>')+
@@ -1906,9 +1985,10 @@
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && status === 'ready') {if(hqAllowed())void hqSync();else load();void refreshDaily(true);} });
   window.GestLokCreatorHome = Object.freeze({
-    attach(ctx) { api = ctx; if(!premiumAdmin()){waiCommercialReset();waiReset();hqReset();hqAgent='desarrollo';premiumWhatsApp=null;premiumWATried=false;premiumWALocal='';premiumWADraft='';premiumWAError='';premiumWAProvider='sin_consultar';premiumWAConnections={};premiumWALink=null;premiumWAReady=false;premiumWAManualReady=false;localPlans=null;localPlansTried=false;localPlanDraft.clear();localPlanOpen.clear();} window.GestLokNfcQr?.attach?.(ctx); window.GestLokContactoWeb?.attach?.(ctx); const s = store.get(); tab = validTab(s) ? s : 'inicio'; if(s==='hq')store.set('inicio'); },
+    attach(ctx) { api = ctx; if(!premiumAdmin()){waiCommercialReset();waiReset();hqReset();hqAgent='desarrollo';premiumWhatsApp=null;premiumWATried=false;premiumWALocal='';premiumWADraft='';premiumWAError='';premiumWAProvider='sin_consultar';premiumWAConnections={};premiumWALink=null;premiumWAReady=false;premiumWAManualReady=false;localPlans=null;localPlansTried=false;localPlanDraft.clear();localPlanOpen.clear();} window.GestLokNfcQr?.attach?.(ctx); window.GestLokContactoWeb?.attach?.(ctx); const s = store.get(); tab = validTab(s) ? s : 'inicio'; if(s==='hq')store.set('inicio'); if(premiumAdmin()&&String(window.location?.search||'').includes('admin_locales=1')&&new URLSearchParams(window.location.search).get('admin_locales')==='1'){tab='locales';store.set(tab);const url=new URL(window.location.href);url.searchParams.delete('admin_locales');window.history.replaceState(window.history.state,'',url.href);} },
     mode, view, refresh: load, tab: () => tab, setTab: goTab,
     dailyVisible, refreshDaily, dailySettingsView
   });
 })();
+
 

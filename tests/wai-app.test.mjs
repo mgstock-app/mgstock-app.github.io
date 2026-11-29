@@ -12,7 +12,7 @@ test('gestlok.com.ar/wai es la app única e instalable de GESTLOK WAI',()=>{
   assert.match(js,/appRoute\?'\/wai\/'/);
   assert.match(js,/propios\.length===1/,'con un solo local autorizado entra directo');
   assert.match(js,/'Mis locales'/,'con varios locales puede cambiar de local');
-  assert.match(js,/Vas a ver solo los locales que tenés autorizados/);
+  assert.match(js,/Solo vas a acceder a tus locales autorizados/);
 });
 test('la demo pública quedó en /wai/demo/',()=>{
   const h=read('public/wai/demo/index.html');

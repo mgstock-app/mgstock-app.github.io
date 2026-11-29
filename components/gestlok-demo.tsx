@@ -91,7 +91,7 @@ export function GestlokDemo() {
         <div className="glh-top-in">
           <div className="glh-acceso">
             <a className="glh-btn glh-btn-borde" href="/login/">Ingresar</a>
-            <a className="glh-btn glh-btn-teal" href="/login/#registrarme">Registrarme</a>
+            <Link className="glh-btn glh-btn-teal" href="/#contacto">Solicitar acceso</Link>
           </div>
           <nav className="glh-nav" aria-label="Secciones">
             <Link href="/#como-funciona">Cómo funciona</Link>
@@ -162,7 +162,7 @@ export function GestlokDemo() {
           <h2 id="glh-demo-fin-titulo">¿Lo querés para tu comercio?</h2>
           <p>Creá tu cuenta y elegí GESTLOK Chat, o escribinos y te ayudamos a empezar.</p>
           <div className="glh-hero-acciones">
-            <a className="glh-btn glh-btn-teal glh-btn-xl" href="/login/#registrarme">Registrarme</a>
+            <Link className="glh-btn glh-btn-teal glh-btn-xl" href="/#contacto">Solicitar acceso</Link>
             <Link className="glh-btn glh-btn-linea glh-btn-xl" href="/#contacto">Hablar con una persona</Link>
           </div>
         </section>
@@ -182,3 +182,4 @@ export function GestlokDemo() {
     </div>
   );
 }
+

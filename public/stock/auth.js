@@ -26,7 +26,7 @@
   /* ---------- Pantalla de ingreso ---------- */
   function show(mode, msg, err){
     const box = $('#auth'); if (!box) return;
-    if (mode === 'up') window.GestLokRegistration?.mountSignup();
+    if (mode === 'up') { mode='in'; msg='Tu usuario lo habilita la administración.'; }
     box.hidden = false; document.documentElement.classList.add('auth-on');
     const m = $('#au-msg'); m.textContent = msg || ''; m.className = 'au-msg' + (err ? ' err' : '') + (msg ? '' : ' empty');
     box.querySelectorAll('[data-mode]').forEach(el => { el.hidden = el.dataset.mode !== mode; });
@@ -37,7 +37,7 @@
       const login=$('#au-in');login?.classList.toggle('gl-invite-google-only',inviteFlow);
       const intro=login?.querySelector('.au-intro p');if(intro)intro.textContent=inviteFlow
         ? 'Para aceptar tu invitación ingresá con Google.'
-        : 'Iniciá sesión con Google para continuar.';
+        : 'Ingresá con tu usuario y contraseña o con Google vinculado.';
       // Completa el email de la última sesión: solo falta la contraseña.
       let last = ''; try { last = localStorage.getItem(LAST_EMAIL) || ''; } catch {}
       const mail = $('#au-email'), pass = $('#au-pass');
@@ -81,9 +81,11 @@
     try {
       if (f.id === 'au-in'){
         busy(f, true, 'Entrando…');
-        const { error } = await sb.auth.signInWithPassword({ email: v('#au-email').trim().toLowerCase(), password: v('#au-pass') });
+        const account=v('#au-email').trim().toLowerCase();
+        const { error } = await sb.auth.signInWithPassword({ email: window.GestlokLocalAccess?.emailFor(account)||account, password: v('#au-pass') });
         busy(f, false); if (error) show('in', errTxt(error), true);
       } else if (f.id === 'au-up'){
+        if(f.closest('[data-mode]')?.hidden){show('in','La administración crea las cuentas.',true);return;}
         if (v('#au-pass2') !== v('#au-pass3')){ show('up', 'Las dos contraseñas no coinciden.', true); return; }
         let intent;
         try { intent = window.GestLokRegistration?.read(f); }
@@ -155,6 +157,13 @@
   async function entered(session){
     const attempt = authGeneration;
     email = String(session.user.email || '').toLowerCase();
+    if(session.user.app_metadata?.gestlok_local_managed===true){
+      const {data,error}=await sb.rpc('gestlok_chat_local_account_me');
+      if(attempt!==authGeneration)return;
+      if(!error&&data?.enabled){location.replace(data.plan==='wai'?'/wai/':'/chat/panel/');return;}
+      show('in','Esta cuenta de local no está habilitada. Consultá a la administración.',true);
+      return;
+    }
     // Recordar solo el email de la última sesión en este equipo (nunca la contraseña).
     try { if (email) localStorage.setItem(LAST_EMAIL, email); } catch {}
     let r = null, ls = [], sinRed = false;
