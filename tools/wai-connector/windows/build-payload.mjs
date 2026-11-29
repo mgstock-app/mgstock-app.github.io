@@ -10,8 +10,9 @@ const edicion=process.env.WAI_EDICION||'ensayo';
 if(!['ensayo','comercial'].includes(edicion))throw Error('Edición inválida');
 const repo=resolve(import.meta.dirname,'../../..'),source=resolve(import.meta.dirname,'..'),out=resolve(process.argv[2]||'windows-payload');
 mkdirSync(out,{recursive:true});
-for(const file of ['package.json','package-lock.json','connector.mjs','central.mjs','config.mjs','local-config.mjs','local-backup.mjs','local-setup.mjs','remote-auth.mjs','session.mjs','pilot.mjs','multi-pilot.mjs','menu-media.mjs','poll-store.mjs'])cpSync(join(source,file),join(out,file));
+for(const file of ['package.json','package-lock.json','connector.mjs','central.mjs','config.mjs','local-config.mjs','local-backup.mjs','local-setup.mjs','remote-auth.mjs','session.mjs','pilot.mjs','multi-pilot.mjs','menu-media.mjs','poll-store.mjs','auto-update.mjs','engine-supervisor.mjs'])cpSync(join(source,file),join(out,file));
 for(const file of ['local-service.mjs','local-worker.mjs','process-lock.mjs'])cpSync(join(import.meta.dirname,file),join(out,file));
+writeFileSync(join(out,'engine-baseline.txt'),execFileSync('git',['show','-s','--format=%ct','HEAD'],{encoding:'utf8'}).trim());
 cpSync(process.execPath,join(out,'node.exe'));
 // .NET Framework 4 ships with every supported Windows: no extra runtime to install.
 const csc=join(process.env.WINDIR||'C:\\Windows','Microsoft.NET','Framework64','v4.0.30319','csc.exe');

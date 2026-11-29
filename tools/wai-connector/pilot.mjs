@@ -298,5 +298,5 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
    if(id||job.imagen_url&&reported?.ok)wake();
   }catch{note('error','No se pudo consultar o entregar el ensayo al servidor. Se volverá a comprobar.');if(pilot&&valid()&&inbox.length)alerts.add('sincronizacion_pendiente');/* Preserve unsynced authorized input until the next heartbeat; server deduplicates. */}finally{working=false;if(rerun){rerun=false;wake();}}
  }
- return {receive,receipt,contacts,tick,reset};
+ return {receive,receipt,contacts,tick,reset,idle:()=>!working&&!inbox.length&&!pendingImages.size&&!scheduled&&!rerun&&!delivered.size&&!pendingName&&!alerts.size};
 }

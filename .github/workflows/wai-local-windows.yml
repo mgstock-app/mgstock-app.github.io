@@ -62,7 +62,7 @@ jobs:
           $proc = Start-Process -FilePath (Resolve-Path "windows-output/$exe").Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Falló instalación: $($proc.ExitCode)" }
           $dest = Join-Path $env:LOCALAPPDATA $folder
-          foreach ($name in @('node.exe','GESTLOK-WAI-Respaldo.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','local-public-config.json','edicion.json','node_modules\@whiskeysockets\baileys\package.json')) {
+          foreach ($name in @('node.exe','GESTLOK-WAI-Respaldo.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','auto-update.mjs','engine-supervisor.mjs','engine-baseline.txt','local-public-config.json','edicion.json','node_modules\@whiskeysockets\baileys\package.json')) {
             if (-not (Test-Path (Join-Path $dest $name))) { throw "Falta $name" }
           }
           foreach ($old in @('VINCULAR-WAI-LOCAL.cmd','INICIAR-WAI-LOCAL.vbs','config.private.json')) {
@@ -205,7 +205,8 @@ jobs:
           set -euo pipefail
           cd repo/tools/wai-connector
           test ! -e config.private.json
-          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs'
+          git show -s --format=%ct HEAD > engine-baseline.txt
+          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs' '.wai-engine/*'
           # Se escanea exactamente lo que se publica (el ZIP), no las pruebas del repositorio.
           mkdir -p /tmp/central && unzip -q -o "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" -d /tmp/central
           node scan-secrets.mjs /tmp/central
@@ -247,7 +248,8 @@ jobs:
           set -euo pipefail
           cd repo/tools/wai-connector
           test ! -e config.private.json
-          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs'
+          git show -s --format=%ct HEAD > engine-baseline.txt
+          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs' '.wai-engine/*'
           mkdir -p /tmp/central && unzip -q -o "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central.zip" -d /tmp/central
           node scan-secrets.mjs /tmp/central
           cd "$GITHUB_WORKSPACE" && sha256sum GESTLOK-WAI-Conector-central.zip > SHA256SUMS-Conector.txt

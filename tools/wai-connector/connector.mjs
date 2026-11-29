@@ -13,6 +13,11 @@ import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
 import {loadLocalConfig,localRoot} from './local-config.mjs';
 import {provisionLocalBackups,decodeLocalInventory,decodeCentralInventory} from './local-backup.mjs';
 
+// Historic central launchers (including the pinned Termux starter) still work.
+// The supervised worker always has IPC; only a direct central launch delegates.
+if(!process.send&&!/^local:/.test(process.argv[2]||'')){
+ await import('./engine-service.mjs');process.exit(0);
+}
 process.umask(0o077);
 // INICIAR-WAI.cmd → Prueba · INICIAR-WAI-PRODUCCION.cmd → gestlok.com.ar. También acepta la ruta de un JSON importado.
 const arg=process.argv[2];
@@ -75,9 +80,9 @@ function transportFor(s){
     markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,
     shouldIgnoreJid:jid=>typeof jid==='string'&&(jid.endsWith('@g.us')||jid.endsWith('@broadcast')||jid.endsWith('@newsletter')),
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
-  let ended=false,verified=false,save=Promise.resolve(),closing=null;
+  let updating=false,ended=false,verified=false,save=Promise.resolve(),closing=null;
   const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
-  const pilot=config.enableTestMessages===true?multiPilotTransport({rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:asset=>loadMenuImage(asset,{environment:config.entorno}),receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
+  const pilot=config.enableTestMessages===true?multiPilotTransport({rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:asset=>loadMenuImage(asset,{environment:config.entorno}),receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   if(pilot){sock.ev.on('messages.upsert',pilot.receive);sock.ev.on('messages.update',pilot.receipt);sock.ev.on('contacts.upsert',pilot.contacts);sock.ev.on('contacts.update',pilot.contacts);}
   const close=()=>{
    if(closing)return closing;
@@ -112,7 +117,7 @@ function transportFor(s){
     return !ended&&verified&&sock.ws.isOpen&&r?.tag==='iq'&&r.attrs?.type==='result';
    }catch{return false;}
   };
-  return {close,verify,pilotTick:revision=>pilot?.tick(revision)};
+  return {close,verify,pilotTick:revision=>pilot?.tick(revision),idle:()=>!pilot||pilot.idle(),pauseForUpdate:()=>{updating=true;}};
  };
 }
 const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg);
@@ -140,8 +145,26 @@ if(config.local){
  console.log('La conexión no oficial puede ocasionar restricciones. Usá solo líneas de ensayo autorizadas.');
 }
 const tick=()=>central?central.tick():Promise.allSettled(sessions.map(s=>s.tick()));
-let stopping=false;
+let stopping=false,updateRequested=false;
 const timer=setInterval(()=>void tick(),4000);
-async function stop(){if(stopping)return;stopping=true;clearInterval(timer);if(central)await central.close();else await Promise.allSettled(sessions.map(s=>s.close()));process.exit(0);}
+async function stop(code=0){
+ if(stopping)return;stopping=true;clearInterval(timer);clearInterval(updateTimer);
+ if(central)await central.close();else await Promise.allSettled(sessions.map(s=>s.close()));
+ process.exit(code);
+}
+function tryUpdate(){
+ if(!updateRequested||stopping)return;
+ if(central){if(!central.prepareUpdate())return;}
+ else{if(!sessions.every(s=>s.idle()))return;for(const s of sessions)s.pauseForUpdate();}
+ // No new claims after this synchronous pause. Existing jobs have already drained.
+ void stop(75);
+}
+const updateTimer=setInterval(tryUpdate,500);
+updateTimer.unref();
+if(process.send){
+ process.on('message',msg=>{if(msg?.type==='wai-update'){updateRequested=true;tryUpdate();}});
+ // The worker loaded its config and initialized its engine; this is not a WhatsApp delivery confirmation.
+ process.send({type:'wai-ready'},()=>{});
+}
 process.on('SIGINT',()=>void stop());process.on('SIGTERM',()=>void stop());
 await tick();

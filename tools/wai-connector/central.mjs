@@ -68,5 +68,10 @@ export function createCentral({inventory,create,cede,log=()=>{},concurrency=8}){
   }finally{working=false;}
  }
  async function close(){stopped=true;await syncing?.catch(()=>{});if(await clear())await inventory('liberar').catch(()=>{});}
- return {tick,close,size:()=>workers.size};
+ function prepareUpdate(){
+  const sessions=[...workers.values()].map(w=>w.session);
+  if(working||syncing||!sessions.every(s=>s.idle?.()===true))return false;
+  stopped=true;for(const s of sessions)s.pauseForUpdate();return true;
+ }
+ return {tick,close,size:()=>workers.size,prepareUpdate};
 }

@@ -152,3 +152,14 @@ test('la cesión espera un transporte que todavía se está abriendo',async()=>{
  assert.equal(await released,1);
  await tick;
 });
+
+test('la actualización espera QR y operaciones en curso, pausa nuevas consultas y conserva el cierre normal',async()=>{
+ let event,busy=false,paused=false,closed=false,calls=0;
+ const number='+5491100000001';
+ const s=createSession({id:'updater',number,exchange:async()=>{calls++;return {habilitada:true,numero:number,revision:'r',orden:'reconectar'};},transport:async o=>{event=o.onEvent;return {idle:()=>!busy,pauseForUpdate:()=>{paused=true;},close:async()=>{closed=true;}};}});
+ await s.tick();event({type:'qr',qr:'fake-transport-qr-1234567890'});assert.equal(s.idle(),false);
+ event({type:'open',number});busy=true;assert.equal(s.idle(),false);
+ busy=false;assert.equal(s.idle(),true);s.pauseForUpdate();await s.tick();
+ assert.equal(paused,true);assert.equal(calls,1);
+ await s.close();assert.equal(closed,true);
+});

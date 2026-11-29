@@ -1,5 +1,5 @@
 // Single supervisor per Windows user/environment; only local private config.
-import {spawn} from 'node:child_process';
+import {supervise} from './engine-supervisor.mjs';
 import {access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {localRoot,localFile} from './local-config.mjs';
@@ -14,19 +14,6 @@ const release=await acquireProcessLock(dir,'supervisor');
 if(!release)process.exit(0);
 // Old worker.lock files are deliberately ignored: a crash used to leave
 // them empty or pointing to a reused PID and block all future startups.
-let child,stopped=false,timer,wake;
-const stop=()=>{stopped=true;child?.kill();clearTimeout(timer);wake?.();};
-process.on('SIGINT',stop);
-process.on('SIGTERM',stop);
 try{
- while(!stopped){
-  try{await access(file);}catch{break;}
-  await new Promise(resolve=>{
-   child=spawn(process.execPath,[join(import.meta.dirname,'local-worker.mjs'),env],{windowsHide:true,stdio:'ignore'});
-   // close fires after exit/error (including a failed spawn).
-   child.once('error',()=>{});
-   child.once('close',()=>{child=null;resolve();});
-  });
-  if(!stopped)await new Promise(r=>{wake=r;timer=setTimeout(r,10000);});
- }
-}finally{stop();await release();}
+ await supervise({root:import.meta.dirname,env,worker:join(import.meta.dirname,'local-worker.mjs'),available:async()=>{try{await access(file);return true;}catch{return false;}}});
+}finally{await release();}

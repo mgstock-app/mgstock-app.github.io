@@ -1,5 +1,7 @@
 SERVIDOR CENTRAL PRIVADO · TELÉFONO ANDROID DE LA ADMINISTRADORA
 ==========================================================================
+Las versiones con actualización automática descargan el motor compatible de GESTLOK
+en segundo plano, sin cambiar la vinculación. F5 actualiza el panel web.
 La sesión de WhatsApp de cada local se guarda CIFRADA en GESTLOK (no solo en la PC).
 Los dos equipos usan el mismo archivo gestlok-wai-produccion.json. Mientras la PC
 atiende, el teléfono queda «en espera». Si la PC deja de dar señal, en menos de un
