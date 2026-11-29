@@ -1181,11 +1181,21 @@ async function renderPriceSettings(host){
  const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
  const status=node('p',{class:'hint',role:'status'}),list=node('div',{class:'menu-categories'}),editor=node('div',{class:'menu-editor'});
  host.replaceChildren(node('h2',{},'Precios y carta'),node('p',{class:'hint'},'Solo administración. Elegí si el precio cambia únicamente en este local o en toda la empresa, incluidos futuros locales. No modifica el stock. Si el producto ya figura en una foto, se genera una carta actualizada con sus precios; los nuevos artículos no se agregan a las fotos.'),status,editor,list);
- let data=null,busy=false;
+ let data=null,busy=false,carta=null;
+ async function categoryPhoto(cat){
+  if(busy||!alive())return;
+  try{carta=await rpc('wai_carta_editor',{p_sucursal:local});if(!alive())return;
+   const matches=carta.paginas.filter(p=>(p.categorias||[]).length===1&&p.categorias[0]===cat&&!(p.productos_nombres||[]).length);
+   if(matches.length>1){status.textContent='Hay varias fotos asociadas. Revisá los botones de carta antes de cambiar esta categoría.';return;}
+   const p=matches[0],photo=waiPhotoField(local,p?.imagen_url,alive);
+   const save=button('Guardar foto',async()=>{if(busy||photo.busy()||!alive())return;if(!photo.value()){status.textContent='La opción visual requiere una foto. La eliminación necesita validación del flujo del bot.';return;}busy=true;save.disabled=true;try{await rpc('wai_carta_editor',{p_sucursal:local,p_cambio:{clave:p?.clave||null,version:p?.version||null,titulo:p?.titulo||cat,imagen_url:photo.value(),orden:p?.orden??Math.min(9999,Math.max(0,...carta.paginas.map(x=>x.orden))+10),activa:p?.activa!==false,categorias:[cat],productos_nombres:[],detalle_clave:p?.detalle_clave||null,detalle_grupo:p?.detalle_grupo||null}});if(alive()){editor.replaceChildren();status.textContent='Foto de categoría guardada.';}}catch(e){if(alive())status.textContent=e.message;}finally{busy=false;save.disabled=false;}},'btn primary');
+   editor.replaceChildren(node('h3',{},cat),photo.view,save,button('Cancelar',()=>{if(!busy)editor.replaceChildren();},'btn'));editor.scrollIntoView({block:'nearest'});
+  }catch(e){if(alive())status.textContent=e.message;}
+ }
  async function load(){try{data=await rpc('wai_precios',{p_sucursal:local});if(alive())paint();}catch(e){if(alive())status.textContent=e.message;}}
  function paint(){
   list.replaceChildren(...Object.entries((data?.precios||[]).reduce((acc,p)=>{(acc[p.categoria]??=[]).push(p);return acc;},Object.create(null))).map(([cat,rows])=>node('section',{class:'menu-category'},
-    node('div',{class:'menu-category-head','data-color':'azul'},node('h3',{},cat)),
+    node('div',{class:'menu-category-head','data-color':'azul'},node('h3',{},cat),button('Subir / cambiar foto',()=>void categoryPhoto(cat),'btn')),
     node('div',{class:'menu-products'},rows.map(p=>node('div',{class:'menu-product'},node('div',{class:'menu-product-name'},node('strong',{},p.nombre),node('small',{},p.precio==null?'Sin precio':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(p.precio)))),button('Editar precio',()=>edit(p),'menu-control admin')))))));
  }
  function edit(p){
