@@ -51,8 +51,12 @@ if grep -q '@[A-Z_]*@' "$work/AndroidManifest.xml"; then echo 'Manifest incomple
 if [[ "$edicion" == comercial && -n "${ANDROID_KEYSTORE_B64:-}" && -n "${ANDROID_KEYSTORE_PASS:-}" ]]; then
   # Permanent key: decoded only inside the temporary work directory.
   umask 077
-  printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$work/release.p12"
-  KS_PASS="$ANDROID_KEYSTORE_PASS" "$tools/apksigner" sign --ks "$work/release.p12" --ks-type PKCS12 --ks-key-alias gestlok-wai --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$out/$apk" "$work/aligned.apk"
+  # Pasted secrets may carry spaces or line breaks; neither appears in base64 or in the key's password.
+  printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$work/release.p12"
+  ks_pass="$(printf '%s' "$ANDROID_KEYSTORE_PASS" | tr -d '[:space:]')"
+  # Non-secret diagnostics: keystore file digest and password length only.
+  echo "Clave permanente: archivo $(sha256sum "$work/release.p12" | cut -c1-12)…, contraseña de ${#ks_pass} caracteres"
+  KS_PASS="$ks_pass" "$tools/apksigner" sign --ks "$work/release.p12" --ks-type PKCS12 --ks-key-alias gestlok-wai --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$out/$apk" "$work/aligned.apk"
   firma=permanente
 else
   # Ephemeral, non-commercial signature: each build must be reinstalled.
