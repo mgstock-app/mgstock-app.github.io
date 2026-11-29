@@ -69,8 +69,10 @@ async function init(){
    const setupBox=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'},node('h2',{},'Comercios WAI'),node('p',{class:'hint'},'Habilitación exclusiva de la administración. El rubro de cada local se define en Comercios → WAI. En Prueba, usá únicamente líneas de ensayo autorizadas.'),button('Administrar rubro y habilitación',()=>void configureCommerce(setupBox),'btn primary'),button('Registrar número de ensayo',()=>void registerTrial(setupBox),'btn')):null;
    const central=result.administradora===true?node('section',{class:'connection-card'}):null;
    const health=result.administradora===true?node('section',{class:'wai-admin-health connection-card'}):null;
-   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
+   const backups=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'}):null;
+   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,backups,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
    if(health){startAdminHealth(health,mine,central);}
+   if(backups)void renderBackupSettings(backups,null);
    return;
   }
   sessionLocal=locals.find(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
@@ -1228,8 +1230,8 @@ async function renderBackupSettings(host,local){
  const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
  const url=local?new URL(portalHref(slug),location.origin).href:'';
  const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
- const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Descarga de acceso · '+sessionLocal.nombre),node('p',{class:'hint'},'Abrí este archivo en otra PC o teléfono con internet e ingresá con tu usuario y contraseña. No contiene claves ni el servidor global.'),node('a',{class:'btn primary',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Descargar acceso del local'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone/iPad: en Safari, Compartir → Agregar a inicio. Es acceso de gestión, no un respaldo continuo.')):null;
- host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'El respaldo Windows o Android requiere un instalador publicado, pruebas de recuperación y vinculación privada. Nunca se descarga el servidor global.'),status,list,codeHost));
+ const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Descarga de acceso · '+sessionLocal.nombre),node('p',{class:'hint'},'Abrí este archivo en otra PC o teléfono con internet e ingresá con tu usuario y contraseña. No contiene claves ni el servidor global.'),node('a',{class:'btn primary',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Descargar acceso del local'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone / iPad · App de gestión: en Safari, Compartir → Agregar a inicio. iOS no permite un servidor continuo con la pantalla apagada.')):null;
+ host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Una vez publicado y aprobado, instalá el respaldo una sola vez en la PC Windows o el teléfono Android de tu sucursal. Windows se inicia al ingresar a su sesión; Android, al encender y desbloquear el teléfono con el respaldo activo. Ambos reintentan cuando vuelve internet, sin volver a vincular si WhatsApp conserva la sesión. No requieren Termux ni descargar componentes adicionales. Nunca se descarga el servidor global.'),status,list,codeHost));
  let busy=false;
  const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
  async function update(action='listar',id=null){
@@ -1249,16 +1251,16 @@ async function renderBackupSettings(host,local){
    const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-windows.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
    const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-android.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
    const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
-    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46190827551/artifacts/15280804187',target:'_blank',rel:'noopener noreferrer'},'Descargar Windows · ensayo'):null,
-    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46191215620/artifacts/15282006328',target:'_blank',rel:'noopener noreferrer'},'Descargar Android · ensayo'):null,
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46208561799/artifacts/15288732958',target:'_blank',rel:'noopener noreferrer'},'Descargar Windows · ensayo'):null,
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46208441982/artifacts/15287844210',target:'_blank',rel:'noopener noreferrer'},'Descargar Android · ensayo'):null,
     local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver instaladores de Prueba (Windows)':'⬇ Descargar GESTLOK WAI para Windows'):null,
     local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver compilaciones Android de Prueba':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
-    isAdmin&&!local&&d.android_habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
+    isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
      if(confirm(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?'))void update(d.android_habilitado?'deshabilitar_android':'habilitar_android');
     },'btn'):null,
-    isAdmin&&!local&&d.habilitado?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+    isAdmin&&!local&&(trialEnvironment()||d.habilitado)?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
      if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
     },'btn'):null);
    const cards=(d.equipos||[]).map(x=>{
@@ -1268,7 +1270,7 @@ async function renderBackupSettings(host,local){
       node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
       !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Inicio automático al volver a encender y recuperación de internet. Android debe mantener el servicio activo y contar con permisos de batería y notificaciones.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    status.textContent='';

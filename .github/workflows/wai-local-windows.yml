@@ -1,0 +1,87 @@
+name: WAI · instalador Windows por sucursal
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/**'
+      - '.github/workflows/wai-local-windows.yml'
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar instalador verificado (solo main, tras prueba física)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: 'x64'
+      - name: Pruebas de conector y cifrado
+        run: node --test tools/wai-connector/*.test.mjs tools/wai-connector/windows/*.test.mjs
+      - name: Preparar runtime privado y único
+        run: node tools/wai-connector/windows/build-payload.mjs windows-payload
+      - name: Dependencias fijadas en lockfile
+        working-directory: windows-payload
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Compilar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Falta Inno Setup en el runner" }
+          & $iscc tools/wai-connector/windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash windows-output/GESTLOK-WAI.exe -Algorithm SHA256 | Format-List
+      - name: Instalar en Windows sin vincular ningún número
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "gestlok-wai-smoke"
+          $exe = (Resolve-Path windows-output/GESTLOK-WAI.exe).Path
+          $proc = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',("/DIR=" + $dest) -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Falló instalación: $($proc.ExitCode)" }
+          foreach ($name in @('node.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','local-public-config.json','INICIAR-WAI-LOCAL.vbs','VINCULAR-WAI-LOCAL.cmd')) {
+            if (-not (Test-Path (Join-Path $dest $name))) { throw "Falta $name" }
+          }
+          if (Test-Path (Join-Path $dest 'config.private.json')) { throw "El paquete no puede contener credenciales privadas" }
+          $config = Get-Content (Join-Path $dest 'local-public-config.json') -Raw | ConvertFrom-Json
+          foreach ($envName in @('prueba','produccion')) {
+            $props = $config.$envName.PSObject.Properties.Name
+            if ($props.Count -ne 2 -or $props -notcontains 'anonKey' -or $props -notcontains 'url') { throw "Configuración no pública" }
+          }
+          & (Join-Path $dest 'node.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "Runtime no ejecutable" }
+          & (Join-Path $dest 'node.exe') --check (Join-Path $dest 'connector.mjs')
+          if ($LASTEXITCODE -ne 0) { throw "Conector no válido" }
+          $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'GESTLOK WAI respaldo.lnk'
+          if (-not (Test-Path $startup)) { throw "Falta el acceso de inicio automático" }
+          # Ningún perfil privado: no arranca un transporte ni se contacta WhatsApp.
+          & cscript.exe //nologo (Join-Path $dest 'INICIAR-WAI-LOCAL.vbs')
+          $uninstall = Get-ChildItem $dest -Filter 'unins*.exe' | Select-Object -First 1
+          if (-not $uninstall) { throw "Falta desinstalador" }
+          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Falló desinstalación" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows
+          path: windows-output/GESTLOK-WAI.exe
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main'
+    needs: installer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows
+      - name: Publicar archivo general sin credenciales
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create wai-local-v1 GESTLOK-WAI.exe --target "${{ github.sha }}" --title "GESTLOK WAI · Respaldo local Windows" --notes "Instalador general. Vinculación privada por sucursal y aprobación de administradora. Sin credenciales centrales."

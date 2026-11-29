@@ -9,14 +9,17 @@ import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
 import {loadConfig,defaultConfig,protectDirectory,privateRoot} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
+import {loadLocalConfig,localRoot} from './local-config.mjs';
+import {provisionLocalBackups,decodeLocalInventory} from './local-backup.mjs';
 
 process.umask(0o077);
 // INICIAR-WAI.cmd → Prueba · INICIAR-WAI-PRODUCCION.cmd → gestlok.com.ar. También acepta la ruta de un JSON importado.
 const arg=process.argv[2];
+const localMode=/^local:(produccion|prueba)$/.exec(arg||'');
 const configFile=resolve(arg==='produccion'?defaultConfig('produccion'):!arg||arg==='prueba'?defaultConfig('prueba'):arg);
-const config=await loadConfig(configFile);
+const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(configFile);
 if(arg==='produccion'&&config.entorno!=='produccion')throw Error('La configuración importada no es de producción.');
-const root=await protectDirectory(privateRoot(config.entorno));
+const root=await protectDirectory(config.local?localRoot(config.entorno):privateRoot(config.entorno));
 const url=new URL(config.url);
 async function remote(name,args){
  const r=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'});
@@ -62,21 +65,28 @@ function transportFor(s){
   await protectDirectory(privateDir);
   // Servidor central: la sesión vive cifrada en GESTLOK, así la PC y el teléfono de respaldo
   // usan la misma vinculación (solo el equipo con el turno puede usarla).
-  const remoteStore=config.central?createRemoteStore({call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey}):null;
+  const remoteStore=(config.central||config.local)?createRemoteStore({call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:config.local?s.encryptionKey:undefined}):null;
   if(remoteStore&&reset)await remoteStore.clear();
-  const {state,saveCreds}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},legacyDir:reset?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
+  const {state,saveCreds}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
   const initial=config.enableTestMessages===true&&revision?await rpc(s,'gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:false}).catch(()=>null):null;
   const initialGrants=initial?.ensayos||[];
   const sock=makeWASocket({auth:state,logger:pino({level:'silent'}),browser:Browsers.appropriate('Chrome'),
     markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,
     shouldIgnoreJid:jid=>typeof jid==='string'&&(jid.endsWith('@g.us')||jid.endsWith('@broadcast')||jid.endsWith('@newsletter')),
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
-  let ended=false,verified=false,save=Promise.resolve();
+  let ended=false,verified=false,save=Promise.resolve(),closing=null;
   const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
-  const pilot=config.enableTestMessages===true?multiPilotTransport({rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!ended&&verified,initialGrants,initialOpen:config.central&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true,pollStore,receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
+  const pilot=config.enableTestMessages===true?multiPilotTransport({rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   if(pilot){sock.ev.on('messages.upsert',pilot.receive);sock.ev.on('messages.update',pilot.receipt);sock.ev.on('contacts.upsert',pilot.contacts);sock.ev.on('contacts.update',pilot.contacts);}
-  const close=async()=>{if(ended)return;ended=true;verified=false;pilot?.reset();try{sock.end(undefined);}finally{await save.catch(()=>{});}};
-  sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{onEvent({type:'close',retryable:false});void close();});});
+  const close=()=>{
+   if(closing)return closing;
+   ended=true;verified=false;pilot?.reset();
+   closing=Promise.resolve().then(async()=>{
+    try{sock.end(undefined);}finally{await save.catch(()=>{});}
+   });
+   return closing;
+  };
+  sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{onEvent({type:'close',retryable:false});void close().catch(()=>{});});});
   sock.ev.on('connection.update',update=>{
     if(ended)return;
     if(update.qr)onEvent({type:'qr',qr:update.qr});
@@ -90,7 +100,7 @@ function transportFor(s){
       verified=false;pilot?.reset();
       const status=update.lastDisconnect?.error?.output?.statusCode;
       const retryable=[DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.restartRequired].includes(status);
-      onEvent({type:'close',retryable});void close();
+      onEvent({type:'close',retryable});void close().catch(()=>{});
     }
   });
   // Test the authenticated WhatsApp Web transport, not only the Node process or a cached open event.
@@ -104,12 +114,22 @@ function transportFor(s){
   return {close,verify,pilotTick:revision=>pilot?.tick(revision)};
  };
 }
-const log=msg=>console.log('[WAI Central] '+msg);
+const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg);
 const create=s=>createSession({id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
-const central=config.central?createCentral({inventory:action=>remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:action}),create,log}):null;
+let provisionAt=0;
+const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action}),config.privateKey);
+const centralInventory=async action=>{
+ const result=await remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:action});
+ // Provisioning must not block the five-second heartbeat or the existing commercial lines.
+ if(action==='sincronizar'&&result?.ok&&Date.now()>=provisionAt){provisionAt=Date.now()+30000;void provisionLocalBackups(remote,config.centralKey,instance).catch(()=>{});}
+ return result;
+};
+const central=(config.central||config.local)?createCentral({inventory:config.local?localInventory:centralInventory,create,log}):null;
 const sessions=central?[]:config.sessions.map(create);
-if(config.entorno==='produccion'){
+if(config.local){
+ console.log('GESTLOK WAI · Respaldo exclusivo de la sucursal · '+config.entorno+' · esperando autorización o turno.');
+}else if(config.entorno==='produccion'){
  console.log('GESTLOK WAI · PRODUCCIÓN (gestlok.com.ar) · servidor central · altas, pausas y QR desde el panel.');
  console.log('Conexión no oficial de WhatsApp: cada dueño aceptó el riesgo de restricción antes de vincular. Dejá esta PC encendida y con internet.');
 }else{
