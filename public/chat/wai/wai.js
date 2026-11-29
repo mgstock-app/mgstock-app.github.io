@@ -23,7 +23,7 @@ const node=(tag,attrs={},...children)=>{
 const button=(text,fn,cls='btn',attrs={})=>node('button',{type:'button',class:cls,onclick:fn,...attrs},text);
 const brand=subtitle=>node('div',{class:'brand'},node('img',{src:'/chat/gestlok-monograma.svg',alt:''}),node('div',{},node('strong',{},'GESTLOK ',node('span',{},'WAI')),node('small',{},subtitle||'Espacio de atención')));
 const time=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-const labels={sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
+const labels={pendiente_aceptacion:'Pendiente de aceptación del titular',sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
 const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'access'},brand(),node('h1',{},title),node('p',{},msg),...extra));
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
 let sb;
@@ -379,7 +379,7 @@ function startAdminHealth(host,mine,central,onSnapshot=()=>{}){
        try{await rpc('admin_whatsapp_premium',{p_accion:'estado',p_id:r.id,p_habilitada:!r.habilitada});actionStatus.textContent='Estado guardado. Comprobando la señal…';}
        catch(e){actionStatus.textContent=e.message;}finally{actionBusy=false;last='';void refreshNow();}
      },'btn'):null,
-     href?node('a',{class:'btn',href},healthy?'Ver vinculación':'Vincular / revisar QR'):null));
+     href?node('a',{class:'btn',href},healthy?'Ver vinculación':r.estado==='pendiente_aceptacion'?'Revisar requisitos de vinculación':'Vincular / revisar QR'):null));
    }));
   }catch{if(visible()){onSnapshot([],false);fail=true;last='';label.className='wai-health-warn';label.textContent='No pudimos comprobar la señal. No se asume que los locales están conectados.';list.replaceChildren();paintLatency([],null);}}
   finally{busy=false;}
@@ -1258,6 +1258,8 @@ function renderConnection(){
    try{const q=window.qrcode(0,'M');q.addData(r.qr);q.make();box.append(node('img',{src:q.createDataURL(5,4),alt:'QR privado de WhatsApp', 'data-expira':r.qr_vence}),node('p',{},'Desde el WhatsApp del local: Dispositivos vinculados → Vincular un dispositivo. Escaneá este código, válido hasta '+time(r.qr_vence)+'.'));}catch{/* No QR simulado */}
   }
   if(r.habilitada&&r.preparada&&['qr','qr_vencido','desconectado'].includes(r.estado))box.append(node('div',{class:'actions'},button('Restablecer señal',()=>void connectionAction('reconectar',r.id),'btn',{disabled:connectionBusy}),button('Generar nuevo QR',()=>void connectionAction('qr',r.id),'btn primary',{disabled:connectionBusy})));
+  if(r.estado==='pendiente_aceptacion')box.append(node('p',{class:'hint'},'El titular debe aceptar la vinculación no oficial desde su cuenta. No hace falta reinstalar el servidor.'));
+  if(r.estado==='desconectado')box.append(node('p',{class:'hint'},'El servidor tiene señal, pero WhatsApp no confirma la sesión. Intentá restablecer la señal; si no vuelve, solicitá un QR nuevo.'));
   if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'El servidor central debe estar en línea para generar el QR. Si acabás de guardar el número y aceptar la vinculación, esperá unos segundos. Si la señal no vuelve, contactá a soporte GESTLOK.'));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&!r.preparada)box.append(button('Preparar y descargar configuración',()=>void prepareTrial(r),'btn primary',{disabled:connectionBusy}));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&r.preparada&&r.estado==='sin_senal')box.append(button('Reemplazar configuración privada',()=>void prepareTrial(r,true),'btn',{disabled:connectionBusy}));

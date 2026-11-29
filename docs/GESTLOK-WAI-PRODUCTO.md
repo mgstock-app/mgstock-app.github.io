@@ -112,3 +112,8 @@ El adaptador oficial de WhatsApp Business deberá traducir las mismas interaccio
 
 ### WhatsApp y habilitación por local
 La habilitación WAI corresponde al local, no al número. El usuario del local puede guardar, quitar o reemplazar su único WhatsApp en **Ajustes → Mi cuenta y contacto**, y vincular el nuevo en **Conexión** mediante QR. No necesita otra alta administrativa. La vinculación previa queda pausada, se invalida su QR y se conserva su historial; si vuelve a usar ese mismo número debe vincularlo nuevamente. Un número registrado a otro local no se puede tomar desde esta cuenta. El consentimiento de conexión sigue asociado al local. La administración utiliza la misma operación de sustitución, sin líneas activas simultáneas.
+
+### Control de conexiones y auditoría del 28/11/2026
+- El tablero distingue «Pendiente de aceptación del titular», «Desconectado», «Sin señal» y «WhatsApp · señal comprobada». Sin consentimiento explícito del titular, no se entrega ni solicita un QR. No se cambia el consentimiento, la línea ni el historial al corregir el indicador.
+- Prueba aislada: aplicar `wai-prueba-paridad-altas.sql`, `wai-prueba-lineas-administradas.sql` y `wai-aviso-aceptacion-titular.sql`; ejecutar `wai-prueba-numero-local-test.sql` (transacción revertida, dos locales ficticios). El modo manual de la línea histórica de ensayo sigue funcionando. Estos archivos exclusivos de Prueba no se ejecutan en producción.
+- El respaldo por local continúa deshabilitado en producción hasta probar físicamente Windows y Android, corte eléctrico, recuperación de red, cambio de número y una sola sesión activa por local. iOS permite ingresar y administrar, no ejecutar un conector persistente. Nunca entregar la configuración global a los locales.
