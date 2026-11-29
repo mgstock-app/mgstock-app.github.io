@@ -1,12 +1,26 @@
 /* Pedidos ficticios; nunca llama a Supabase ni a WhatsApp. */
 const mock = `
-window.mockChats=[];
+window.mockChats=[];window.mockRows=[];window.mockOrderCalls=[];
 window.supabase={createClient(){return{auth:{
  getUser:async()=>({data:{user:{id:'usuario-ficticio'}}}),onAuthStateChange(){}
-},rpc:async(name)=>({data:({
+},rpc:async(name,args)=>{
+ if(name==='gestlok_chat_wai_pedido'){
+  window.mockOrderCalls.push(args);
+  const c=window.mockChats.find(c=>c.id===args.p_hilo);
+  if(args.p_accion==='aceptar'){
+   c.pedido_pendiente=false;
+   c.pedidos=[{id:'order-'+c.id,ciclo_id:c.ciclo_activo,estado:'preparacion',modalidad:c.ficha.modalidad,ficha:c.ficha,creado_at:new Date().toISOString()}];
+  }else if(args.p_accion==='listo'){
+   const o=c.pedidos.find(o=>o.id===args.p_pedido);
+   o.estado=o.modalidad==='retiro'?'listo':'en_camino';
+   c.mensajes.push({direccion:'salida',evento:'pedido:'+o.id+':'+o.estado,estado:'pendiente'});
+  }
+  return {data:true};
+ }
+ return {data:({
  gestlok_chat_wai_portal_inicio:{locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa de ensayo',nivel:'configurar'}],piloto_disponible:true},
- gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:window.mockChats}
-})[name]})}}};`;
+ gestlok_chat_wai_conexiones:window.mockRows,gestlok_chat_wai_bandeja:{chats:window.mockChats}
+})[name]}}}}};`;
 describe('WAI · pedidos y avisos en navegador',()=>{
  for(const width of [375,1280]){
   it('muestra pedido pendiente y un aviso por ciclo a '+width+'px',()=>{
@@ -33,8 +47,44 @@ describe('WAI · pedidos y avisos en navegador',()=>{
    cy.window().then(win=>{win.document.dispatchEvent(new win.Event('visibilitychange'));
     expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);});
    cy.contains('button','Ver pedido').click();
-   cy.get('.wai-order-info').should('contain','Pedido para confirmar');
+   cy.get('.wai-board-card.pending').should('contain','Cliente de ensayo');
    cy.window().its('waiNotices').should('have.length',1);
   });
  }
+
+ for(const width of [375,1280]){
+  it('gestiona comandas independientes, retiro y delivery a '+width+'px',()=>{
+   cy.viewport(width,850);
+   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
+   cy.visit('/wai/?local=mi-gusto-munro');
+   cy.window().then(win=>{
+    const now=Date.now(),base={linea:'linea',puede_responder:true,puede_operar_pedido:true,vence_at:new Date(now+3600000).toISOString(),pedido_pendiente:true,mensajes:[],pedidos:[]};
+    win.mockRows=[{id:'linea',estado:'conectado'}];
+    win.mockChats=['retiro','delivery','retiro'].map((mode,i)=>({...base,id:'chat'+i,cliente:'Cliente '+i,ciclo_activo:'ciclo'+i,pedido_solicitado_at:new Date(now+i*1000).toISOString(),mensajes:[],pedidos:[],ficha:{estado:'pendiente',modalidad:mode,carrito:[{producto:'Empanada',cantidad:2,precio:8000}],pago:'efectivo',total:8000,...(i===2?{programado_para:new Date(now+86400000).toISOString()}:{})}}));
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+   });
+   cy.get('.wai-board-badge',{timeout:12000}).should('have.text','3');
+   cy.contains('button','Listado de pedidos').click();
+   cy.get('.wai-board-card.pending').should('have.length',3);
+   cy.get('.wai-board-card.pending').contains('Disponible al abrir').should('be.disabled');
+   cy.get('.wai-board-card.pending').contains('Cliente 0').closest('.wai-board-card').within(()=>cy.contains('button','Recibido y en preparación').click());
+   cy.get('.wai-board-card.preparation').should('have.length',1).and('contain','Cliente 0');
+   cy.get('.wai-board-badge').should('have.text','2');
+   cy.get('.wai-board-card.preparation').contains('button','Listo para retirar').click();
+   cy.get('.wai-board-card.ready').should('contain','Listo para retirar');
+   cy.get('.wai-board-card.pending').contains('Cliente 1').closest('.wai-board-card').within(()=>cy.contains('button','Recibido y en preparación').click());
+   cy.get('.wai-board-card.preparation').contains('button','Marcar en camino').click();
+   cy.get('.wai-board-card.ready').should('have.length',2).and('contain','En camino');
+   cy.get('.wai-board-badge').should('have.text','1');
+   cy.window().then(win=>{
+    expect(win.mockOrderCalls.map(c=>[c.p_hilo,c.p_accion,c.p_pedido])).to.deep.equal([['chat0','aceptar',null],['chat0','listo','order-chat0'],['chat1','aceptar',null],['chat1','listo','order-chat1']]);
+    expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);
+   });
+   cy.get('[aria-label="Modalidad"]').select('delivery');
+   cy.get('.wai-board-card').should('have.length',1).and('contain','Cliente 1');
+   cy.get('.wai-board-card').contains('button','Ver chat').click();
+   cy.get('.chat-head').should('contain','Cliente 1');
+  });
+ }
 });
+

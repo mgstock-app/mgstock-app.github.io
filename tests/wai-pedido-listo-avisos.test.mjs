@@ -13,7 +13,7 @@ function fixture(){
   orderAudio:null,drawerKind:null,slug:'fake',appRoute:false,
   node:(tag,attrs,...children)=>({tag,attrs,children}),
   button:(label,fn)=>({label,fn}),
-  selection:id=>selection.push(id),window:{focus(){}},
+  openOrderBoard:id=>selection.push(id),window:{focus(){}},
   Notification:class{static permission='granted';constructor(title,options){messages.push({title,options});}close(){}}
  };
  vm.createContext(ctx);vm.runInContext(definitions,ctx);
@@ -30,7 +30,7 @@ test('el aviso visible aparece al quedar listo un retiro confirmado; no depende 
  assert.match(JSON.stringify(ctx.readyOrderAlertHost.children),/1 pedido listo para retirar/);
  assert.equal(messages.length,1);assert.match(messages[0].title,/listo para retirar/);
  assert.doesNotMatch(JSON.stringify(messages),/PRIVATE-NAME/);
- ctx.readyOrderAlertHost.children[1].fn();assert.deepEqual(selection,['chat-1']);
+ ctx.readyOrderAlertHost.children[1].fn();assert.deepEqual(selection,['ready']);
  ctx.updateOrderAlerts();assert.equal(messages.length,1);
  ctx.readyOrderAlertHost.hidden=true; // Simula una consulta fallida: el snapshot se conserva.
  ctx.updateOrderAlerts();assert.equal(ctx.readyOrderAlertHost.hidden,false);assert.equal(messages.length,1);
@@ -53,3 +53,4 @@ test('no alerta entregados, vencidos, finalizados ni delivery; pedidos nuevos co
  ctx.updateOrderAlerts();assert.equal(ctx.readyOrderAlertHost.hidden,true);assert.equal(ctx.orderAlertHost.hidden,false);
  assert.equal(messages.length,1);assert.match(messages[0].title,/para confirmar/);
 });
+
