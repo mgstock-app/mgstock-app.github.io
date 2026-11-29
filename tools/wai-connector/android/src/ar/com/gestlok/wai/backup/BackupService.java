@@ -11,6 +11,8 @@ public final class BackupService extends Service {
     static final String STOP="ar.com.gestlok.wai.backup.STOP";
     static final String CHANNEL="wai_respaldo";
     private volatile boolean running;
+    private static volatile boolean active;
+    static boolean isActive(){return active;}
     private volatile Process connector;
     private Thread worker;
     private PowerManager.WakeLock awake;
@@ -36,10 +38,10 @@ public final class BackupService extends Service {
         }
         show("Iniciando servicio de respaldo…");
         if(running)return START_STICKY;
-        running=true;
+        running=true;active=true;
         awake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"gestlok:wai-respaldo");
         awake.setReferenceCounted(false);awake.acquire();
-        getSharedPreferences(RuntimeBundle.PREFS,MODE_PRIVATE).edit().putBoolean("service_running",true).apply();
+        getSharedPreferences(RuntimeBundle.PREFS,MODE_PRIVATE).edit().putBoolean("service_running",true).putString("auto_start_state","running").apply();
         worker=new Thread(()->{
             while(running){
                 try{
@@ -59,7 +61,7 @@ public final class BackupService extends Service {
         stopSelf();
     }
     @Override public void onDestroy(){
-        running=false;
+        running=false;active=false;
         if(awake!=null&&awake.isHeld())awake.release();
         getSharedPreferences(RuntimeBundle.PREFS,MODE_PRIVATE).edit().putBoolean("service_running",false).apply();
         Process p=connector;

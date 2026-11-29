@@ -23,7 +23,7 @@ jobs:
           node-version: '24'
           architecture: 'x64'
       - name: Pruebas de conector y cifrado
-        run: node --test tools/wai-connector/*.test.mjs
+        run: node --test tools/wai-connector/*.test.mjs tools/wai-connector/windows/*.test.mjs
       - name: Preparar runtime privado y único
         run: node tools/wai-connector/windows/build-payload.mjs windows-payload
       - name: Dependencias fijadas en lockfile
@@ -44,7 +44,7 @@ jobs:
           $exe = (Resolve-Path windows-output/GESTLOK-WAI.exe).Path
           $proc = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',("/DIR=" + $dest) -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Falló instalación: $($proc.ExitCode)" }
-          foreach ($name in @('node.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-public-config.json','INICIAR-WAI-LOCAL.vbs','VINCULAR-WAI-LOCAL.cmd')) {
+          foreach ($name in @('node.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','local-public-config.json','INICIAR-WAI-LOCAL.vbs','VINCULAR-WAI-LOCAL.cmd')) {
             if (-not (Test-Path (Join-Path $dest $name))) { throw "Falta $name" }
           }
           if (Test-Path (Join-Path $dest 'config.private.json')) { throw "El paquete no puede contener credenciales privadas" }

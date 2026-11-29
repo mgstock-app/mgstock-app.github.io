@@ -18,7 +18,7 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Respaldo de mensajería de la sucursal autorizado explícitamente: monitorea disponibilidad de su PC y mantiene un turno exclusivo, visible y detenible por el comercio."/>
         </service>
         <receiver android:name=".BootReceiver" android:exported="false">
-            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>
     </application>
 </manifest>

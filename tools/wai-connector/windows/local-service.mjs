@@ -1,34 +1,32 @@
-// A single supervisor per Windows user/environment. It never loads central config.
+// Single supervisor per Windows user/environment; only local private config.
 import {spawn} from 'node:child_process';
-import {open,readFile,unlink,access} from 'node:fs/promises';
+import {access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {localRoot,localFile} from './local-config.mjs';
 import {protectDirectory} from './config.mjs';
+import {acquireProcessLock} from './process-lock.mjs';
 const env=process.argv[2];
 if(!['produccion','prueba'].includes(env))process.exit(0);
 const file=localFile(env);
 try{await access(file);}catch{process.exit(0);}
-const dir=await protectDirectory(localRoot(env)),lock=join(dir,'worker.lock');
-let handle;
-for(let tries=0;tries<2;tries++){
- try{handle=await open(lock,'wx',0o600);await handle.writeFile(String(process.pid));break;}
- catch(e){
-  if(e.code!=='EEXIST')throw e;
-  let old;try{old=Number(await readFile(lock,'utf8'));if(!Number.isSafeInteger(old)||old<=0)process.exit(0);process.kill(old,0);process.exit(0);}
-  catch(err){if(err.code!=='ESRCH')process.exit(0);await unlink(lock).catch(()=>{});}
- }
-}
-if(!handle)process.exit(0);
-let child,stopped=false;
-const end=async()=>{if(stopped)return;stopped=true;child?.kill();await handle.close();await unlink(lock).catch(()=>{});};
-process.on('SIGINT',()=>void end());process.on('SIGTERM',()=>void end());
+const dir=await protectDirectory(localRoot(env));
+const release=await acquireProcessLock(dir,'supervisor');
+if(!release)process.exit(0);
+// Old worker.lock files are deliberately ignored: a crash used to leave
+// them empty or pointing to a reused PID and block all future startups.
+let child,stopped=false,timer,wake;
+const stop=()=>{stopped=true;child?.kill();clearTimeout(timer);wake?.();};
+process.on('SIGINT',stop);
+process.on('SIGTERM',stop);
 try{
  while(!stopped){
   try{await access(file);}catch{break;}
   await new Promise(resolve=>{
-   child=spawn(process.execPath,[join(import.meta.dirname,'connector.mjs'),'local:'+env],{windowsHide:true,stdio:'ignore'});
-   child.once('exit',resolve);child.once('error',resolve);
+   child=spawn(process.execPath,[join(import.meta.dirname,'local-worker.mjs'),env],{windowsHide:true,stdio:'ignore'});
+   // close fires after exit/error (including a failed spawn).
+   child.once('error',()=>{});
+   child.once('close',()=>{child=null;resolve();});
   });
-  if(!stopped)await new Promise(r=>setTimeout(r,10000));
+  if(!stopped)await new Promise(r=>{wake=r;timer=setTimeout(r,10000);});
  }
-}finally{await end();}
+}finally{stop();await release();}

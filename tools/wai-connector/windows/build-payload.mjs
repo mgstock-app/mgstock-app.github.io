@@ -5,7 +5,7 @@ if(process.platform!=='win32')throw Error('El instalador se compila en Windows.'
 const repo=resolve(import.meta.dirname,'../../..'),source=resolve(import.meta.dirname,'..'),out=resolve(process.argv[2]||'windows-payload');
 mkdirSync(out,{recursive:true});
 for(const file of ['package.json','package-lock.json','connector.mjs','central.mjs','config.mjs','local-config.mjs','local-backup.mjs','local-setup.mjs','remote-auth.mjs','session.mjs','pilot.mjs','multi-pilot.mjs','menu-media.mjs','poll-store.mjs'])cpSync(join(source,file),join(out,file));
-for(const file of ['local-service.mjs','INICIAR-WAI-LOCAL.vbs','VINCULAR-WAI-LOCAL.cmd'])cpSync(join(import.meta.dirname,file),join(out,file));
+for(const file of ['local-service.mjs','local-worker.mjs','process-lock.mjs','INICIAR-WAI-LOCAL.vbs','VINCULAR-WAI-LOCAL.cmd'])cpSync(join(import.meta.dirname,file),join(out,file));
 cpSync(process.execPath,join(out,'node.exe'));
 const configs={};
 for(const [entorno,path] of [['produccion','public/chat/config.js'],['prueba','public/chat/wai/prueba/config.js']]){

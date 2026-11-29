@@ -12,7 +12,7 @@ import android.widget.*;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
-    private TextView status;
+    private TextView status,bootStatus;
     private EditText code,name;
     private Button pair,start,stop,verify;
     private boolean busy;
@@ -27,11 +27,12 @@ public final class MainActivity extends Activity {
         panel.addView(text("GESTLOK WAI",26,0xff142d44));panel.addView(text("Respaldo Android · una sucursal",20,0xff142d44));
         panel.addView(text("Vinculá este celular desde Ajustes del local. La PC central, el teléfono central y la PC del comercio tienen prioridad. Este equipo solo atiende su propia sucursal.",15,0xff344e63));
         status=text("",16,0xff176049);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(status);
+        bootStatus=text("",14,0xff344e63);panel.addView(bootStatus);
         name=new EditText(this);name.setHint("Nombre del celular (opcional)");name.setSingleLine(true);panel.addView(name);
         code=new EditText(this);code.setHint("Código privado Android (AT- o AP-)");code.setSingleLine(true);code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);panel.addView(code);
         pair=button("Vincular teléfono",panel);start=button("Iniciar respaldo",panel);stop=button("Detener respaldo",panel);
         verify=button("Verificar instalación",panel);Button open=button("Abrir panel WAI",panel);Button power=button("Revisar ahorro de batería",panel);
-        panel.addView(text("Dejá el respaldo activo y la notificación visible. El servicio usa batería para conservar la conexión; revisá que Android no lo restrinja. Si Android lo detiene, abrí la app y reinicialo. Para garantizar continuidad, probá con pantalla apagada y datos móviles.",14,0xff344e63));
+        panel.addView(text("Después de vincularlo, el respaldo vuelve a iniciarse al encender y desbloquear el celular, y reintenta la conexión cuando vuelve internet. No hace falta volver a vincularlo. Dejá las notificaciones y el uso de batería en segundo plano habilitados. Si detenés el respaldo manualmente, queda detenido.",14,0xff344e63));
         setContentView(scroll);
         pair.setOnClickListener(v->pair());start.setOnClickListener(v->activate());stop.setOnClickListener(v->{prefs().edit().putBoolean("enabled",false).apply();stopService(new Intent(this,BackupService.class));paint("Respaldo detenido.");});
         verify.setOnClickListener(v->{
@@ -43,13 +44,32 @@ public final class MainActivity extends Activity {
         open.setOnClickListener(v->{String e=prefs().getString("entorno","");String url=RuntimeBundle.PRUEBA.equals(e)?"https://gestlok-prueba.vercel.app/chat/wai/prueba/":"https://gestlok.com.ar/wai/";startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));});
         paint(null);
     }
-    @Override public void onResume(){super.onResume();if(status!=null&&!busy)paint(null);}
+    @Override public void onResume(){
+        super.onResume();
+        if(status!=null&&!busy){
+            // Recover if Android restricted the boot start or killed the service.
+            // Respect an explicit STOP and never open a non-vinculated account.
+            String e=prefs().getString("entorno","");
+            if(prefs().getBoolean("enabled",false)&&!BackupService.isActive()
+                &&(RuntimeBundle.PRUEBA.equals(e)||RuntimeBundle.PRODUCCION.equals(e))
+                &&RuntimeBundle.config(this,e).isFile()){
+                try{BackupService.start(this);}catch(RuntimeException ignored){prefs().edit().putString("auto_start_state","blocked").apply();}
+            }
+            paint(null);
+        }
+    }
     private void setBusy(boolean b){busy=b;pair.setEnabled(!b);verify.setEnabled(!b);start.setEnabled(!b);stop.setEnabled(!b);}
     private void paint(String detail){
         String e=prefs().getString("entorno","");
         boolean linked=(RuntimeBundle.PRUEBA.equals(e)||RuntimeBundle.PRODUCCION.equals(e))&&RuntimeBundle.config(this,e).isFile();
         if(!busy){pair.setEnabled(!linked);name.setEnabled(!linked);code.setEnabled(!linked);start.setEnabled(linked);stop.setEnabled(linked);}
-        status.setText(detail!=null?detail:linked?(prefs().getBoolean("enabled",false)?"Respaldo solicitado · consultá la señal en WAI":"Teléfono vinculado · respaldo detenido"):"Todavía no está vinculado.");
+        boolean enabled=prefs().getBoolean("enabled",false);
+        status.setText(detail!=null?detail:linked?(enabled?(BackupService.isActive()?"Respaldo activo · consultá la señal en WAI":"Respaldo solicitado · iniciando o recuperando servicio"):"Teléfono vinculado · respaldo detenido"):"Todavía no está vinculado.");
+        String auto=enabled?"Inicio automático habilitado":"Inicio automático: requiere vinculación y activación";
+        if(linked&&!enabled)auto="Inicio automático desactivado";
+        if(enabled&&"blocked".equals(prefs().getString("auto_start_state","")))auto+=" · Android restringió el inicio";
+        if(prefs().getLong("last_boot_received",0)>0)auto+=" · reinicio detectado";
+        bootStatus.setText(auto);
     }
     private void pair(){
         if(busy)return;String supplied=code.getText().toString().trim(),label=name.getText().toString().trim();
@@ -71,8 +91,8 @@ public final class MainActivity extends Activity {
         beginBackup();
     }
     private void beginBackup(){
-        prefs().edit().putBoolean("enabled",true).apply();
-        try{BackupService.start(this);paint("Respaldo iniciado. El turno real se comprueba en WAI.");}catch(RuntimeException e){prefs().edit().putBoolean("enabled",false).apply();paint("Android no permitió iniciar el respaldo. Volvé a abrir la app.");}
+        prefs().edit().putBoolean("enabled",true).putString("auto_start_state","starting").apply();
+        try{BackupService.start(this);paint("Respaldo iniciado. El turno real se comprueba en WAI.");}catch(RuntimeException e){prefs().edit().putString("auto_start_state","blocked").apply();paint("Android no permitió iniciar el respaldo. Revisá los permisos de batería y notificaciones.");}
     }
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){
         super.onRequestPermissionsResult(req,p,grants);if(req==7){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)beginBackup();else paint("Permití las notificaciones para mantener visible el servicio.");}

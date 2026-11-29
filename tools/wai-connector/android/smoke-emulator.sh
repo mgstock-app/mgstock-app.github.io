@@ -28,8 +28,35 @@ for i in $(seq 1 24); do
   if ! dump_ui; then sleep 2; continue; fi
   if grep -q 'Instalación completa y verificada' /tmp/wai-ui.xml; then
     echo 'APK autónomo: runtime, transporte y cifrado comprobados sin vincular WhatsApp.'
-    adb uninstall ar.com.gestlok.wai.backup
-    exit 0
+    # Real emulator reboot, not an injected broadcast. No service or credentials
+    # are fabricated: verify the receiver persisted the event without pairing.
+    adb reboot
+    timeout 120 adb wait-for-device
+    for boot in $(seq 1 60); do
+      if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then break; fi
+      sleep 3
+    done
+    [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    sleep 10
+    # Still unpaired: never start the background connector.
+    if adb shell dumpsys activity services ar.com.gestlok.wai.backup | grep -q 'ServiceRecord.*BackupService'; then
+      echo 'ERROR: unpaired device started a connector'; exit 1
+    fi
+    adb shell am start -W -n ar.com.gestlok.wai.backup/.MainActivity
+    for boot in $(seq 1 15); do
+      if dump_ui && grep -q 'reinicio detectado' /tmp/wai-ui.xml && grep -q 'Todavía no está vinculado' /tmp/wai-ui.xml; then
+        echo 'BOOT_COMPLETED real recibido y persistido; equipo sin vinculación permanece inactivo.'
+        adb uninstall ar.com.gestlok.wai.backup
+        exit 0
+      fi
+      sleep 3
+      adb shell am start -W -n ar.com.gestlok.wai.backup/.MainActivity >/dev/null
+    done
+    echo 'No se detectó la recepción real del reinicio.'
+    cat /tmp/wai-ui.xml || true
+    exit 1
   fi
   if grep -q 'No se pudo comprobar el runtime' /tmp/wai-ui.xml; then break; fi
   sleep 3
