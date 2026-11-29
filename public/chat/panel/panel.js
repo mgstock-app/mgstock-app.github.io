@@ -9,7 +9,8 @@
   const CFG = window.GESTLOK_CHAT_CONFIG || {
     url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
     key: (window.SPM_CONFIG && window.SPM_CONFIG.key) || ''};
-  const VERSION_CSS = '20261129pagos1';
+  const VERSION_CSS = '20261128accesos2';
+  const WAI_VERSION_CSS = '20261129pagos1';
   const el = (tag, props = {}, ...hijos) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -72,7 +73,7 @@
       el('button',{type:'button',class:'boton',id:'activar-sonido-panel',text:'Activar sonido',onclick:()=>habilitarSonidoPanel()})),
     el('main', {id: 'contenido', class: 'contenido', tabindex: '-1'}),
     el('div', {class: 'aviso', id: 'aviso', role: 'status', 'aria-live': 'polite', hidden: true}));
-  raiz.replaceChildren(...[EMBED ? el('link', {rel: 'stylesheet', href: '/chat/panel/panel.css?v=' + VERSION_CSS}) : null, marco].filter(Boolean));
+  raiz.replaceChildren(...[EMBED ? el('link', {rel: 'stylesheet', href: '/chat/panel/panel.css?v=' + (WAI_SLUG?WAI_VERSION_CSS:VERSION_CSS)}) : null, marco].filter(Boolean));
   const $ = id => raiz.querySelector('#' + id);
   const S = {sucursales: [], suc: null, pestana: 'pedidos', filtro: 'pendiente', sondeo: 0,
     pendientesVistos: null, reclamosVistos: null, reporteDias:30, ocupado: false};

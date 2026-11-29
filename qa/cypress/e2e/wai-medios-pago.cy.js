@@ -34,6 +34,6 @@ describe('WAI · medios de pago por local y modalidad',()=>{
   cy.contains('button','Atención WAI').click();cy.contains('button','Datos del local').click();
   editor('retiro').find('input[aria-label="Nombre del medio 1 · retiro"]').should('have.value','Contado');
   editor('retiro').find('input[type="text"]').last().should('have.value','Tarjeta regalo');
-  cy.window().then(win=>{expect(win.payConfigs['local-dos'].wai_medios_pago).to.be.undefined;expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);});
+  cy.window().then(win=>{expect(win.payConfigs['local-dos'].wai_medios_pago).to.eq(undefined);expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);});
  });
 });
