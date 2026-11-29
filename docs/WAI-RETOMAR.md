@@ -1,6 +1,6 @@
 # GESTLOK WAI · cómo retomar sin repetir trabajo
 
-Estado al **29/11/2026, 12:30 (hora de Argentina)**. Este documento reemplaza cualquier resumen anterior de los PR #651, #676, #677 y #678.
+Estado al **29/11/2026, 12:35 (hora de Argentina)**. Este documento reemplaza cualquier resumen anterior de los PR #651, #676, #677 y #678.
 
 Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato). No se conecta WhatsApp de Mi Gusto Munro ni de Don Torcuato, no se hace la prueba de 30 pedidos simultáneos, no se envían mensajes a clientes reales, no se generan gastos y no se tocan otros módulos de GESTLOK.
 
@@ -9,9 +9,10 @@ Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato
 | Qué | PR | Commit en main | Verificación |
 |---|---|---|---|
 | Fotos por categoría, opcionales y configurables por sucursal (Ajustes → Botones y respuestas) | #677 | `bf63fe4` | QA SQL `qa/wai/flujo-fotos-categoria.sql` en Prueba (ambas sucursales, con deshacer), Cypress `wai-category-photos.cy.js` 4/4 y recorrido en Chrome |
+| Menú contextual de conversaciones (archivar / desarchivar / eliminar) | #678 | `cac6a2c` | QA SQL en Prueba en ambas sucursales con deshacer, Cypress `wai-conversation-menu.cy.js` 3/3, SQL aplicado en producción con el OK de la dueña (29/11 12:22) y prueba con deshacer en producción para Munro y Torcuato |
 | Descarga del instalador de respaldo (arreglo de #676) | #679 | `13fd6b4` | Cypress `wai-respaldo-descarga.cy.js` 3/3, specs anteriores actualizados (`wai-menu-disponibilidad`, `wai-admin-access`), recorrido en Chrome, .exe y .apk bajados sin iniciar sesión con SHA-256 correcto |
 
-Publish mgstock, la sincronización a Prueba/Testing y la auditoría visual de `13fd6b4` terminaron en verde. Ninguno de los dos cambios necesita SQL en producción.
+Publish mgstock y la sincronización a Prueba/Testing de `cac6a2c` terminaron en verde (despliegue de GitHub Pages en gestlok.com.ar: success). #677 y #679 no necesitan SQL en producción; el de #678 ya está aplicado.
 
 Qué cambió con #679:
 - En Prueba, «Windows · ensayo (.exe)» y «Android · ensayo (.apk)» descargan desde la versión previa `wai-local-ensayo`. Antes llevaban a artefactos de Actions, que piden cuenta de GitHub.
@@ -19,19 +20,21 @@ Qué cambió con #679:
 - El `.html` se llama «Acceso directo (.html)» y aclara que no es el respaldo.
 - Las confirmaciones del respaldo aparecen dentro del panel, sin `confirm()`.
 
-## 2. Terminado y en verde, sin publicar: PR #678 (menú contextual de conversaciones)
+## 2. PR #678 (menú contextual de conversaciones): PUBLICADO
 
-- Rama `fix/wai-conversation-menu-675`, head `72ea2f6`, ya incluye main `13fd6b4`. Assets `?v=20261129menu2`. CI: Cypress en verde, `wai-conversation-menu.cy.js` 3/3. Tests unitarios 73/73.
+- SQL `entornos/sql/wai-conversaciones-privadas.sql` aplicado en producción (`vgsepaaewbctjsjcpeta`) el 29/11 a las 12:22, con autorización de la dueña. md5 de la bandeja antes del parche: `f3c602a00a1a8b27496f61f4961406d5`.
+- Verificado:
+  - La tabla `wai_conversacion_visibilidad` existe, tiene RLS y no tiene acceso directo para `authenticated`.
+  - La RPC no se puede ejecutar como `anon`.
+  - La bandeja quedó parcheada.
+- Prueba en producción que se deshace sola (`raise ZX009`), con la cuenta WAI de cada local:
+  - Munro y Torcuato ven su propia bandeja.
+  - Un hilo inexistente da «Conversación no disponible».
+  - La otra sucursal da 42501 (sin permiso), tanto para la bandeja como para ocultar.
+  - Sin sesión da 42501.
+  - Producción tenía 0 conversaciones ocultas.
+- Fusionado en main `cac6a2c` (squash). Publish y sincronización en verde.
 - Funciones: clic derecho (PC), pulsación prolongada (Android/iOS; si se desliza se cancela) y tecla Menú/Shift+F10. Permite archivar, desarchivar y eliminar, con confirmación dentro del panel. Solo oculta la conversación en la bandeja de esa sucursal; no borra mensajes ni pedidos. Un mensaje nuevo del cliente la vuelve a mostrar. Si hay un pedido abierto o un reclamo sin resolver, las opciones se bloquean. Solo pueden usarla los niveles `gestionar` y `configurar`.
-- SQL `entornos/sql/wai-conversaciones-privadas.sql`: **aplicado solo en Prueba**. QA `qa/wai/flujo-conversaciones-ocultas.sql` aprobado en ambas sucursales, con deshacer.
-- **Bloqueo:** el control automático de seguridad rechazó dos veces aplicar el SQL en producción (`vgsepaaewbctjsjcpeta`), porque reemplaza la función de bandeja de producción. Hace falta el OK explícito de la dueña para ese paso.
-- Prechequeo de solo lectura en producción (29/11), todo correcto: la tabla nueva no existe; `wai_portal_nivel`, `wai_hilo`, `whatsapp_exclusion_key` y las columnas usadas existen; la bandeja tiene el marcador y el CTE `candidatos`. md5 de la bandeja antes del parche: `f3c602a00a1a8b27496f61f4961406d5`.
-- **Pasos exactos para publicarlo:**
-  1. Con el OK de la dueña, ejecutar el contenido completo de `entornos/sql/wai-conversaciones-privadas.sql` en producción. Es idempotente: si la bandeja ya tiene `wai_conversacion_visibilidad`, no la vuelve a parchear.
-  2. Verificar: `select to_regclass('gestlok_chat_private.wai_conversacion_visibilidad')` no da null; `strpos(pg_get_functiondef('public.gestlok_chat_wai_bandeja(uuid,text,uuid,text,text)'::regprocedure),'wai_conversacion_visibilidad')>0`; `has_function_privilege('anon','public.gestlok_chat_wai_conversacion(uuid,uuid,text)','execute')` da false.
-  3. `gh api -X POST repos/mgstock-app/mgstock-app.github.io/pulls/678/ccr/ready_for_review` y después `gh api -X PUT .../pulls/678/merge -f merge_method=squash -f sha=<sha completo de 40>`.
-  4. Revisar en verde Publish mgstock y la sincronización. Abrir `gestlok.com.ar/wai/` y comprobar que la bandeja carga.
-- Mientras el SQL no esté en producción, **no fusionar #678**: el menú llamaría a una RPC que no existe.
 
 ## 3. En borrador: PR #651 (instaladores Windows y Android, arranque automático, segundo plano, recuperación)
 
