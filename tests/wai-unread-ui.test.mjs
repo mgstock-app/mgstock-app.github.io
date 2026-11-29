@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const source=readFileSync('public/chat/wai/wai.js','utf8');
 test('WAI muestra nuevos mensajes sin marcar por polling; solo marca IDs visibles de la conversación abierta',async()=>{
- const element=(tag,attrs={},...children)=>({tag,...attrs,children,isConnected:true,replaceChildren(...c){this.children=c;}});
+ const element=(tag,attrs={},...children)=>({tag,...attrs,children,addEventListener(){},isConnected:true,replaceChildren(...c){this.children=c;}});
  const messages=[{id:'m1',direccion:'entrada',leido:false,texto:'Hola'},{id:'m2',direccion:'salida',leido:true,texto:'Hola también'}];
  const chats=[{id:'c1',cliente:'+5491100000000',mensajes:messages}];
  const calls=[];
@@ -23,7 +23,7 @@ test('WAI muestra nuevos mensajes sin marcar por polling; solo marca IDs visible
 });
 
 test('nombre de agenda y alias se distinguen: alias prioritario y búsqueda por teléfono o ambos nombres',()=>{
- const element=(tag,attrs={},...children)=>({tag,...attrs,children,replaceChildren(...c){this.children=c;}});
+ const element=(tag,attrs={},...children)=>({tag,...attrs,children,addEventListener(){},replaceChildren(...c){this.children=c;}});
  const c={id:'c1',cliente:'+5491100000000',nombre_agenda:'María Agenda',alias:'Cliente frecuente',mensajes:[]};
  const ctx={node:element,chats:[c],selected:null,list:element('div'),search:{value:''},unreadSummary:element('span'),selection(){}};
  vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function displayName('),source.indexOf('async function markVisibleRead(')),ctx);

@@ -120,6 +120,12 @@ La habilitación WAI corresponde al local, no al número. El usuario del local p
 
 - Aviso de retiro listo: banner verde independiente de los pedidos pendientes; se toma el estado `listo` confirmado de cada retiro reciente del local, y se avisa una sola vez por transición si el equipo habilitó avisos. No contiene datos personales en la notificación ni presume que el cliente recibió el mensaje. Al entregar/finalizar, desaparece.
 
+### Menú contextual de conversaciones (#675, 29/11/2026)
+- En la bandeja: clic derecho (PC), pulsación prolongada (Android/iOS; deslizar cancela) o tecla Menú/Shift+F10 abren las opciones de la conversación: **Editar alias**, **Archivar/Desarchivar** y **Eliminar** con confirmación dentro de la app (sin cuadros del navegador).
+- Archivar o eliminar solo oculta la conversación en la bandeja de esa sucursal. No se envía nada a WhatsApp, no se borran mensajes ni pedidos, y un mensaje nuevo del cliente la vuelve a mostrar. Con un pedido sin entregar, un pedido para confirmar o un reclamo sin resolver no se puede ocultar (control en la base).
+- Solo dueño, gerente y administradora de la sucursal (`gestionar`/`configurar`); el nivel de consulta no oculta conversaciones. Las archivadas se ven con «Archivadas (N)».
+- SQL: `entornos/sql/wai-conversaciones-privadas.sql` (idempotente; agrega `visibilidad` a la bandeja verificando el texto). QA con deshacer en ambas sucursales: `qa/wai/flujo-conversaciones-ocultas.sql`.
+
 ### Fotos por categoría (#677, 29/11/2026)
 - En **Ajustes → Botones y respuestas**, la sección «Fotos por categoría» lista las categorías activas de la carta de esa sucursal. Cada una puede tener una foto **opcional**: «Agregar foto», «Cambiar foto», «Quitar del WhatsApp» (deja de enviarse y la foto queda guardada) y «Volver a enviar».
 - Cada foto es un botón visual de esa sola categoría (con todos sus productos), por lo que respeta el máximo de 6 botones activos y las mismas validaciones de la base (`gestlok_chat_wai_carta_editor`): la foto se sube desde el editor a la carpeta de esa sucursal y solo se aceptan categorías de esa carta. Dueño, gerente y administradora configuran su sucursal; no cambia a las otras.
