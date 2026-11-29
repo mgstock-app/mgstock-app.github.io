@@ -185,3 +185,35 @@ test('un envío demorado se informa sin repetir el mensaje ni cambiar su estado'
  await p.tick('rev');await p.tick('rev');
  assert.equal(count,1);assert.deepEqual(states,['aceptado']);assert.ok(logs.some(m=>m.includes('31 s')));
 });
+
+test('la espera no reservada despierta a los 4 segundos sin heartbeat ni reintento ambiguo',async()=>{
+ let t=Date.now(),until=t+4000,timer=null,claims=0,sends=0,done;
+ const completed=new Promise(r=>{done=r;});
+ const engine=pilotTransport({immediate:true,now:()=>t,active:()=>true,
+  setTimer:(fn,ms)=>{timer={fn,ms};return timer;},clearTimer:h=>{if(timer===h)timer=null;},
+  socket:{sendMessage:async()=>{sends++;return {key:{id:'wa4'}};}},
+  rpc:async(_name,a)=>{
+   if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',creado_at:new Date(t-5000).toISOString(),vence_at:new Date(t+60000).toISOString()};
+   if(a.p_accion==='tomar'){
+    assert.equal(a.p_texto,'espera_v1');
+    if(claims)return null;
+    if(t<until)return {espera_ms:until-t};
+    claims++;return {id:'j',jid,texto:'Respuesta'};
+   }
+   if(a.p_accion==='resultado'){done();return {ok:true};}
+   return null;
+  }});
+ await engine.tick('rev');
+ assert.equal(sends,0);assert.equal(claims,0);assert.equal(timer.ms,4025);
+ t=until;const cb=timer.fn;timer=null;cb();
+ await Promise.race([completed,new Promise((_,reject)=>setTimeout(()=>reject(Error('No despertó al vencimiento')),500))]);
+ assert.equal(claims,1);assert.equal(sends,1);
+ await new Promise(r=>setImmediate(r));engine.reset();assert.equal(timer,null);
+});
+test('desvincular cancela el aviso de espera sin enviar',async()=>{
+ const t=Date.now();let timer=null,cleared=false;
+ const engine=pilotTransport({immediate:true,now:()=>t,active:()=>true,socket:{sendMessage:async()=>{throw Error('No debe enviar');}},
+  setTimer:fn=>{timer=fn;return fn;},clearTimer:()=>{cleared=true;timer=null;},
+  rpc:async(_name,a)=>a.p_accion==='control'?{id:'p',tester:'+5491100000003',creado_at:new Date(t-5000).toISOString(),vence_at:new Date(t+60000).toISOString()}:a.p_accion==='tomar'?{espera_ms:1000}:null});
+ await engine.tick('rev');assert.equal(typeof timer,'function');engine.reset();assert.equal(timer,null);assert.equal(cleared,true);
+});

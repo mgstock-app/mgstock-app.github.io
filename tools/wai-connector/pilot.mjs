@@ -14,18 +14,26 @@ const lidJid=jid=>{
 };
 const phone=jid=>{const pn=pnJid(jid);return pn?phoneKey('+'+pn.split('@')[0]):null;};
 
-export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false}){
+export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout}){
  let pilot=null,inbox=[],working=false,epoch=0,replyRoute=null,lookup=null,lookupAt=0,serverOffset=0,lastLog=new Map(),pendingName=null,lastName=null,readyLogged=false,syncRequested=false;
  const known=new Map(),delivered=new Set(),alerts=new Set();
- let lastRevision=null,rerun=false,scheduled=false;
+ let lastRevision=null,rerun=false,scheduled=false,waitTimer=null;
  const pendingImages=new Set();
- // Only a received authorized event or a confirmed send wakes this worker.
+ // A fresh authorized event, confirmed send or explicit unreserved wait wakes this worker.
  // Keep the regular verified heartbeat; never spin or retry an uncertain send.
  function wake(){
   if(!immediate||!lastRevision||!active())return;
   if(working){rerun=true;return;}
   if(scheduled)return;scheduled=true;
   queueMicrotask(()=>{scheduled=false;if(active()&&lastRevision)void tick(lastRevision);});
+ }
+ // The server only returns this hint before a claim; it contains no job or recipient.
+ function cancelWait(){if(waitTimer!==null){clearTimer(waitTimer);waitTimer=null;}}
+ function wakeAfter(ms){
+  if(!immediate||!Number.isInteger(ms)||ms<1||ms>4000||!active()||!valid())return;
+  cancelWait();const mine=epoch;
+  waitTimer=setTimer(()=>{waitTimer=null;if(mine===epoch&&active()&&valid())wake();},ms+25);
+  waitTimer?.unref?.();
  }
  const keyId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(id)?id:null;
  const routeOf=j=>pnJid(j)||lidJid(j);
@@ -40,7 +48,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
  function note(code,message){const t=now();if(!lastLog.has(code)||t-lastLog.get(code)>=15000){lastLog.set(code,t);logger(message);}}
  function report(code){alerts.add(code);wake();}
  function matches(jid){return valid()&&phone(jid)!==null&&phone(jid)===phoneKey(pilot.tester);}
- function reset(){rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
+ function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
  async function expectedLid(tester){
   const mapping=socket.signalRepository?.lidMapping;
   if(typeof mapping?.getLIDForPN!=='function')return null;
@@ -198,7 +206,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
  async function tick(revision){
   if(!active())return;
   if(working)return;
-  lastRevision=revision;working=true;rerun=false;
+  lastRevision=revision;working=true;rerun=false;cancelWait();
   try{
    const call=(action,args={})=>rpc('gestlok_chat_wai_piloto_motor',{p_revision:revision,p_accion:action,...args});
    const capabilities=pollStore&&decryptVote?{p_estado:'opciones_imagen_v2'}:{};
@@ -251,7 +259,8 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     logger(operation?'Corrección de ensayo enviada a WhatsApp.':'Corrección no confirmada. No se reintenta.');
     return;
    }
-   const job=await call('tomar',{p_piloto:pilot.id,...capabilities});
+   const job=await call('tomar',{p_piloto:pilot.id,p_texto:'espera_v1',...capabilities});
+   if(job&&Object.keys(job).length===1&&Number.isInteger(job.espera_ms)){wakeAfter(job.espera_ms);return;}
    if(!job||!active()||!matches(job.jid)||typeof job.texto!=='string'||job.texto.length>1000)return;
    // Server granted a single atomic claim; no retry even if socket lost after send.
    const target=replyRoute?.phone===phone(job.jid)?replyRoute.jid:job.jid;
