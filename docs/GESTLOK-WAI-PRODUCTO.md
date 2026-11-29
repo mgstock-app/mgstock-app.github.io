@@ -119,3 +119,9 @@ La habilitación WAI corresponde al local, no al número. El usuario del local p
 - El respaldo por local continúa deshabilitado en producción hasta probar físicamente Windows y Android, corte eléctrico, recuperación de red, cambio de número y una sola sesión activa por local. iOS permite ingresar y administrar, no ejecutar un conector persistente. Nunca entregar la configuración global a los locales.
 
 - Aviso de retiro listo: banner verde independiente de los pedidos pendientes; se toma el estado `listo` confirmado de cada retiro reciente del local, y se avisa una sola vez por transición si el equipo habilitó avisos. No contiene datos personales en la notificación ni presume que el cliente recibió el mensaje. Al entregar/finalizar, desaparece.
+
+### Fotos por categoría (#677, 29/11/2026)
+- En **Ajustes → Botones y respuestas**, la sección «Fotos por categoría» lista las categorías activas de la carta de esa sucursal. Cada una puede tener una foto **opcional**: «Agregar foto», «Cambiar foto», «Quitar del WhatsApp» (deja de enviarse y la foto queda guardada) y «Volver a enviar».
+- Cada foto es un botón visual de esa sola categoría (con todos sus productos), por lo que respeta el máximo de 6 botones activos y las mismas validaciones de la base (`gestlok_chat_wai_carta_editor`): la foto se sube desde el editor a la carpeta de esa sucursal y solo se aceptan categorías de esa carta. Dueño, gerente y administradora configuran su sucursal; no cambia a las otras.
+- Sin fotos, el asistente sigue ofreciendo «Ver productos o servicios». Los botones con productos elegidos (promos) no se modifican desde esta sección.
+- Las categorías de «Precios y carta» son las del catálogo de precios de la empresa y pueden tener otros nombres que la carta de la sucursal; por eso las fotos se configuran con las categorías de la carta. Sin cambios de SQL. QA con deshacer en ambas sucursales: `qa/wai/flujo-fotos-categoria.sql`.
