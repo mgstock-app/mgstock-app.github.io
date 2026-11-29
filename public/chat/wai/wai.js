@@ -36,6 +36,9 @@ const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
 let orderAlertHost,readyOrderAlertHost,orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),lastReadyAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
 let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,textarea,send,overlay,drawerBody,drawerTitle,drawerStatus;
+let workspace,orderBoard,orderBoardButton,orderBoardBadge,orderBoardGrid,orderBoardStatus,orderBoardPeriod,orderBoardMode,orderBoardState,orderBoardSearch,orderBoardSummary;
+let boardOpen=false,boardLoaded=false,boardError=false,boardSignature='',boardBusyKey=null,refreshPromise=null;
+const boardEvents=new Map();
 let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=null,riesgo=null,riesgoBusy=false;
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
 const portalHref=s=>portalBase+'?local='+encodeURIComponent(s);
@@ -443,11 +446,12 @@ async function registerTrial(box){
  }catch(e){box.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void registerTrial(box)));}
 }
 function clearPrivate(){
- generation++;resetOrderAlerts();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function renderShell(){
  resetOrderAlerts();
+ resetOrderBoard();
  orderAlertScope='gestlok-wai-order-alerts:'+slug;
  const label=displayLocalName(sessionLocal.empresa,sessionLocal.nombre);
  document.title=label+' · GESTLOK WAI';
@@ -466,18 +470,25 @@ function renderShell(){
  compose=node('form',{class:'compose',hidden:true,onsubmit:async e=>{e.preventDefault();await respond();}},textarea,send);
  drawerBody=node('div',{class:'drawer-body'});drawerTitle=node('h2');drawerStatus=node('p',{role:'status',class:'hint'});
  overlay=node('div',{class:'overlay',hidden:true},node('section',{class:'drawer',role:'dialog','aria-modal':'true','aria-label':'Herramientas del local'},node('header',{class:'drawer-head'},drawerTitle,button('×',closeDrawer,'icon-btn',{'aria-label':'Cerrar'})),drawerBody));
+ orderBoardBadge=node('span',{class:'wai-board-badge',hidden:true,'aria-live':'polite'});
+ orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false'});
+ orderBoardButton.append(orderBoardBadge);
+ orderBoard=buildOrderBoard();
+ workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
+  node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
   orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
+  orderBoardButton,
   button('⚙ Ajustes',()=>openDrawer('config'),'toolbar-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
   button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost,readyOrderAlertHost),
-  node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
-   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose)),overlay);
+  workspace,orderBoard,overlay);
  shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
  root.replaceChildren(shell);renderList();renderThread(true);
 }
 function selection(id){
+ if(boardOpen)closeOrderBoard(false);
  cancelMessageAction();
  if(selected&&textarea)drafts.set(selected,textarea.value);
  selected=id;orderSignature='';orderMenuOpen=false;if(orderStatus){orderStatus.hidden=true;orderStatus.textContent='';}shell.classList.toggle('selected',!!id);textarea.value=drafts.get(id)||'';lastThreadSignature='';renderList();renderThread(true);void markVisibleRead();
@@ -530,9 +541,9 @@ function updateOrderAlerts(){
  // Un error de red no se considera una transición; se conserva el último snapshot exitoso.
  lastOrderAlerts=now;lastReadyAlerts=nowReady;orderAlertInitialized=true;
  orderAlertHost.hidden=pending.length===0;
- orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>{if(drawerKind)closeDrawer();selection(pending.find(p=>!p.scheduled)?.id||pending[0].id);},'btn primary')]:[]));
+ orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>openOrderBoard('pending'),'btn primary')]:[]));
  readyOrderAlertHost.hidden=ready.length===0;
- readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'Estado registrado en este local. Revisá en el chat el aviso al cliente.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>{if(drawerKind)closeDrawer();selection(ready[0].id);},'btn primary')]:[]));
+ readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'Estado registrado en este local. Revisá en el chat el aviso al cliente.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>openOrderBoard('ready'),'btn primary')]:[]));
  if((fresh.length||freshlyReady.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');}
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
@@ -549,7 +560,7 @@ function renderList(){
 }
 async function markVisibleRead(){
  // Merely polling or opening the connection/configuration drawer is not reading.
- if(!selected||document.hidden||drawerKind||!sessionLocal||destroyed||!thread||!thread.isConnected||thread.scrollHeight-thread.scrollTop-thread.clientHeight>100||readBusy.has(selected))return;
+ if(!selected||document.hidden||drawerKind||boardOpen||!sessionLocal||destroyed||!thread||!thread.isConnected||thread.scrollHeight-thread.scrollTop-thread.clientHeight>100||readBusy.has(selected))return;
  const c=chats.find(x=>x.id===selected),ids=unreadIds(c).slice(0,100);
  if(!ids.length)return;
  const id=c.id,mine=generation,local=sessionLocal.id;
@@ -721,6 +732,171 @@ async function attentionAction(c,a){
 }
 const orderMoney=n=>n==null?'—':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
 function scheduledLabel(v){const n=Date.parse(v||'');return Number.isFinite(n)?new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}).format(n):'';}
+// The board is a second view of the same authorized chat/order snapshot. It never
+// creates a second order or sends its own WhatsApp messages.
+const BOARD_STATES=[['pending','Pendientes de aceptar'],['preparation','En preparación'],['ready','Listos / En camino']];
+function orderBoardEntries(list,now=Date.now()){
+ const pending=new Set(pendingOrderAlerts(list).map(p=>p.id)),entries=[];
+ const validTime=t=>Number.isFinite(Date.parse(t||''))?t:null;
+ const code=id=>'#'+String(id||'sin-id').replace(/[^a-z0-9]/gi,'').slice(0,8).toUpperCase();
+ for(const c of list){
+  const orders=Array.isArray(c.pedidos)?c.pedidos:[];
+  const active=o=>o.estado!=='entregado'&&!o.atencion_finalizada_at&&Date.parse(o.creado_at)>now-14400000;
+  if(pending.has(c.id)){
+   const f=c.ficha||{},cycle=c.ciclo_activo||f.id||c.id;
+   const date=validTime(c.pedido_solicitado_at)||validTime((c.mensajes||[]).filter(m=>m.direccion==='entrada'&&(!c.ciclo_activo||m.ciclo_id===c.ciclo_activo)).at(-1)?.fecha)||validTime((c.ciclos||[]).find(x=>x.id===c.ciclo_activo)?.inicio_at);
+   entries.push({key:'pending:'+c.id+':'+cycle,code:code(cycle),chat:c,order:null,ficha:f,group:'pending',state:'pendiente',mode:f.modalidad||c.modalidad_detectada,date,active:true,scheduled:!!f.programado_para,future:Date.parse(f.programado_para||'')>now,blocked:orders.some(active)||orders.some(o=>o.valoracion==='problema'&&!o.resuelto),notice:null});
+  }
+  for(const o of orders){
+   if(!o?.id||!['preparacion','listo','en_camino','entregado'].includes(o.estado))continue;
+   const f=o.ficha||{},cycle=o.ciclo_id||o.id;
+   const event='pedido:'+o.id+':'+o.estado;
+   const notice=(c.mensajes||[]).find(m=>m.direccion==='salida'&&m.evento===event);
+   entries.push({key:'order:'+o.id,code:code(cycle),chat:c,order:o,ficha:f,group:o.estado==='preparacion'?'preparation':'ready',state:o.estado,mode:o.modalidad||f.modalidad,date:validTime(o.creado_at),active:active(o),scheduled:!!f.programado_para,future:false,blocked:false,notice:notice?{estado:notice.estado,entregado:notice.entregado}:null});
+  }
+ }
+ return entries.sort((a,b)=>{const group=BOARD_STATES.findIndex(x=>x[0]===a.group)-BOARD_STATES.findIndex(x=>x[0]===b.group);if(group)return group;const d=(Date.parse(a.date||'')||0)-(Date.parse(b.date||'')||0);return (a.group==='ready'?-d:d)||a.key.localeCompare(b.key);});
+}
+function filterOrderBoard(entries,{period='active',mode='all',state='all',query='',now=Date.now()}={}){
+ const day=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'America/Argentina/Buenos_Aires'});
+ const today=day(now),q=query.trim().toLowerCase();
+ return entries.filter(e=>{
+  if(period==='active'&&!e.active)return false;
+  if(period==='today'&&!(e.date&&day(e.date)===today))return false;
+  if(mode==='scheduled'&&!e.scheduled||['retiro','delivery'].includes(mode)&&e.mode!==mode)return false;
+  if(state!=='all'&&e.group!==state)return false;
+  if(q&&!([e.code,displayName(e.chat),e.ficha.nombre,e.chat.pedido_texto,e.chat.cliente,...(e.ficha.carrito||[]).map(x=>x.producto),e.ficha.producto].some(v=>String(v||'').toLowerCase().includes(q))))return false;
+  return true;
+ });
+}
+function resetOrderBoard(){
+ boardOpen=false;boardLoaded=false;boardError=false;boardSignature='';boardBusyKey=null;boardEvents.clear();
+ orderBoard=orderBoardButton=orderBoardBadge=orderBoardGrid=orderBoardStatus=orderBoardPeriod=orderBoardMode=orderBoardState=orderBoardSearch=orderBoardSummary=null;
+}
+function buildOrderBoard(){
+ const options=(label,values)=>node('label',{class:'wai-board-filter'},node('span',{},label),node('select',{'aria-label':label,onchange:()=>renderOrderBoard(true)},...values.map(([v,l])=>node('option',{value:v},l))));
+ const date=options('Período',[['active','Activos'],['today','Hoy'],['history','Historial completo']]);
+ const mode=options('Modalidad',[['all','Todas'],['retiro','Retiro'],['delivery','Delivery'],['scheduled','Programados']]);
+ const state=options('Estado',[['all','Todos los estados'],...BOARD_STATES]);
+ orderBoardPeriod=date.querySelector('select');orderBoardMode=mode.querySelector('select');orderBoardState=state.querySelector('select');
+ orderBoardSearch=node('input',{type:'search',placeholder:'Buscar comanda o cliente…','aria-label':'Buscar pedido',oninput:()=>renderOrderBoard(true)});
+ orderBoardStatus=node('p',{class:'wai-board-status',role:'status','aria-live':'polite',hidden:true});
+ orderBoardSummary=node('p',{class:'wai-board-summary','aria-live':'polite'});
+ orderBoardGrid=node('div',{class:'wai-board-grid','aria-label':'Comandas por estado'});
+ const filters=node('div',{class:'wai-board-filters'},date,mode,state,node('label',{class:'wai-board-filter wai-board-search'},node('span',{},'Buscar'),orderBoardSearch));
+ return node('section',{class:'wai-orders-board',hidden:true,'aria-label':'Listado de pedidos'},node('div',{class:'wai-board-top'},node('div',{},node('p',{class:'eyebrow'},'GESTIÓN DEL LOCAL'),node('h1',{},'Listado de pedidos'),node('p',{},'Todas las comandas en un solo lugar. Los pedidos del bot aparecen acá cuando el cliente termina de confirmarlos.')),node('div',{class:'wai-board-top-actions'},button('‹ Conversaciones',()=>closeOrderBoard(),'btn'),button('Actualizar',()=>void refresh(),'btn'))),filters,orderBoardSummary,orderBoardStatus,orderBoardGrid);
+}
+function openOrderBoard(state='all'){
+ if(!orderBoard||!workspace)return;
+ boardOpen=true;if(drawerKind)closeDrawer();
+ workspace.hidden=true;orderBoard.hidden=false;shell.classList.add('orders-view');
+ orderBoardButton.setAttribute('aria-pressed','true');
+ if(state==='ready'){orderBoardState.value='ready';orderBoardPeriod.value='active';orderBoardMode.value='all';orderBoardSearch.value='';}
+ else if(state==='pending'){orderBoardState.value='all';orderBoardPeriod.value='active';orderBoardMode.value='all';orderBoardSearch.value='';}
+ renderOrderBoard(true);void refresh();
+}
+function closeOrderBoard(restore=true){
+ if(!boardOpen||!orderBoard||!workspace)return;
+ boardOpen=false;workspace.hidden=false;orderBoard.hidden=true;shell.classList.remove('orders-view');orderBoardButton.setAttribute('aria-pressed','false');
+ if(restore){renderThread(true);void markVisibleRead();orderBoardButton.focus();}
+}
+function boardMessage(message){
+ if(orderBoardStatus){orderBoardStatus.textContent=message||'';orderBoardStatus.hidden=!message;}
+}
+function orderBoardActionReason(e){
+ if(orderBusy)return 'Guardando otro cambio…';
+ if(!e.active)return 'Pedido archivado.';
+ if(e.group==='pending'&&e.future)return 'Disponible cuando abra el local.';
+ if(e.group==='pending'&&e.blocked)return 'Revisá el pedido anterior o el reclamo pendiente en el chat.';
+ if(e.group==='pending'&&e.chat.cerrado_at)return 'Conversación finalizada.';
+ const c=e.group==='preparation'?{...e.chat,puede_responder:e.chat.puede_operar_pedido??e.chat.puede_responder}:e.chat;
+ if(!orderReady(c))return 'Esperando WhatsApp y una conversación autorizada.';
+ return '';
+}
+function orderBoardAge(date,now){
+ const n=Date.parse(date||'');if(!Number.isFinite(n))return 'Hora no disponible';
+ const minutes=Math.max(0,Math.floor((now-n)/60000));if(minutes<1)return 'Recién';
+ if(minutes<60)return 'Hace '+minutes+' min';
+ return 'Hace '+Math.floor(minutes/60)+' h'+(minutes%60?' '+minutes%60+' min':'');
+}
+function orderBoardCard(e,now){
+ const f=e.ficha,c=e.chat,isPending=e.group==='pending',isPrep=e.group==='preparation';
+ const mode=e.mode==='delivery'?'Delivery':e.mode==='retiro'?'Retiro':'Modalidad pendiente';
+ const name=f.nombre||displayName(c)||'Cliente';
+ const items=[...(Array.isArray(f.carrito)?f.carrito:[]),...(f.producto_id||(!f.carrito&&f.producto)?[f]:[])];
+ const detail=items.length?items.map(item=>node('li',{class:'wai-board-item'},node('div',{class:'wai-board-item-name'},node('strong',{},(item.cantidad>1?item.cantidad+' × ':'')+(item.producto||'Producto')),item.precio!=null?node('small',{},orderMoney(item.precio)):null),
+  ...(item.selecciones||[]).map(g=>node('div',{class:'wai-board-option'},node('span',{},g.grupo+': '),(g.valores||[]).map(v=>(v.cantidad||1)+' × '+v.nombre).join(' · '))),
+  ...(item.extras||[]).map(v=>node('div',{class:'wai-board-option'},'+ '+v.nombre+(v.precio!=null?' · '+orderMoney(v.precio):''))))):[node('li',{class:'wai-board-item'},c.pedido_texto||'Consultá el detalle en la conversación.')];
+ const reason=(isPending||isPrep)?orderBoardActionReason(e):'';
+ const action=isPending?'aceptar':'listo';
+ const actionLabel=isPending?(e.future?'Disponible al abrir':'Recibido y en preparación'):e.mode==='retiro'?'Listo para retirar':'Marcar en camino';
+ const statusLabel=e.state==='entregado'?'Entregado':orderLabels[e.state]||e.state;
+ const payment=f.pago?f.pago.replaceAll('_',' '):'A confirmar';
+ const deliveredNotice=e.notice?messageStatus({direccion:'salida',estado:e.notice.estado,entregado:e.notice.entregado}):null;
+ return node('article',{class:'wai-board-card '+e.group,'data-board-key':e.key},
+  node('div',{class:'wai-board-card-head'},node('div',{},node('h3',{},e.code+' · '+name),node('small',{},(e.date?(isPending?'Ingresó ':'Confirmado ')+scheduledLabel(e.date):'')+(e.date?' · ':'')+orderBoardAge(e.date,now))),button('Ver chat',()=>selection(c.id),'wai-board-chat-link',{'aria-label':'Ver chat de '+name})),
+  node('div',{class:'wai-board-tags'},node('span',{class:'wai-board-mode'},mode),e.scheduled?node('span',{class:'wai-board-scheduled'},'Programado · '+scheduledLabel(f.programado_para)):null,!e.active?node('span',{class:'wai-board-history'},'Historial'):null),
+  node('ul',{class:'wai-board-items'},...detail),
+  node('div',{class:'wai-board-details'}, node('div',{},node('b',{},'Pago: '),payment),e.mode==='delivery'?node('div',{},node('b',{},'Dirección: '),f.direccion||'A confirmar',f.entrecalles?' · Entre '+f.entrecalles:null):null,f.demora?node('div',{},node('b',{},'Demora: '),f.demora):null),
+  node('div',{class:'wai-board-total'},node('span',{},'Total'),node('strong',{},orderMoney(f.total))),
+  isPending||isPrep?button(boardBusyKey===e.key?'Guardando…':actionLabel,()=>void runBoardAction(e.key,action),'btn primary wai-board-action',{disabled:!!reason,'data-board-action':e.key+':'+action}):node('div',{class:'wai-board-complete'},'✓ '+statusLabel),
+  reason?node('p',{class:'wai-board-note'},reason):null,
+  deliveredNotice?node('small',{class:'wai-board-notification'},'Aviso WhatsApp: '+deliveredNotice):null,
+  c.alerta_sync?node('small',{class:'wai-board-note'},'⚠ Revisá una incidencia de sincronización en el chat.'):null);
+}
+function renderOrderBoard(force=false){
+ if(!orderBoardButton||!orderBoardGrid)return;
+ const now=Date.now(),entries=orderBoardEntries(chats,now),count=entries.filter(e=>e.group==='pending').length;
+ orderBoardBadge.hidden=!count||!boardLoaded||boardError;orderBoardBadge.textContent=count?String(count):'';
+ orderBoardButton.setAttribute('aria-label','Listado de pedidos'+(boardError?' · sin datos actualizados':count?' · '+count+' pendientes de aceptar':''));
+ const liveKeys=new Set(entries.filter(e=>e.group!=='ready').map(e=>e.key+':'+(e.group==='pending'?'aceptar':'listo')));
+ if(boardLoaded&&!boardError)for(const k of boardEvents.keys())if(!liveKeys.has(k))boardEvents.delete(k);
+ if(!boardOpen)return;
+ if(!boardLoaded||boardError){orderBoardSummary.textContent=boardError?'No se pudo actualizar el listado. No se muestran datos sin verificar.':'Cargando pedidos…';orderBoardGrid.replaceChildren();boardSignature='';return;}
+ const visible=filterOrderBoard(entries,{period:orderBoardPeriod.value,mode:orderBoardMode.value,state:orderBoardState.value,query:orderBoardSearch.value,now});
+ orderBoardSummary.textContent=visible.length+' pedido'+(visible.length===1?'':'s')+' · '+count+' pendiente'+(count===1?'':'s')+' de aceptar en este local.';
+ const sig=JSON.stringify([orderBoardState.value,Math.floor(now/60000),orderBusy,boardBusyKey,visible.map(e=>[e.key,e.code,e.group,e.state,e.mode,e.date,e.active,e.future,e.blocked,e.scheduled,e.ficha,e.notice,displayName(e.chat),e.chat.pedido_texto,e.chat.alerta_sync,orderBoardActionReason(e)])]);
+ if(!force&&sig===boardSignature)return;
+ boardSignature=sig;
+ const focusKey=document.activeElement?.dataset?.boardAction;
+ const columns=BOARD_STATES.filter(([key])=>orderBoardState.value==='all'||key===orderBoardState.value).map(([key,label])=>{
+  const matches=visible.filter(e=>e.group===key);
+  return node('section',{class:'wai-board-column '+key,'aria-label':label},node('header',{class:'wai-board-column-head'},node('h2',{},label),node('span',{class:'wai-board-column-count'},matches.length)),node('div',{class:'wai-board-column-cards'},...(matches.length?matches.map(e=>orderBoardCard(e,now)):[node('p',{class:'wai-board-empty'},'No hay pedidos en este estado.')])));});
+ orderBoardGrid.classList.toggle('one-column',orderBoardState.value!=='all');
+ orderBoardGrid.replaceChildren(...columns);
+ if(focusKey){const focus=[...orderBoardGrid.querySelectorAll('[data-board-action]')].find(x=>x.dataset.boardAction===focusKey);if(focus&&!focus.disabled)focus.focus({preventScroll:true});}
+}
+async function runBoardAction(key,action){
+ if(!boardOpen||!sessionLocal||orderBusy||boardError||!boardLoaded)return;
+ const entry=orderBoardEntries(chats).find(e=>e.key===key);
+ if(!entry||action==='aceptar'&&entry.group!=='pending'||action==='listo'&&entry.group!=='preparation'||!['aceptar','listo'].includes(action))return;
+ const reason=orderBoardActionReason(entry);if(reason){boardMessage(reason);return;}
+ const mine=generation,chat=entry.chat.id,local=sessionLocal.id,eventKey=key+':'+action,event=boardEvents.get(eventKey)||crypto.randomUUID();
+ boardEvents.set(eventKey,event);orderBusy=true;boardBusyKey=key;boardMessage('Guardando comanda…');renderOrderBoard(true);
+ let error=null,confirmed=false;
+ try{
+  const ok=await rpc('wai_pedido',{p_sucursal:local,p_hilo:chat,p_accion:action,p_pedido:entry.order?.id||null,p_evento:event});
+  if(ok!==true)throw Error('No se confirmó la solicitud.');
+  confirmed=true;
+ }catch(e){error=e.message||'No se confirmó la solicitud.';}
+ finally{
+  if(mine===generation){
+   // If a poll began before the mutation, wait for it and then fetch a fresh snapshot.
+   if(refreshPromise)await refreshPromise;
+   if(mine===generation)await refresh();
+   if(mine===generation){
+    orderBusy=false;boardBusyKey=null;orderSignature='';
+    const current=orderBoardEntries(chats).find(e=>e.key===key);
+    const changed=action==='aceptar'?!current:current?.group==='ready';
+    if(error)boardMessage(error+' Revisá el estado actualizado antes de repetir.');
+    else if(confirmed&&changed&&!boardError)boardMessage(action==='aceptar'?'Pedido recibido y en preparación. Aviso al cliente registrado.':'Pedido actualizado. Aviso al cliente registrado.');
+    else boardMessage('Solicitud registrada; esperando que se actualice el estado del pedido.');
+    renderOrderBoard(true);
+    const c=chats.find(x=>x.id===selected);if(c&&!boardOpen)renderOrder(c);
+   }
+  }
+ }
+}
 function privateOrderSheet(c,f){
  const row=(label,value)=>node('div',{class:'wai-sheet-row'},node('span',{},label),node('strong',{},value||'Pendiente'));
  const items=[...(f.carrito||[]),...(f.producto_id||(!f.carrito&&f.producto)?[f]:[])];
@@ -831,21 +1007,21 @@ function showNotice(error){
  notice.className='notice'+(live?' good':'');
  notice.replaceChildren(node('span',{class:'status-dot'}),node('strong',{},live?live+' número(s) con señal de WhatsApp comprobada':rows.length?rows.map(r=>labels[r.estado]||'Estado no verificado').join(' · '):'Sin número autorizado'),node('span',{},'· '+(portal.piloto_disponible?'Bandeja de prueba · atención asistida y manual':'Mensajería comercial todavía no habilitada')));
 }
-async function refresh(){
- if(running||destroyed||!sessionLocal)return;running=true;const mine=generation,id=sessionLocal.id;
- try{
+function refresh(){
+ if(destroyed||!sessionLocal)return Promise.resolve(false);if(running)return refreshPromise||Promise.resolve(false);running=true;const mine=generation,id=sessionLocal.id;
+ refreshPromise=(async()=>{try{
   const [r,b]=await Promise.all([rpc('wai_conexiones',{p_sucursal:id}).then(value=>{
    // Don't make the QR wait for a potentially large inbox response.
    if(mine===generation&&!destroyed&&drawerKind==='conexion'&&!connectionBusy){rows=Array.isArray(value)?value:[];renderConnection();}
    return value;
   }),rpc('wai_bandeja',{p_sucursal:id})]);
-  if(mine!==generation||destroyed)return;
-  rows=Array.isArray(r)?r:[];chats=Array.isArray(b?.chats)?b.chats:[];updateOrderAlerts();
+  if(mine!==generation||destroyed)return false;
+  rows=Array.isArray(r)?r:[];chats=Array.isArray(b?.chats)?b.chats:[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastSignature=sig;renderList();}
-  renderThread();void markVisibleRead();showNotice(false);if(drawerKind==='conexion')renderConnection();
- }catch{if(mine===generation&&!destroyed){rows=[];chats=[];if(orderAlertHost)orderAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
- finally{running=false;}
+  if(!boardOpen){renderThread();void markVisibleRead();}showNotice(false);if(drawerKind==='conexion')renderConnection();return true;
+ }catch{if(mine===generation&&!destroyed){rows=[];chats=[];boardLoaded=false;boardError=true;if(orderAlertHost)orderAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderOrderBoard(true);if(!boardOpen)renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}return false;}
+ finally{if(mine===generation){running=false;refreshPromise=null;}}})();return refreshPromise;
 }
 function openDrawer(kind,section=''){
  settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;drawerKind=kind;overlay.hidden=false;
@@ -1381,12 +1557,13 @@ async function authorize(id,cancel=false,tester=null){
  }catch(e){if(mine===generation){if(authorizationDraft)authorizationDraft.status.textContent=e.message;else drawerStatus.textContent=e.message;}}
  finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();}
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(selected){e.preventDefault();selection(null);}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
 setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.parse(im.dataset.expira)<=Date.now())im.remove();},1000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();
 })();
+
 
 
 
