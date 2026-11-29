@@ -236,7 +236,7 @@ begin
   end if;
  end loop;
  for f in select unnest(array['gestlok_chat_private.wai_recepcion_activa(uuid)'::regprocedure,'public.gestlok_chat_wai_recepcion_admin(uuid,boolean)'::regprocedure]) loop
-  d:=pg_get_functiondef(f);old:='join gestlok_chat_private.wai_servidor_central c on c.id and c.instancia=w.central_instancia'||chr(10)||' where w.habilitacion_id=p_id and c.vence_at>now()';
+  d:=replace(pg_get_functiondef(f),chr(13)||chr(10),chr(10));old:='join gestlok_chat_private.wai_servidor_central c on c.id and c.instancia=w.central_instancia'||chr(10)||' where w.habilitacion_id=p_id and c.vence_at>now()';
   new:='where w.habilitacion_id=p_id and gestlok_chat_private.wai_turno_vigente(p_id,w.central_instancia)';
   if position(new in d)=0 then if position(old in d)=0 then raise exception 'WAI reception changed: %',f;end if;execute replace(d,old,new);end if;
  end loop;
@@ -245,7 +245,7 @@ begin
  if position(old in d)>0 then execute replace(d,old,'gestlok_chat_private.wai_turno_vigente(w.habilitacion_id,w.central_instancia)');end if;
  -- The same existing encrypted state RPC accepts a scoped device token but only while
  -- it holds that exact line's lease; global callers also have to hold the line.
- f:='public.gestlok_chat_wai_auth(text,uuid,uuid,text,text,text[],jsonb)'::regprocedure;d:=pg_get_functiondef(f);
+ f:='public.gestlok_chat_wai_auth(text,uuid,uuid,text,text,text[],jsonb)'::regprocedure;d:=replace(pg_get_functiondef(f),chr(13)||chr(10),chr(10));
  old:='if not found then return null;end if;'||chr(10)||' if not exists(select 1 from gestlok_chat_private.wai_central_lineas() a where a.id=p_id) then return null;end if;';
  new:='if not found and not exists(select 1 from gestlok_chat_private.wai_respaldo_turnos t join gestlok_chat_private.wai_respaldo_dispositivos d on d.id=t.dispositivo_id and d.token_hash=gestlok_chat_private.wai_respaldo_hash(p_clave) and d.aprobado and d.revocado_at is null where t.habilitacion_id=p_id and t.instancia=p_instancia and t.vence_at>clock_timestamp()) then return null;end if;'||chr(10)||
  ' if not exists(select 1 from gestlok_chat_private.wai_sesiones w where w.habilitacion_id=p_id and w.central_instancia=p_instancia and gestlok_chat_private.wai_turno_vigente(p_id,p_instancia)) then return null;end if;';

@@ -23,7 +23,7 @@ window.supabase={createClient(){return{auth:{
 })[name]}}}}};`;
 describe('WAI · pedidos y avisos en navegador',()=>{
  for(const width of [375,1280]){
-  it('muestra pedido pendiente y un aviso por ciclo a '+width+'px',()=>{
+  it('muestra 30 pedidos y un aviso agrupado a '+width+'px',()=>{
    cy.viewport(width,800);
    cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
    cy.visit('/wai/?local=mi-gusto-munro',{onBeforeLoad(win){
@@ -39,15 +39,15 @@ describe('WAI · pedidos y avisos en navegador',()=>{
    }});
    cy.contains('button','Activar avisos').click();
    cy.window().then(win=>{
-    win.mockChats=[{id:'pedido1',cliente:'Cliente de ensayo',mensajes:[],ciclo_activo:'ciclo1',pedido_pendiente:true,modalidad_detectada:'retiro',ficha:{estado:'pendiente'},pedidos:[]}];
+    win.mockChats=Array.from({length:30},(_,i)=>({id:'pedido'+i,cliente:'Cliente de ensayo '+i,mensajes:[],ciclo_activo:'ciclo'+i,pedido_pendiente:true,modalidad_detectada:'retiro',ficha:{estado:'pendiente'},pedidos:[]}));
     win.document.dispatchEvent(new win.Event('visibilitychange'));
    });
-   cy.get('.wai-order-notice',{timeout:12000}).should('be.visible').and('contain','1 pedido para confirmar');
+   cy.get('.wai-order-notice',{timeout:12000}).should('be.visible').and('contain','30 pedidos para confirmar');
    cy.window().its('waiNotices').should('have.length',1);
    cy.window().then(win=>{win.document.dispatchEvent(new win.Event('visibilitychange'));
     expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);});
-   cy.contains('button','Ver pedido').click();
-   cy.get('.wai-board-card.pending').should('contain','Cliente de ensayo');
+   cy.contains('button','Ver pedidos').click();
+   cy.get('.wai-board-card.pending').should('have.length',30).and('contain','Cliente de ensayo 29');
    cy.window().its('waiNotices').should('have.length',1);
   });
  }
