@@ -34,6 +34,8 @@ begin
  if exists(select 1 from gestlok_chat_private.sucursales where id=s and (activa or direccion<>'' or datos_transferencia<>'')) then raise exception 'private settings copied';end if;
  if not exists(select 1 from jsonb_array_elements(public.gestlok_chat_wai_admin_organizacion()) x where x->>'tenant'=t::text and x->>'responsable'='Dueña prueba') then raise exception 'owner missing';end if;
  if not exists(select 1 from jsonb_array_elements(public.gestlok_chat_local_account_admin('listar')) x where x->>'user_id'=u::text and x->>'numero'='+12025550108') then raise exception 'phone/account mismatch';end if;
+ -- Use the active trial branch for price editing; the template source can be a disabled WAI line.
+ select id into source from gestlok_chat_private.sucursales where slug='mi-gusto-torcuato';
  -- A price with no printed photo can be saved without manufacturing images.
  select f.id,f.precio into articulo,precio_previo from gestlok_chat_private.wai_menu_filas(source) f
  where f.visible and f.grupo_id is null and f.precio>0 and f.nombre ilike 'Coca Cola%' and jsonb_array_length(gestlok_chat_private.wai_precio_fotos(marca,source,f.id,f.precio,'empresa'))=0 limit 1;
