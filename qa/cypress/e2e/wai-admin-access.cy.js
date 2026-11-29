@@ -3,7 +3,7 @@ const adminMock=`
 window.accessCalls=[];window.accessAccounts=[];
 const stores=[{tenant:'empresa-a',local_id:'munro',id:'s-munro',slug:'mi-gusto-munro',empresa:'Mi Gusto',nombre:'Munro',rubro:'gastronomia',activo:true,numeros:[]},{tenant:'empresa-a',local_id:'torcuato',id:'s-torcuato',slug:'mi-gusto-torcuato',empresa:'Mi Gusto',nombre:'Torcuato',rubro:'gastronomia',activo:true,numeros:[]}];
 window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),getSession:async()=>({data:{session:{user:{id:'ficticio'}}}}),onAuthStateChange(){}},
-functions:{invoke:async(name,{body})=>{window.accessCalls.push(body);if(body.action==='create'){const account={user_id:'fake-user',username:body.username,tenant_id:body.tenant,local_id:body.local_id,plan:body.plan,enabled:true,email:body.email,numero:body.phone};window.accessAccounts.push(account);return {data:{ok:true,...account}};}return {data:{ok:true}};}},
+functions:{invoke:async(name,{body})=>{window.accessCalls.push(body);if(body.action==='create'){const account={user_id:'fake-user-'+body.local_id,username:body.username,tenant_id:body.tenant,local_id:body.local_id,plan:body.plan,enabled:true,email:body.email,numero:body.phone};window.accessAccounts.push(account);return {data:{ok:true,...account}};}return {data:{ok:true}};}},
 rpc:async(n,a={})=>{
  if(n==='gestlok_chat_local_account_admin'){if(a.p_accion==='listar')return {data:window.accessAccounts};window.accessCalls.push(a);return {data:{ok:true}};}
  if(n==='gestlok_chat_wai_portal_inicio')return {data:{administradora:true,locales:[]}};
@@ -24,18 +24,33 @@ describe('Administración WAI · accesos existentes',()=>{
    cy.contains('.wa-admin-access-card','Munro').find('summary').click();
    cy.contains('.wa-admin-access-card','Munro').within(()=>{
     cy.contains('label','Usuario').find('input').type('munro-demo');
-    cy.contains('label','Contraseña').find('input').type('Solo-Prueba-123',{log:false});
+    cy.contains('label','Contraseña').find('input').should('have.attr','type','password').type('Solo-Prueba-123',{log:false});
+    cy.get('button[aria-label="Mostrar contraseña"]').click();
+    cy.contains('label','Contraseña').find('input').should('have.attr','type','text');
+    cy.get('button[aria-label="Ocultar contraseña"]').click();
+    cy.contains('label','Contraseña').find('input').should('have.attr','type','password');
+    cy.contains('label','WhatsApp (opcional').find('input').should('not.have.attr','required');
     cy.contains('button','Crear usuario y contraseña').click();
    });
    cy.contains('.wa-admin-access-card','Munro').should('contain','Acceso habilitado').and('contain','munro-demo');
    cy.contains('.wa-admin-access-card','Munro').within(()=>{
-    cy.contains('label','Nueva contraseña').find('input').type('Nueva-Prueba-456',{log:false});
+    cy.contains('label','Nueva contraseña').find('input').should('have.attr','type','password').type('Nueva-Prueba-456',{log:false});
+    cy.get('button[aria-label="Mostrar contraseña"]').click();
+    cy.contains('label','Nueva contraseña').find('input').should('have.attr','type','text');
     cy.contains('button','Cambiar contraseña').click();
     cy.contains('Contraseña actualizada.').should('be.visible');
+    cy.contains('label','Nueva contraseña').find('input').should('have.attr','type','password').and('have.value','');
    });
-   cy.window().then(w=>{expect(w.accessCalls[0]).to.include({tenant:'empresa-a',local_id:'munro',phone:null});expect(w.accessCalls[1]).to.include({action:'reset_password',user_id:'fake-user'});expect(w.document.documentElement.scrollWidth).to.be.at.most(w.innerWidth);});
+   cy.window().then(w=>{expect(w.accessCalls[0]).to.include({tenant:'empresa-a',local_id:'munro',phone:null});expect(w.accessCalls[1]).to.include({action:'reset_password',user_id:'fake-user-munro'});expect(w.document.documentElement.scrollWidth).to.be.at.most(w.innerWidth);});
    cy.contains('button','Ver todos los locales').click();
-   cy.contains('.wa-admin-access-card','Torcuato').should('contain','Sin usuario');
+   cy.contains('.wa-admin-access-card','Torcuato').should('contain','Sin usuario').find('summary').click();
+   cy.contains('.wa-admin-access-card','Torcuato').within(()=>{
+    cy.contains('label','Usuario').find('input').type('torcuato-demo');
+    cy.contains('label','Contraseña').find('input').type('Otra-Prueba-789',{log:false});
+    cy.contains('button','Crear usuario y contraseña').click();
+   });
+   cy.contains('.wa-admin-access-card','Torcuato').should('contain','Acceso habilitado').and('contain','torcuato-demo');
+   cy.window().then(w=>{expect(w.accessCalls[2]).to.include({action:'create',tenant:'empresa-a',local_id:'torcuato',phone:null});expect(w.accessAccounts).to.have.length(2);});
    cy.contains('button','Sincronización').click();
    cy.contains('Respaldo autónomo pendiente de publicación').should('be.visible');
    cy.contains('Descargar acceso del local').should('not.exist');
