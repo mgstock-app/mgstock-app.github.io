@@ -105,7 +105,7 @@ function transportFor(s){
  };
 }
 const log=msg=>console.log('[WAI Central] '+msg);
-const create=s=>createSession({id:s.id,number:s.number,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
+const create=s=>createSession({id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
 const central=config.central?createCentral({inventory:action=>remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:action}),create,log}):null;
 const sessions=central?[]:config.sessions.map(create);
@@ -118,7 +118,7 @@ if(config.entorno==='produccion'){
 }
 const tick=()=>central?central.tick():Promise.allSettled(sessions.map(s=>s.tick()));
 let stopping=false;
-const timer=setInterval(()=>void tick(),5000);
+const timer=setInterval(()=>void tick(),4000);
 async function stop(){if(stopping)return;stopping=true;clearInterval(timer);if(central)await central.close();else await Promise.allSettled(sessions.map(s=>s.close()));process.exit(0);}
 process.on('SIGINT',()=>void stop());process.on('SIGTERM',()=>void stop());
 await tick();

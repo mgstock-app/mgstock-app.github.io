@@ -1,10 +1,19 @@
 // Connection management; optional bounded test transport runs only after a verified heartbeat.
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
-export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{}}){
+export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0;
+  let publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
   const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
+  // QR and real open events should not wait an entire heartbeat to reach the panel.
+  function publishSoon(){
+    if(!immediate||closed)return;
+    publishPending=true;
+    if(busy||publishScheduled)return;
+    publishScheduled=true;
+    queueMicrotask(()=>{publishScheduled=false;if(!closed&&publishPending)void tick();});
+  }
   async function end(){epoch++;const previous=socket;socket=null;if(previous)await previous.close();}
   async function connect(reset=false){
     const current=++epoch;
@@ -13,12 +22,12 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       socket=await transport({reset,revision,onEvent:event=>{
         if(closed||current!==epoch)return;
         if(event.type==='qr'){
-          if(typeof event.qr==='string'&&event.qr.length>=16&&event.qr.length<=2048){mark('qr');qr=event.qr;qrAt=now();}
+          if(typeof event.qr==='string'&&event.qr.length>=16&&event.qr.length<=2048){mark('qr');qr=event.qr;qrAt=now();publishSoon();}
           else mark('desconectado');
         }else if(event.type==='open'){
           const key=phoneKey(event.number);
           if(key!==wanted){mark('desconectado');retryAt=Infinity;void end().catch(()=>{});return;}
-          mark('conectado');actual=event.number;attempt=0;retryAt=0;
+          mark('conectado');actual=event.number;attempt=0;retryAt=0;publishSoon();
         }else if(event.type==='close'){
           mark('desconectado');
           // Auth revoked / account mismatch / replacement: never silently force a new QR.
@@ -31,7 +40,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
   }
   async function tick(){
     if(closed||busy)return;
-    busy=true;
+    busy=true;publishPending=false;
     try{
       // A control heartbeat is not proof of a live WhatsApp connection.
       if(state==='conectado'&&typeof socket?.verify==='function'){
@@ -59,11 +68,19 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       }else if(state==='desconectado'&&now()>=retryAt){
         await end();await connect(false);
       }
-      if(state==='conectado'&&report.p_estado==='conectado'&&report.p_revision===revision)await socket?.pilotTick?.(revision);
+      if(state==='conectado'&&report.p_estado==='conectado'&&report.p_revision===revision){
+        // The per-line transport serializes its own jobs. A slow send must not
+        // block the verified heartbeat or discovery of a different line.
+        const current=socket,rev=revision;
+        if(current&&pilotWork?.socket!==current){
+          const task={socket:current};pilotWork=task;
+          void Promise.resolve().then(()=>{if(!closed&&socket===current&&revision===rev&&state==='conectado')return current.pilotTick?.(rev);}).catch(()=>{}).finally(()=>{if(pilotWork===task)pilotWork=null;});
+        }
+      }
     }catch{
       // If control cannot be reached, close the transport rather than leave an unmanaged account.
       mark('sin_senal');revision=null;await end().catch(()=>{});logger('Sin acceso al control remoto; sesión pausada hasta nueva comprobación.');
-    }finally{busy=false;}
+    }finally{busy=false;if(publishPending)publishSoon();}
   }
   async function close(){closed=true;mark('sin_senal');await end();}
   return {tick,close,state:()=>state};

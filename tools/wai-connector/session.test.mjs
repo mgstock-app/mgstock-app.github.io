@@ -92,3 +92,22 @@ test('carga simulada: diez sesiones, 60 ciclos, caída parcial y reconexión ais
  assert.equal(sessions[5].actions.filter(v=>v[0]==='start').length,1);
  await Promise.all(sessions.map(v=>v.s.close()));
 });
+
+test('QR y apertura confirmada se publican por evento, aunque no llegue otro heartbeat',async()=>{
+ const reports=[];let onEvent,verificaciones=0,resolve;
+ const s=createSession({id:'quick-qr',number:'+5491100000001',immediate:true,exchange:async p=>{
+  reports.push(p);resolve?.();return {habilitada:true,numero:'+5491100000001',revision:'r',orden:'reconectar'};
+ },transport:async opts=>{onEvent=opts.onEvent;return {verify:async()=>{verificaciones++;return true;},close:async()=>{}};}});
+ await s.tick();
+ const qr=new Promise(r=>{resolve=r;});onEvent({type:'qr',qr:'fake-transport-qr-1234567890'});await qr;await new Promise(r=>setImmediate(r));
+ assert.equal(reports.at(-1).p_estado,'qr');assert.match(reports.at(-1).p_qr,/fake-transport/);
+ const opened=new Promise(r=>{resolve=r;});onEvent({type:'open',number:'+5491100000001'});await opened;await new Promise(r=>setImmediate(r));
+ assert.equal(reports.at(-1).p_estado,'conectado');assert.equal(verificaciones,1);await s.close();
+});
+test('un envío lento no bloquea la señal verificada de la línea',async()=>{
+ let event,finish,pilots=0;const reports=[];
+ const slow=new Promise(r=>{finish=r});
+ const s=createSession({id:'slow-send',number:'+5491100000001',exchange:async p=>{reports.push(p);return {habilitada:true,numero:'+5491100000001',revision:'r',orden:'reconectar'};},transport:async o=>{event=o.onEvent;return {verify:async()=>true,close:async()=>{},pilotTick:async()=>{pilots++;await slow;}};}});
+ await s.tick();event({type:'open',number:'+5491100000001'});await s.tick();await s.tick();
+ assert.equal(reports.length,3);assert.equal(reports.at(-1).p_estado,'conectado');assert.equal(pilots,1);finish();await s.close();
+});
