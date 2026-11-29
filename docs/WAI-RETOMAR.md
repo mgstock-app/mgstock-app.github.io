@@ -1,6 +1,6 @@
 # GESTLOK WAI · cómo retomar sin repetir trabajo
 
-Estado al **29/11/2026, 12:35 (hora de Argentina)**. Este documento reemplaza cualquier resumen anterior de los PR #651, #676, #677 y #678.
+Estado al **29/11/2026, 13:45 (hora de Argentina)**. Este documento reemplaza cualquier resumen anterior de los PR #651, #676, #677 y #678.
 
 Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato). No se conecta WhatsApp de Mi Gusto Munro ni de Don Torcuato, no se hace la prueba de 30 pedidos simultáneos, no se envían mensajes a clientes reales, no se generan gastos y no se tocan otros módulos de GESTLOK.
 
@@ -36,30 +36,71 @@ Qué cambió con #679:
 - Fusionado en main `cac6a2c` (squash). Publish y sincronización en verde.
 - Funciones: clic derecho (PC), pulsación prolongada (Android/iOS; si se desliza se cancela) y tecla Menú/Shift+F10. Permite archivar, desarchivar y eliminar, con confirmación dentro del panel. Solo oculta la conversación en la bandeja de esa sucursal; no borra mensajes ni pedidos. Un mensaje nuevo del cliente la vuelve a mostrar. Si hay un pedido abierto o un reclamo sin resolver, las opciones se bloquean. Solo pueden usarla los niveles `gestionar` y `configurar`.
 
-## 3. En borrador: PR #651 (instaladores Windows y Android, arranque automático, segundo plano, recuperación)
+## 3. PR #651: instaladores listos para la prueba física (borrador hasta aprobarla)
 
-- Rama `codex/wai-respaldo-local-windows`, head `45163ce`, ya incluye main `13fd6b4`. El panel ya está en main (por #679); el PR conserva el conector (`tools/wai-connector/**`), los workflows, `entornos/sql/wai-respaldo-local.sql` (aplicado solo en Prueba, flags en false) y sus tests.
-- CI de `45163ce` en verde:
-  - Windows: compilación, instalación, arranque al iniciar sesión, bloqueos de supervisor y trabajador tras caída, desinstalación.
-  - Android: APK arm64-v8a/x86_64, emulador Android 35, Node, transporte y cifrado, sin vincular WhatsApp.
-  - Cypress completo.
-  - Tests del conector y de WAI: 83/83 en local.
-- Versión previa `wai-local-ensayo`, que actualiza cada push de la rama:
-  - `GESTLOK-WAI-ENSAYO-Windows.exe`: SHA-256 `97a7cb6e…3a18349`, empieza con `MZ`.
-  - `GESTLOK-WAI-ENSAYO-Android.apk`: SHA-256 `7dc8c690…2c70e0a2`, ZIP válido con libs arm64.
-  - `SHA256SUMS-*.txt`.
-  - Firma Android de **prueba efímera**; no sirve para distribución.
-- **Falta, y requiere a la dueña o un equipo físico (no se puede hacer desde la nube):**
-  1. Android físico ARM64: instalar el APK de ensayo, pantalla apagada, datos móviles, reinicio del teléfono, línea de WhatsApp **de ensayo**, envío y recepción de texto y multimedia.
-  2. PC Windows real con línea de ensayo. Actualizar los conectores centrales (PC y teléfono) con el protocolo de turno. Ensayar corte de luz y de red, recuperación, aislamiento entre los dos locales y revocación.
-  3. Firma Android persistente: crear un keystore privado y guardarlo como secreto del repo. Hacer un build de distribución que nunca incluya claves centrales.
-  4. iOS Safari: agregar a inicio, iniciar sesión y ver pedidos.
-  5. Recién después: aplicar `entornos/sql/wai-respaldo-local.sql` en producción, publicar `wai-local-v1` y activar los flags Windows y Android por separado.
-- Mientras tanto: **no fusionar** (pide pruebas físicas).
+Un **instalador general** por plataforma. Cada local, el actual y los que se sumen, lo descarga desde **su** WAI → Ajustes → Sincronización y descarga. El código que genera ese local (vence a los 10 minutos y sirve una vez) hace que el equipo sincronice **solo esa sucursal**. El interruptor del respaldo es general (`wai_respaldo_control`), así que al habilitarlo aparece para todos los locales, también los nuevos, sin tocar nada por local.
+
+**Windows:** `GESTLOK-WAI.exe` (comercial) y `GESTLOK-WAI-ENSAYO-Windows.exe` (ensayo).
+- Incluye Node, dependencias y el lanzador `GESTLOK-WAI-Respaldo.exe` (C#/.NET Framework 4, viene con Windows 10/11).
+- No hay que instalar nada más ni usar comandos.
+- Al terminar la instalación se abre la ventana «Vincular esta PC»: se pega el código y se pone el nombre de la PC.
+- El código viaja por stdin, nunca por la línea de comandos.
+- Accesos en el menú Inicio: «Vincular esta PC», «Estado del respaldo» (iniciar ahora, abrir panel, desvincular) y «Abrir panel WAI».
+- Inicio automático oculto al entrar a Windows desde la carpeta Inicio, sin VBScript ni consola.
+- Supervisor más conector con bloqueos del sistema: no se duplican y se recuperan solos tras una caída.
+- La edición de ensayo solo acepta códigos de Prueba (`T-`) y tiene AppId y carpeta propios.
+
+**Android:** `GESTLOK-WAI-Android.apk` (comercial, paquete `ar.com.gestlok.wai.backup`) y `GESTLOK-WAI-ENSAYO-Android.apk` (paquete `ar.com.gestlok.wai.backup.ensayo`, solo Prueba, firma efímera).
+- Node y las dependencias van dentro del APK; no se usa Termux.
+- Servicio visible con inicio al encender (BOOT_COMPLETED) y reintento cada 10 s.
+- Pide permitir el uso de batería en segundo plano.
+- La edición comercial se firma con la **clave permanente**. Su huella pública está en `tools/wai-connector/android/release-cert.sha256` (`216ab7f0…cd3667`); si la firma no coincide, la compilación falla.
+- Secretos del repositorio: `ANDROID_KEYSTORE_B64` y `ANDROID_KEYSTORE_PASS`. Los carga la dueña; esta sesión no puede escribir secretos. La dueña tiene una copia de la clave.
+
+**CI (`wai-local-windows.yml` y `wai-local-android.yml`), las dos ediciones en cada push:**
+- Windows:
+  - Instala en silencio y revisa los archivos y los entornos: el ensayo solo tiene `prueba`; el comercial, `produccion` y `prueba`.
+  - Busca credenciales privadas en el paquete (`scan-secrets.mjs`: JWT que no sean anon, `sb_secret_`, llaves PEM).
+  - Verifica el acceso de inicio y que un equipo sin vincular no arranque nada.
+  - Con un perfil de Prueba falso (el servidor lo rechaza): inicio oculto, sin duplicados, el conector vuelve solo tras matarlo, detención, desinstalación limpia.
+- Android:
+  - Entornos, ausencia de credenciales y firma.
+  - Emulador Android 35 con verificación del runtime y reinicio real.
+- El ensayo se publica en la versión previa `wai-local-ensayo`. Incluye:
+  - `GESTLOK-WAI-ENSAYO-Windows.exe`.
+  - `GESTLOK-WAI-ENSAYO-Android.apk`.
+  - `GESTLOK-WAI-Conector-central-ENSAYO.zip`: el conector central con el reparto de claves por línea; hace falta en la PC o el teléfono central de la administradora.
+  - Los archivos `SHA256SUMS-*`.
+
+**Prueba física (la hace la dueña, con una línea de WhatsApp de ENSAYO, nunca Munro ni Torcuato):**
+1. Conector central de **Prueba**: reemplazar los archivos de la carpeta del conector por los de `GESTLOK-WAI-Conector-central-ENSAYO.zip`, sin borrar `node_modules` ni las sesiones, y abrir `INICIAR-WAI.cmd`.
+2. Portal de Prueba (administración): «Habilitar respaldo local» y, si corresponde, «Habilitar respaldo Android».
+3. En la sucursal de ensayo, Ajustes → Sincronización y descarga:
+   - **PC:** «Windows · ensayo (.exe)» → instalar → «Vincular esta PC» con el «Código para PC Windows».
+   - **Celular:** «Android · ensayo (.apk)» → instalar → «Vincular teléfono» con el «Código para Android», permitir notificaciones y batería sin restricciones.
+4. Aprobar cada equipo en el portal y comprobar en WAI que figure «En espera».
+5. Ensayos:
+   - Cerrar el conector central: la PC del local debe pasar a «Atendiendo» en menos de un minuto.
+   - Apagar la PC del local: atiende el Android.
+   - Volver a encender: retoma el central o la PC.
+   - Android con pantalla apagada y con datos móviles.
+   - Reiniciar el teléfono y la PC: vuelven solos.
+   - Cortar el wifi y volver a conectarlo.
+   - Mensajes de texto e imagen.
+   - Revocar un equipo: deja de atender.
+   - Otra sucursal de ensayo no ve ni atiende líneas ajenas.
+   - iPhone: Safari → Agregar a inicio → iniciar sesión y ver pedidos.
+
+**Publicación comercial (solo si la prueba física se aprueba), en este orden:**
+1. Marcar #651 como listo y fusionarlo (squash) después de su CI en verde.
+2. Aplicar `entornos/sql/wai-respaldo-local.sql` en producción, con el OK de la dueña. Es idempotente y deja los flags en false. Verificar que `wai_piloto_entorno.habilitado` sea true en producción.
+3. Actions → «WAI · instalador Windows por sucursal» y «WAI · instalador Android por sucursal» → Run workflow en `main` con `publicar` y `confirmacion = prueba-fisica-aprobada`. Eso crea `wai-local-v1/GESTLOK-WAI.exe` y `wai-local-android-v1/GESTLOK-WAI-Android.apk`, las URLs que ya usa el panel de producción. Android se niega a publicar sin firma permanente.
+4. Actualizar el conector central de producción (PC y teléfono) con el código de main.
+5. Portal de producción: «Habilitar respaldo local»; después, por separado, «Habilitar respaldo Android». Desde ese momento cada local ve sus descargas y sus códigos.
 
 ## 4. Issue #676
 
-La descarga quedó corregida y publicada con #679. El resto del issue (instalador final y respaldo autónomo en producción) depende del punto 3. Dejar el issue abierto.
+La descarga quedó corregida y publicada con #679. Los instaladores autónomos están en el punto 3: listos y verificados en CI, pendientes de la prueba física. Cerrar el issue cuando se publique `wai-local-v1`.
 
 ## 5. Verificaciones hechas (29/11)
 
