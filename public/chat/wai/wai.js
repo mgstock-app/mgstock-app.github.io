@@ -906,7 +906,13 @@ function orderBoardCard(e,now){
   node('div',{class:'wai-board-card-head'},node('div',{},node('h3',{},e.code+' · '+name),node('small',{},(e.date?(isPending?'Ingresó ':'Confirmado ')+scheduledLabel(e.date):'')+(e.date?' · ':'')+orderBoardAge(e.date,now))),button('Ver chat',()=>selection(c.id),'wai-board-chat-link',{'aria-label':'Ver chat de '+name})),
   node('div',{class:'wai-board-tags'},node('span',{class:'wai-board-mode'},mode),e.scheduled?node('span',{class:'wai-board-scheduled'},'Programado · '+scheduledLabel(f.programado_para)):null,!e.active?node('span',{class:'wai-board-history'},'Historial'):null),
   node('ul',{class:'wai-board-items'},...detail),
-  node('div',{class:'wai-board-details'}, node('div',{},node('b',{},'Pago: '),payment),e.mode==='delivery'?node('div',{},node('b',{},'Dirección: '),f.direccion||'A confirmar',f.entrecalles?' · Entre '+f.entrecalles:null):null,f.demora?node('div',{},node('b',{},'Demora: '),f.demora):null),
+  node('div',{class:'wai-board-details'},
+   node('div',{},node('b',{},'WhatsApp: '),c.cliente||'No informado'),
+   node('div',{},node('b',{},'Pago: '),payment),
+   e.mode==='delivery'?node('div',{},node('b',{},'Dirección: '),f.direccion||'A confirmar',f.entrecalles?' · Entre '+f.entrecalles:null):null,
+   f.demora?node('div',{},node('b',{},'Demora: '),f.demora):null,
+   f.subtotal!=null?node('div',{},node('b',{},'Subtotal: '),orderMoney(f.subtotal)):null,
+   e.mode==='delivery'&&f.envio!=null?node('div',{},node('b',{},'Envío: '),f.envio===0?'Sin cargo':orderMoney(f.envio)):null),
   node('div',{class:'wai-board-total'},node('span',{},'Total'),node('strong',{},orderMoney(f.total))),
   isPending||isPrep?button(boardBusyKey===e.key?'Guardando…':actionLabel,()=>void runBoardAction(e.key,action),'btn primary wai-board-action',{disabled:!!reason,'data-board-action':e.key+':'+action}):node('div',{class:'wai-board-complete'},'✓ '+statusLabel),
   reason?node('p',{class:'wai-board-note'},reason):null,
@@ -924,7 +930,7 @@ function renderOrderBoard(force=false){
  if(!boardLoaded||boardError){orderBoardSummary.textContent=boardError?'No se pudo actualizar el listado. No se muestran datos sin verificar.':'Cargando pedidos…';orderBoardGrid.replaceChildren();boardSignature='';return;}
  const visible=filterOrderBoard(entries,{period:orderBoardPeriod.value,mode:orderBoardMode.value,state:orderBoardState.value,query:orderBoardSearch.value,now});
  orderBoardSummary.textContent=visible.length+' pedido'+(visible.length===1?'':'s')+' · '+count+' pendiente'+(count===1?'':'s')+' de aceptar en este local.';
- const sig=JSON.stringify([orderBoardState.value,Math.floor(now/60000),orderBusy,boardBusyKey,visible.map(e=>[e.key,e.code,e.group,e.state,e.mode,e.date,e.active,e.future,e.blocked,e.scheduled,e.ficha,e.notice,displayName(e.chat),e.chat.pedido_texto,e.chat.alerta_sync,orderBoardActionReason(e)])]);
+ const sig=JSON.stringify([orderBoardState.value,Math.floor(now/60000),orderBusy,boardBusyKey,visible.map(e=>[e.key,e.code,e.group,e.state,e.mode,e.date,e.active,e.future,e.blocked,e.scheduled,e.ficha,e.notice,displayName(e.chat),e.chat.cliente,e.chat.pedido_texto,e.chat.alerta_sync,orderBoardActionReason(e)])]);
  if(!force&&sig===boardSignature)return;
  boardSignature=sig;
  const focusKey=document.activeElement?.dataset?.boardAction;
