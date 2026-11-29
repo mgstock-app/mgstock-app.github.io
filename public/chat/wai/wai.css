@@ -336,6 +336,8 @@ a{color:#087a98}
 .wa-admin-create .wa-admin-access-form{max-width:none}
 .wa-admin-create .actions{flex-wrap:wrap}
 
+.wai-ready-notice{background:#def3e8;border-bottom-color:#25815a;color:#12543a}
+
 /* Alta de local: mostrar u ocultar la contraseña sin enviar el formulario. */
 .wa-admin-create .wa-admin-password{position:relative}
 .wa-admin-create .wa-admin-password input:not([type=checkbox]){padding-right:50px;min-height:44px}

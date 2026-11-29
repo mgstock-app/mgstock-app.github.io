@@ -23,7 +23,7 @@ const node=(tag,attrs={},...children)=>{
 const button=(text,fn,cls='btn',attrs={})=>node('button',{type:'button',class:cls,onclick:fn,...attrs},text);
 const brand=subtitle=>node('div',{class:'brand'},node('img',{src:'/chat/gestlok-monograma.svg',alt:''}),node('div',{},node('strong',{},'GESTLOK ',node('span',{},'WAI')),node('small',{},subtitle||'Espacio de atención')));
 const time=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-const labels={sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
+const labels={pendiente_aceptacion:'Pendiente de aceptación del titular',sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
 const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'access'},brand(),node('h1',{},title),node('p',{},msg),...extra));
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
 let sb;
@@ -34,7 +34,7 @@ let sessionLocal=null,portal=null,rows=[],chats=[],selected=null,claimed=false,r
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
-let orderAlertHost,orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
+let orderAlertHost,readyOrderAlertHost,orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),lastReadyAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
 let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,textarea,send,overlay,drawerBody,drawerTitle,drawerStatus;
 let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=null,riesgo=null,riesgoBusy=false;
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
@@ -388,7 +388,7 @@ function startAdminHealth(host,mine,central,onSnapshot=()=>{}){
        try{await rpc('admin_whatsapp_premium',{p_accion:'estado',p_id:r.id,p_habilitada:!r.habilitada});actionStatus.textContent='Estado guardado. Comprobando la señal…';}
        catch(e){actionStatus.textContent=e.message;}finally{actionBusy=false;last='';void refreshNow();}
      },'btn'):null,
-     href?node('a',{class:'btn',href},healthy?'Ver vinculación':'Vincular / revisar QR'):null));
+     href?node('a',{class:'btn',href},healthy?'Ver vinculación':r.estado==='pendiente_aceptacion'?'Revisar requisitos de vinculación':'Vincular / revisar QR'):null));
    }));
   }catch{if(visible()){onSnapshot([],false);fail=true;last='';label.className='wai-health-warn';label.textContent='No pudimos comprobar la señal. No se asume que los locales están conectados.';list.replaceChildren();paintLatency([],null);}}
   finally{busy=false;}
@@ -448,6 +448,7 @@ function renderShell(){
  document.title=label+' · GESTLOK WAI';
  notice=node('div',{class:'notice',role:'status'},'Verificando WhatsApp…');
  orderAlertHost=node('section',{class:'wai-order-notice',role:'status','aria-live':'polite',hidden:true});
+ readyOrderAlertHost=node('section',{class:'wai-order-notice wai-ready-notice',role:'status','aria-live':'polite',hidden:true});
  orderAlertButton=button(orderAlertsEnabled()?'🔔 Avisos ON':'🔔 Activar avisos',()=>void toggleOrderAlerts(),'toolbar-btn',{'aria-pressed':String(orderAlertsEnabled()),title:'Avisos de pedidos en esta computadora'});
  search=node('input',{class:'search',type:'search',placeholder:'Buscar conversación', 'aria-label':'Buscar conversación',oninput:()=>renderList()});
  list=node('div',{class:'chat-list','aria-label':'Conversaciones'});
@@ -465,7 +466,7 @@ function renderShell(){
   orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
   button('⚙ Ajustes',()=>openDrawer('config'),'toolbar-btn',{'aria-label':'Configuración del local',title:'Configuración'}),
-  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost),
+  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost,readyOrderAlertHost),
   node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
    node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose)),overlay);
  shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
@@ -483,9 +484,15 @@ function pendingOrderAlerts(list){
   &&(!c.ficha||c.ficha.estado==='pendiente'))
   .map(c=>({id:c.id,key:c.id+':'+(c.ciclo_activo||'')+':'+(c.ficha?.id||''),scheduled:!!c.ficha?.programado_para&&Date.parse(c.ficha.programado_para)>Date.now()}));
 }
+// Las notificaciones de retiro toman el estado guardado del pedido, no el texto del chat.
+function readyOrderAlerts(list,now=Date.now()){
+ return list.filter(c=>!c.cerrado_at).flatMap(c=>(c.pedidos||[])
+  .filter(o=>o.id&&o.modalidad==='retiro'&&o.estado==='listo'&&!o.atencion_finalizada_at&&Date.parse(o.creado_at)>now-14400000)
+  .map(o=>({id:c.id,key:c.id+':'+o.id})));
+}
 function orderAlertsEnabled(){try{return !!orderAlertScope&&localStorage.getItem(orderAlertScope)==='1';}catch{return false;}}
 function resetOrderAlerts(){
- lastOrderAlerts=new Set();orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;orderAlertButton=null;
+ lastOrderAlerts=new Set();lastReadyAlerts=new Set();orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;readyOrderAlertHost=null;orderAlertButton=null;
  if(orderAudio){void orderAudio.close().catch(()=>{});orderAudio=null;}
 }
 async function toggleOrderAlerts(){
@@ -502,22 +509,26 @@ function ringOrderAlert(){
  if(orderAudio?.state!=='running')return;
  try{for(const [i,hz] of [660,880,990].entries()){const oscillator=orderAudio.createOscillator(),gain=orderAudio.createGain(),start=orderAudio.currentTime+i*.18;oscillator.frequency.value=hz;gain.gain.setValueAtTime(.12,start);gain.gain.exponentialRampToValueAtTime(.001,start+.17);oscillator.connect(gain);gain.connect(orderAudio.destination);oscillator.start(start);oscillator.stop(start+.18);}}catch{}
 }
-function desktopOrderAlert(count){
+function desktopOrderAlert(count,kind='pending'){
  if(typeof Notification==='undefined'||Notification.permission!=='granted')return;
- const title='GESTLOK WAI · Pedido para confirmar',body=count===1?'Hay un pedido nuevo. Abrí WAI para revisarlo.':'Hay '+count+' pedidos nuevos. Abrí WAI para revisarlos.';
- try{const n=new Notification(title,{body,tag:'gestlok-wai-order:'+slug,icon:'/chat/gestlok-monograma.svg'});n.onclick=()=>{window.focus();n.close();};}catch{
-  if(appRoute&&navigator.serviceWorker?.controller)void navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,tag:'gestlok-wai-order:'+slug,icon:'/chat/gestlok-monograma.svg',data:{local:slug}})).catch(()=>{});
+ const ready=kind==='ready',title=ready?'GESTLOK WAI · Pedido listo para retirar':'GESTLOK WAI · Pedido para confirmar',body=ready?(count===1?'Hay un pedido listo para retirar. Abrí WAI para verlo.':'Hay '+count+' pedidos listos para retirar. Abrí WAI para verlos.'):(count===1?'Hay un pedido nuevo. Abrí WAI para revisarlo.':'Hay '+count+' pedidos nuevos. Abrí WAI para revisarlos.'),tag='gestlok-wai-order:'+slug+(ready?':ready':'');
+ try{const n=new Notification(title,{body,tag,icon:'/chat/gestlok-monograma.svg'});n.onclick=()=>{window.focus();n.close();};}catch{
+  if(appRoute&&navigator.serviceWorker?.controller)void navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,tag,icon:'/chat/gestlok-monograma.svg',data:{local:slug}})).catch(()=>{});
  }
 }
 function updateOrderAlerts(){
- if(!orderAlertHost)return;
+ if(!orderAlertHost||!readyOrderAlertHost)return;
  const pending=pendingOrderAlerts(chats),now=new Set(pending.map(p=>p.key));
+ const ready=readyOrderAlerts(chats),nowReady=new Set(ready.map(p=>p.key));
+ const freshlyReady=orderAlertInitialized?ready.filter(p=>!lastReadyAlerts.has(p.key)):[];
  const fresh=orderAlertInitialized?pending.filter(p=>!lastOrderAlerts.has(p.key)):pending;
  // Un error de red no se considera una transición; se conserva el último snapshot exitoso.
- lastOrderAlerts=now;orderAlertInitialized=true;
+ lastOrderAlerts=now;lastReadyAlerts=nowReady;orderAlertInitialized=true;
  orderAlertHost.hidden=pending.length===0;
  orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>{if(drawerKind)closeDrawer();selection(pending.find(p=>!p.scheduled)?.id||pending[0].id);},'btn primary')]:[]));
- if(fresh.length&&orderAlertsEnabled()){ringOrderAlert();desktopOrderAlert(fresh.length);}
+ readyOrderAlertHost.hidden=ready.length===0;
+ readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'Estado registrado en este local. Revisá en el chat el aviso al cliente.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>{if(drawerKind)closeDrawer();selection(ready[0].id);},'btn primary')]:[]));
+ if((fresh.length||freshlyReady.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');}
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
 function unreadIds(c){return (c?.mensajes||[]).filter(m=>m.direccion==='entrada'&&m.leido===false).map(m=>m.id);}
@@ -824,7 +835,7 @@ async function refresh(){
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastSignature=sig;renderList();}
   renderThread();void markVisibleRead();showNotice(false);if(drawerKind==='conexion')renderConnection();
- }catch{if(mine===generation&&!destroyed){rows=[];chats=[];if(orderAlertHost)orderAlertHost.hidden=true;lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
+ }catch{if(mine===generation&&!destroyed){rows=[];chats=[];if(orderAlertHost)orderAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}}
  finally{running=false;}
 }
 function openDrawer(kind,section=''){
@@ -1267,6 +1278,8 @@ function renderConnection(){
    try{const q=window.qrcode(0,'M');q.addData(r.qr);q.make();box.append(node('img',{src:q.createDataURL(5,4),alt:'QR privado de WhatsApp', 'data-expira':r.qr_vence}),node('p',{},'Desde el WhatsApp del local: Dispositivos vinculados → Vincular un dispositivo. Escaneá este código, válido hasta '+time(r.qr_vence)+'.'));}catch{/* No QR simulado */}
   }
   if(r.habilitada&&r.preparada&&['qr','qr_vencido','desconectado'].includes(r.estado))box.append(node('div',{class:'actions'},button('Restablecer señal',()=>void connectionAction('reconectar',r.id),'btn',{disabled:connectionBusy}),button('Generar nuevo QR',()=>void connectionAction('qr',r.id),'btn primary',{disabled:connectionBusy})));
+  if(r.estado==='pendiente_aceptacion')box.append(node('p',{class:'hint'},'El titular debe aceptar la vinculación no oficial desde su cuenta. No hace falta reinstalar el servidor.'));
+  if(r.estado==='desconectado')box.append(node('p',{class:'hint'},'El servidor tiene señal, pero WhatsApp no confirma la sesión. Intentá restablecer la señal; si no vuelve, solicitá un QR nuevo.'));
   if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'El servidor central debe estar en línea para generar el QR. Si acabás de guardar el número y aceptar la vinculación, esperá unos segundos. Si la señal no vuelve, contactá a soporte GESTLOK.'));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&!r.preparada)box.append(button('Preparar y descargar configuración',()=>void prepareTrial(r),'btn primary',{disabled:connectionBusy}));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&r.preparada&&r.estado==='sin_senal')box.append(button('Reemplazar configuración privada',()=>void prepareTrial(r,true),'btn',{disabled:connectionBusy}));
