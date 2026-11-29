@@ -900,7 +900,7 @@ function orderBoardCard(e,now){
  const action=isPending?'aceptar':'listo';
  const actionLabel=isPending?(e.future?'Disponible al abrir':'Recibido y en preparación'):e.mode==='retiro'?'Listo para retirar':'Marcar en camino';
  const statusLabel=e.state==='entregado'?'Entregado':orderLabels[e.state]||e.state;
- const payment=f.pago?f.pago.replaceAll('_',' '):'A confirmar';
+ const payment=f.pago?(f.pago_nombre||f.pago.replaceAll('_',' ')):'A confirmar';
  const deliveredNotice=e.notice?messageStatus({direccion:'salida',estado:e.notice.estado,entregado:e.notice.entregado}):null;
  return node('article',{class:'wai-board-card '+e.group,'data-board-key':e.key},
   node('div',{class:'wai-board-card-head'},node('div',{},node('h3',{},e.code+' · '+name),node('small',{},(e.date?(isPending?'Ingresó ':'Confirmado ')+scheduledLabel(e.date):'')+(e.date?' · ':'')+orderBoardAge(e.date,now))),button('Ver chat',()=>selection(c.id),'wai-board-chat-link',{'aria-label':'Ver chat de '+name})),
@@ -985,7 +985,7 @@ function privateOrderSheet(c,f){
   node('small',{class:'hint'},'Solo el equipo autorizado del local puede verla.'),
   node('h3',{class:'wai-sheet-heading'},'Cliente'),row('Nombre',f.nombre),row('WhatsApp',c.cliente),node('h3',{class:'wai-sheet-heading'},'Pedido'),...itemLines,node('h3',{class:'wai-sheet-heading'},'Entrega y pago'),
   row('Modalidad',f.modalidad==='delivery'?'Delivery':f.modalidad==='retiro'?'Retiro en el local':'Pendiente'),
-  f.modalidad==='delivery'?row('Dirección',f.direccion):null,f.modalidad==='delivery'?row('Entre calles',f.entrecalles||'No indicadas'):null,row('Forma de pago',f.pago?.replaceAll('_',' ')),
+  f.modalidad==='delivery'?row('Dirección',f.direccion):null,f.modalidad==='delivery'?row('Entre calles',f.entrecalles||'No indicadas'):null,row('Forma de pago',f.pago?(f.pago_nombre||f.pago.replaceAll('_',' ')):null),
   row('Subtotal',orderMoney(f.subtotal)),row('Envío',orderMoney(f.envio)),row('Demora',f.demora),f.programado_para?row('Programado para',scheduledLabel(f.programado_para)):null,
   node('div',{class:'wai-sheet-total'},node('span',{},'TOTAL'),node('strong',{},orderMoney(f.total))),node('span',{class:'order-state'},f.estado==='pendiente'?'Esperando confirmación':f.estado==='confirmado'||f===c.pedidos?.[0]?.ficha?'Confirmado':'Completando datos')));
  return detail;
