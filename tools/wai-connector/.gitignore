@@ -1,3 +1,5 @@
 node_modules/
 config.private.json
 *.local.json
+
+equipo.private.json

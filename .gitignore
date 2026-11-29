@@ -52,3 +52,7 @@ dist-entorno/
 config.private.json
 gestlok-wai-config*.json
 .gestlok-wai-pilot/
+
+/windows-payload/
+/windows-output/
+equipo.private.json

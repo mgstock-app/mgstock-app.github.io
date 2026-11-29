@@ -24,8 +24,9 @@ export function open(key,b64,lineId,tipo,clave){
 }
 
 // call(accion,{p_tipo,p_claves,p_cambios}) → RPC gestlok_chat_wai_auth (central key + turno vigente).
-export function createRemoteStore({call,lineId,centralKey,chunk=150}){
- const key=lineKey(centralKey,lineId);
+export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=150}){
+ const key=encryptionKey??lineKey(centralKey,lineId);
+ if(!Buffer.isBuffer(key)||key.length!==32)throw Error('Clave de línea inválida');
  const check=r=>{if(!r||r.ok!==true)throw Error('Sin turno del servidor central para la sesión');return r;};
  async function get(tipo,claves){
   if(!TIPO.test(tipo))throw Error('Tipo inválido');

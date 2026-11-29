@@ -21,9 +21,9 @@ test('cada sesión recupera cortes sin pedir QR al usuario; otro comercio sigue 
  assert.equal(a.reports.at(-1).p_estado,'conectado');
  assert.equal(b.reports.at(-1).p_estado,'conectado');
  a.event({type:'close',retryable:true});
- await a.s.tick();assert.equal(a.actions.length,1);
+ await a.s.tick();assert.deepEqual(a.actions,[['start',false],['close']]);
  a.advance(2000);await a.s.tick();
- assert.deepEqual(a.actions,[['start',false],['start',false]]);
+ assert.deepEqual(a.actions,[['start',false],['close'],['start',false]]);
  assert.equal(b.s.state(),'conectado');
  a.event({type:'open',number:'+5491100000001'});await a.s.tick();
  assert.equal(a.reports.at(-1).p_estado,'conectado');
@@ -110,4 +110,45 @@ test('un envío lento no bloquea la señal verificada de la línea',async()=>{
  const s=createSession({id:'slow-send',number:'+5491100000001',exchange:async p=>{reports.push(p);return {habilitada:true,numero:'+5491100000001',revision:'r',orden:'reconectar'};},transport:async o=>{event=o.onEvent;return {verify:async()=>true,close:async()=>{},pilotTick:async()=>{pilots++;await slow;}};}});
  await s.tick();event({type:'open',number:'+5491100000001'});await s.tick();await s.tick();
  assert.equal(reports.length,3);assert.equal(reports.at(-1).p_estado,'conectado');assert.equal(pilots,1);finish();await s.close();
+});
+
+test('la cesión espera el cierre iniciado por WhatsApp y el guardado de sesión',async()=>{
+ const number='+5491100000001';
+ let notify;
+ let closed=0;
+ const saved=Promise.withResolvers();
+ const session=createSession({
+  id:'handoff',number,
+  exchange:async()=>({habilitada:true,numero:number,revision:'r',orden:'reconectar'}),
+  transport:async({onEvent})=>{
+   notify=onEvent;
+   return {close:async()=>{closed++;await saved.promise;}};
+  }
+ });
+ await session.tick();
+ notify({type:'close',retryable:true});
+ const released=session.close().then(()=>true);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(closed,1);
+ assert.equal(await Promise.race([released,Promise.resolve(false)]),false);
+ saved.resolve();
+ assert.equal(await released,true);
+});
+
+test('la cesión espera un transporte que todavía se está abriendo',async()=>{
+ const number='+5491100000001';
+ const opening=Promise.withResolvers();
+ const started=Promise.withResolvers();
+ let closed=0;
+ const session=createSession({
+  id:'opening',number,immediate:true,
+  exchange:async()=>({habilitada:true,numero:number,revision:'r',orden:'reconectar'}),
+  transport:async()=>{started.resolve();return opening.promise;}
+ });
+ const tick=session.tick();
+ await started.promise;
+ const released=session.close().then(()=>closed);
+ opening.resolve({close:async()=>{closed++;}});
+ assert.equal(await released,1);
+ await tick;
 });

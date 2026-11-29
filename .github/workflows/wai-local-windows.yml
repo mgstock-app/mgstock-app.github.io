@@ -1,0 +1,256 @@
+name: WAI · instalador Windows por sucursal
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/**'
+      - '.github/workflows/wai-local-windows.yml'
+      - 'entornos/sql/wai-windows-principal.sql'
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar el instalador COMERCIAL (solo main, después de aprobar la prueba física)'
+        type: boolean
+        default: false
+      confirmacion:
+        description: 'prueba-fisica-aprobada'
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        edicion: [ensayo, comercial]
+    env:
+      WAI_EDICION: ${{ matrix.edicion }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: 'x64'
+      - name: Pruebas de conector, vinculación y cifrado
+        run: node --test tools/wai-connector/*.test.mjs tools/wai-connector/windows/*.test.mjs
+      - name: Preparar runtime privado, lanzador gráfico y configuración pública
+        run: node tools/wai-connector/windows/build-payload.mjs windows-payload
+      - name: Dependencias fijadas en lockfile
+        working-directory: windows-payload
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Compilar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Falta Inno Setup en el runner" }
+          & $iscc "/DEdicion=$env:WAI_EDICION" "/DVersion=1.0.${{ github.run_number }}" tools/wai-connector/windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK-WAI.exe' } else { 'GESTLOK-WAI-ENSAYO.exe' }
+          Get-FileHash "windows-output/$exe" -Algorithm SHA256 | Format-List
+      - name: Instalar sin vincular ningún número y revisar el contenido
+        shell: pwsh
+        run: |
+          $exe = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK-WAI.exe' } else { 'GESTLOK-WAI-ENSAYO.exe' }
+          $folder = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK-WAI' } else { 'GESTLOK-WAI-Ensayo' }
+          $startupName = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK WAI respaldo.lnk' } else { 'GESTLOK WAI respaldo (ensayo).lnk' }
+          $proc = Start-Process -FilePath (Resolve-Path "windows-output/$exe").Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Falló instalación: $($proc.ExitCode)" }
+          $dest = Join-Path $env:LOCALAPPDATA $folder
+          foreach ($name in @('node.exe','GESTLOK-WAI-Respaldo.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','local-public-config.json','edicion.json','node_modules\@whiskeysockets\baileys\package.json')) {
+            if (-not (Test-Path (Join-Path $dest $name))) { throw "Falta $name" }
+          }
+          foreach ($old in @('VINCULAR-WAI-LOCAL.cmd','INICIAR-WAI-LOCAL.vbs','config.private.json')) {
+            if (Test-Path (Join-Path $dest $old)) { throw "No debe incluir $old" }
+          }
+          $config = Get-Content (Join-Path $dest 'local-public-config.json') -Raw | ConvertFrom-Json
+          $expected = if ($env:WAI_EDICION -eq 'comercial') { @('produccion','prueba') } else { @('prueba') }
+          $names = @($config.PSObject.Properties.Name | Sort-Object)
+          if (($names -join ',') -ne ($expected -join ',')) { throw "Entornos incorrectos: $($names -join ',')" }
+          foreach ($envName in $names) {
+            $props = $config.$envName.PSObject.Properties.Name
+            if ($props.Count -ne 2 -or $props -notcontains 'anonKey' -or $props -notcontains 'url') { throw "Configuración no pública" }
+          }
+          $check = @'
+          const c=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));for(const v of Object.values(c)){const k=JSON.parse(Buffer.from(v.anonKey.split('.')[1],'base64url'));if(k.role!=='anon'||!v.url.startsWith('https://'))process.exit(3);}
+          '@
+          & (Join-Path $dest 'node.exe') -e $check (Join-Path $dest 'local-public-config.json')
+          if ($LASTEXITCODE -ne 0) { throw "Solo se admite la clave pública" }
+          # Ninguna credencial central ni clave de servicio dentro del paquete.
+          & (Join-Path $dest 'node.exe') (Join-Path $env:GITHUB_WORKSPACE 'tools/wai-connector/scan-secrets.mjs') $dest
+          if ($LASTEXITCODE -ne 0) { throw "Credencial privada en el paquete" }
+          & (Join-Path $dest 'node.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "Runtime no ejecutable" }
+          & (Join-Path $dest 'node.exe') --check (Join-Path $dest 'connector.mjs')
+          if ($LASTEXITCODE -ne 0) { throw "Conector no válido" }
+          $startup = Join-Path ([Environment]::GetFolderPath('Startup')) $startupName
+          if (-not (Test-Path $startup)) { throw "Falta el acceso de inicio automático" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($startup).TargetPath
+          if ($target -ne (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe')) { throw "El inicio automático no apunta al lanzador: $target" }
+          $menu = Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Recurse -Filter 'Vincular esta PC.lnk'
+          if (-not $menu) { throw "Falta el acceso «Vincular esta PC»" }
+          # Sin vinculación: el lanzador termina sin iniciar ningún proceso.
+          $p = Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "El lanzador falló" }
+          Start-Sleep -Seconds 2
+          $running = @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $dest 'node.exe') })
+          if ($running.Count -ne 0) { throw "Un equipo sin vincular inició el respaldo" }
+          # Vinculación sin consola: el código viaja por stdin y solo vuelve un marcador.
+          $out = 'no-json' | & (Join-Path $dest 'node.exe') (Join-Path $dest 'local-setup.mjs') --stdin
+          if ($out -ne 'GESTLOK_PAIR_FAILED:codigo') { throw "Respuesta inesperada: $out" }
+          if ($env:WAI_EDICION -eq 'ensayo') {
+            $fake = 'P-' + ('a' * 64)
+            $out = ('{"codigo":"' + $fake + '","nombre":"CI"}') | & (Join-Path $dest 'node.exe') (Join-Path $dest 'local-setup.mjs') --stdin
+            if ($out -ne 'GESTLOK_PAIR_FAILED:entorno') { throw "El ensayo aceptó un código de producción: $out" }
+          }
+          # Los rechazos anteriores terminan con código 1 a propósito; el paso está aprobado.
+          exit 0
+      - name: Respaldo oculto · inicio automático, recuperación tras caída y detención
+        if: matrix.edicion == 'ensayo'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-Ensayo'
+          $node = Join-Path $dest 'node.exe'
+          # Perfil de equipo de Prueba con token aleatorio: el servidor lo rechaza, así que
+          # nunca recibe líneas ni contacta WhatsApp. Solo prueba los procesos locales.
+          $script = @'
+          import {saveLocalConfig} from './local-config.mjs';
+          import {newLocalIdentity} from './local-backup.mjs';
+          import {readFileSync} from 'node:fs';
+          import {randomUUID} from 'node:crypto';
+          const c=JSON.parse(readFileSync(new URL('./local-public-config.json',import.meta.url),'utf8')).prueba,i=newLocalIdentity();
+          await saveLocalConfig({...c,entorno:'prueba',local:true,deviceId:randomUUID(),sucursal:randomUUID(),token:i.token,privateKey:i.privateKey});
+          '@
+          Set-Content -Path (Join-Path $dest 'ci-perfil.mjs') -Value $script
+          & $node (Join-Path $dest 'ci-perfil.mjs'); if ($LASTEXITCODE -ne 0) { throw "No se creó el perfil de prueba" }
+          Remove-Item (Join-Path $dest 'ci-perfil.mjs')
+          # Start-Process -Wait esperaría también al respaldo, que queda corriendo a propósito.
+          $count = { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $node }).Count }
+          (Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru).WaitForExit()
+          Start-Sleep -Seconds 6
+          if ((& $count) -ne 2) { throw "Se esperaban supervisor y conector ocultos; hay $(& $count)" }
+          # Doble inicio (por ejemplo, reabrir sesión): nunca duplica el respaldo.
+          (Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru).WaitForExit()
+          Start-Sleep -Seconds 4
+          if ((& $count) -ne 2) { throw "El respaldo quedó duplicado: $(& $count)" }
+          # Caída abrupta del conector: el supervisor lo vuelve a levantar.
+          $worker = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq $node -and $_.CommandLine -match 'local-worker' } | Select-Object -First 1
+          if (-not $worker) { throw "No se encontró el conector" }
+          Stop-Process -Id $worker.ProcessId -Force
+          $ok = $false
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 2
+            $again = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq $node -and $_.CommandLine -match 'local-worker' -and $_.ProcessId -ne $worker.ProcessId }
+            if ($again) { $ok = $true; break }
+          }
+          if (-not $ok) { throw "El conector no se recuperó después de la caída" }
+          Write-Host "Conector recuperado automáticamente tras la caída."
+          & (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') --detener | Out-Null
+          Start-Sleep -Seconds 3
+          if ((& $count) -ne 0) { throw "La detención dejó procesos activos" }
+          Remove-Item -Recurse -Force (Join-Path $env:USERPROFILE '.gestlok-wai-local-prueba')
+          exit 0
+      - name: Desinstalar y comprobar limpieza
+        shell: pwsh
+        run: |
+          $folder = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK-WAI' } else { 'GESTLOK-WAI-Ensayo' }
+          $startupName = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK WAI respaldo.lnk' } else { 'GESTLOK WAI respaldo (ensayo).lnk' }
+          $dest = Join-Path $env:LOCALAPPDATA $folder
+          $uninstall = Get-ChildItem $dest -Filter 'unins*.exe' | Select-Object -First 1
+          if (-not $uninstall) { throw "Falta desinstalador" }
+          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Falló desinstalación" }
+          Start-Sleep -Seconds 3
+          if (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) $startupName)) { throw "Quedó el inicio automático" }
+          if (Test-Path (Join-Path $dest 'node.exe')) { throw "Quedaron archivos del programa" }
+          exit 0
+      - name: Nombre y suma de verificación
+        shell: bash
+        run: |
+          cd windows-output
+          if [ "$WAI_EDICION" = comercial ]; then f=GESTLOK-WAI.exe; else mv GESTLOK-WAI-ENSAYO.exe GESTLOK-WAI-ENSAYO-Windows.exe; f=GESTLOK-WAI-ENSAYO-Windows.exe; fi
+          sha256sum "$f" > SHA256SUMS-Windows.txt
+          cat SHA256SUMS-Windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows-${{ matrix.edicion }}
+          path: windows-output/
+          if-no-files-found: error
+  # Instalador de ENSAYO descargable sin cuenta de GitHub (#676): solo entorno de Prueba.
+  ensayo:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: installer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: wai-local-ensayo-windows
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - uses: actions/download-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows-ensayo
+      # Conector central (solo para la PC/teléfono de la administradora) con el reparto
+      # de claves por línea que necesita el respaldo local. Sin configuración privada.
+      - name: Empaquetar conector central de ensayo
+        run: |
+          set -euo pipefail
+          cd repo/tools/wai-connector
+          test ! -e config.private.json
+          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs'
+          # Se escanea exactamente lo que se publica (el ZIP), no las pruebas del repositorio.
+          mkdir -p /tmp/central && unzip -q -o "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" -d /tmp/central
+          node scan-secrets.mjs /tmp/central
+          cd "$GITHUB_WORKSPACE" && sha256sum GESTLOK-WAI-Conector-central-ENSAYO.zip > SHA256SUMS-Conector.txt
+      - name: Publicar instalador de ensayo (versión previa, no comercial)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS-Windows.txt
+          notes="Compilación de ENSAYO del respaldo local de GESTLOK WAI. Solo funciona en el entorno de Prueba, con el código privado de una sucursal de ensayo (T- en Windows). No es el instalador comercial. No incluye credenciales centrales."
+          for i in 1 2 3; do
+            gh release view wai-local-ensayo >/dev/null 2>&1 && break
+            gh release create wai-local-ensayo --prerelease --target "$SHA" --title "GESTLOK WAI · Respaldo local · ENSAYO" --notes "$notes" && break || sleep 5
+          done
+          gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Windows.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central-ENSAYO.zip SHA256SUMS-Conector.txt --clobber
+  # Publicación COMERCIAL: manual, solo desde main y con la prueba física aprobada.
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar && inputs.confirmacion == 'prueba-fisica-aprobada' && github.ref == 'refs/heads/main'
+    needs: installer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - uses: actions/download-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows-comercial
+      - name: Empaquetar conector central (PC y teléfono de la administradora)
+        run: |
+          set -euo pipefail
+          cd repo/tools/wai-connector
+          test ! -e config.private.json
+          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs'
+          mkdir -p /tmp/central && unzip -q -o "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central.zip" -d /tmp/central
+          node scan-secrets.mjs /tmp/central
+          cd "$GITHUB_WORKSPACE" && sha256sum GESTLOK-WAI-Conector-central.zip > SHA256SUMS-Conector.txt
+      - name: Publicar instalador comercial sin credenciales
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS-Windows.txt
+          notes="Instalador general para Windows 10/11 x64. Cada local lo descarga desde su WAI → Ajustes → Sincronización y descarga y lo vincula con el código de su sucursal; la administración aprueba el equipo. Sin credenciales centrales. Instalador sin firma digital de Windows."
+          gh release view wai-local-v1 >/dev/null 2>&1 || gh release create wai-local-v1 --target "${{ github.sha }}" --title "GESTLOK WAI · Conector Windows" --notes "$notes"
+          gh release edit wai-local-v1 --notes "$notes"
+          gh release upload wai-local-v1 GESTLOK-WAI.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central.zip SHA256SUMS-Conector.txt --clobber
