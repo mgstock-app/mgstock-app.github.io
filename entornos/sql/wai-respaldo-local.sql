@@ -191,7 +191,7 @@ begin
   on conflict(habilitacion_id) do update set dispositivo_id=excluded.dispositivo_id,instancia=excluded.instancia,vence_at=excluded.vence_at;
   insert into gestlok_chat_private.wai_sesiones(habilitacion_id,clave_hash,central_instancia) values(l.id,kh,p_instancia)
    on conflict(habilitacion_id) do update set clave_hash=excluded.clave_hash,central_instancia=excluded.central_instancia,
-    revision=gen_random_uuid(),orden='reconectar',solicitada_at=clock_timestamp(),estado='sin_senal',senal_at=null,wa_verificada_at=null,qr=null,qr_vence=null,opciones_at=null,imagenes_at=null,salsas_at=null,multi_at=null,multi_revision=null
+    revision=gen_random_uuid(),orden=case when wai_sesiones.orden='qr_forzado' then 'qr_forzado' else 'reconectar' end,solicitada_at=clock_timestamp(),estado='sin_senal',senal_at=null,wa_verificada_at=null,qr=null,qr_vence=null,opciones_at=null,imagenes_at=null,salsas_at=null,multi_at=null,multi_revision=null
    where wai_sesiones.clave_hash is distinct from excluded.clave_hash or wai_sesiones.central_instancia is distinct from excluded.central_instancia;
   resultado=resultado||jsonb_build_array(jsonb_build_object('id',l.id,'number',l.numero,'key',k,'envelope',l.sobre));
  end loop;
