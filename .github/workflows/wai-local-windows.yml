@@ -85,3 +85,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create wai-local-v1 GESTLOK-WAI.exe --target "${{ github.sha }}" --title "GESTLOK WAI · Respaldo local Windows" --notes "Instalador general. Vinculación privada por sucursal y aprobación de administradora. Sin credenciales centrales."
+  # Compilación de ENSAYO descargable sin iniciar sesión en GitHub (#676).
+  # Solo para la prueba física con códigos T- del entorno de Prueba; la publicación general
+  # (wai-local-v1) sigue reservada a main después del ensayo.
+  ensayo:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: installer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: wai-local-ensayo-windows
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GESTLOK-WAI-Windows
+      - name: Publicar instalador de ensayo (prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mv GESTLOK-WAI.exe GESTLOK-WAI-ENSAYO-Windows.exe
+          sha256sum GESTLOK-WAI-ENSAYO-Windows.exe > SHA256SUMS-Windows.txt
+          notes="Compilación de ENSAYO del respaldo local de GESTLOK WAI. Solo para la prueba física en el entorno de Prueba, con el código privado de una sucursal de ensayo (T- en Windows, AT- en Android). No usar en producción ni con números de clientes. No incluye credenciales centrales."
+          for i in 1 2 3; do
+            gh release view wai-local-ensayo >/dev/null 2>&1 && break
+            gh release create wai-local-ensayo --prerelease --target "$SHA" --title "GESTLOK WAI · Respaldo local · ENSAYO" --notes "$notes" && break || sleep 5
+          done
+          gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Windows.exe SHA256SUMS-Windows.txt --clobber
+          cat SHA256SUMS-Windows.txt

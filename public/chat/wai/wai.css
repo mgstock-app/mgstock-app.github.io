@@ -385,3 +385,6 @@ a{color:#087a98}
 .wai-board-note,.wai-board-notification,.wai-board-empty{margin:0}.wai-board-empty{color:#667d8e;font-size:13px;padding:15px 6px;text-align:center}
 @media(max-width:1000px){.topbar{flex-wrap:wrap}.top-actions{justify-content:flex-start}.wai-board-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.wai-board-grid,.wai-board-grid.one-column{grid-template-columns:minmax(0,1fr)}.wai-board-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.wai-board-filter{min-width:0}.wai-board-search{min-width:0}.wai-board-top-actions{width:100%}.wai-board-top-actions .btn{flex:1}.wai-board-card{padding:12px}.wai-board-column-cards{padding:8px}.top-actions{gap:5px}.wai-board-tab{white-space:nowrap}}
+/* Confirmaciones del respaldo dentro del panel (sin confirm() del navegador). */
+.wai-inline-confirm{border-color:#e5c9a8;background:#fffaf3}
+.wai-inline-confirm p{margin:0 0 8px}

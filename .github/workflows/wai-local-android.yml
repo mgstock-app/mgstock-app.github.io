@@ -77,3 +77,37 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back none
           script: bash tools/wai-connector/android/smoke-emulator.sh wai-apk/GESTLOK-WAI-Android-PRUEBA.apk
+  # APK de ENSAYO descargable sin iniciar sesión en GitHub (#676), solo después del emulador.
+  # Firma de prueba efímera: cada compilación nueva requiere desinstalar la anterior.
+  ensayo:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [apk, emulador]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: wai-local-ensayo-android
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GESTLOK-WAI-Android-PRUEBA
+          path: wai-apk
+      - name: Publicar APK de ensayo (prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd wai-apk
+          sha256sum -c SHA256SUMS
+          cp GESTLOK-WAI-Android-PRUEBA.apk GESTLOK-WAI-ENSAYO-Android.apk
+          sha256sum GESTLOK-WAI-ENSAYO-Android.apk > SHA256SUMS-Android.txt
+          notes="Compilación de ENSAYO del respaldo local de GESTLOK WAI. Solo para la prueba física en el entorno de Prueba, con el código privado de una sucursal de ensayo (T- en Windows, AT- en Android). No usar en producción ni con números de clientes. No incluye credenciales centrales."
+          for i in 1 2 3; do
+            gh release view wai-local-ensayo >/dev/null 2>&1 && break
+            gh release create wai-local-ensayo --prerelease --target "$SHA" --title "GESTLOK WAI · Respaldo local · ENSAYO" --notes "$notes" && break || sleep 5
+          done
+          gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Android.apk SHA256SUMS-Android.txt --clobber
+          cat SHA256SUMS-Android.txt
