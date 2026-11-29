@@ -1,4 +1,4 @@
-RESPALDO CON TU TELÉFONO ANDROID (si la PC se apaga o se queda sin wifi)
+SERVIDOR CENTRAL PRIVADO · TELÉFONO ANDROID DE LA ADMINISTRADORA
 ==========================================================================
 La sesión de WhatsApp de cada local se guarda CIFRADA en GESTLOK (no solo en la PC).
 Los dos equipos usan el mismo archivo gestlok-wai-produccion.json. Mientras la PC
@@ -9,8 +9,17 @@ minuto atiende el teléfono con la misma vinculación: los comercios NO escanean
    (por cable o Drive; no lo mandes por chats). En Termux: termux-setup-storage
 3. cd a la carpeta y ejecutá:
    bash INSTALAR-WAI-TELEFONO.sh ~/storage/downloads/gestlok-wai-produccion.json
-4. Iniciá: bash INICIAR-WAI-TELEFONO.sh  (dejá Termux abierto; en Ajustes de Android
-   quitá la optimización de batería para Termux y dejalo cargando con wifi).
+4. Iniciá: bash INICIAR-WAI-TELEFONO.sh (si ya está conectado, no se inicia otra
+   copia del nuevo iniciador). Dejá internet activo y la batería sin restricciones.
+5. Para recuperar automáticamente la señal después de apagar y encender Android:
+   instalá Termux:Boot desde el mismo origen de Termux (F-Droid si usaste F-Droid)
+   y abrilo una vez. Permití segundo plano e inicio automático en Ajustes de Android.
+   El instalador prepara el inicio de GESTLOK; si ya tenés la instalación actualizada,
+   ejecutá bash ACTIVAR-AUTOARRANQUE-WAI-TELEFONO.sh (sin volver a importar el JSON).
+   Reiniciá y desbloqueá el teléfono, verificá la señal en el panel de administración.
+   Sin Termux:Boot, Android no ejecuta el script al encender: iniciá manualmente.
+   Android puede detener procesos por batería o permisos; no hay garantía 24/7.
+   Este procedimiento y el JSON son EXCLUSIVOS de la administradora, nunca de locales.
 Para que vuelva a atender la PC: cerrá el conector del teléfono (Ctrl+C); la PC toma
 la atención en segundos. Si el equipo que atiende se apaga, el otro la toma solo.
 Importante: si alguna vez tocás «Recuperar configuración central», hay que volver a
