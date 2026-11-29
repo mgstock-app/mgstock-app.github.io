@@ -24,6 +24,7 @@ test('Menú WAI: 75 por empresa, stock local, sabores, salsas y permiso exclusiv
  create table gestlok_chat_private.whatsapp_premium_habilitaciones(id uuid primary key,numero text);
  create table gestlok_chat_private.wai_carta_paginas(sucursal_id uuid,clave text,activa boolean,categorias text[],productos_nombres text[]);
  create table gestlok_chat_private.wai_salsa_adicional(tenant_id uuid,grupo_id text,precio numeric);
+ create function gestlok_chat_private.wai_menu_paginas(s uuid) returns jsonb language sql stable as $select case when s='${M}'::uuid then '[{"id":"carta_pizzas","label":"Pizzas","url":"https://gestlok.com.ar/chat/carta-wai/pizzas-family.jpg"}]'::jsonb else '[]'::jsonb end$;
  create function gestlok_chat_private.wai_menu_piloto(token uuid) returns gestlok_chat_private.wai_pilotos language sql stable set search_path='' as $$select p from gestlok_chat_private.wai_pilotos p where token='${TOK}'::uuid$$;
  insert into gestlok_chat_private.empresas values('${A}','Mi Gusto (prueba)'),('${B}','Otra empresa');
  insert into gestlok_chat_private.sucursales(id,tenant_id,slug,nombre) values ('${M}','${A}','mi-gusto-munro','Munro'),('${T}','${A}','mi-gusto-torcuato','Don Torcuato'),('${X}','${B}','otro-local','Otra empresa');
@@ -66,6 +67,8 @@ test('Menú WAI: 75 por empresa, stock local, sabores, salsas y permiso exclusiv
  assert.deepEqual(offer.map(g=>g.valores.map(v=>v.id)),[['verdura'],['cheddar']]);
  const cliente=(await db.query('select public.gestlok_chat_wai_menu($1) as r',[TOK])).rows[0].r;
  assert.equal(cliente.productos.length,75);
+ assert.deepEqual(cliente.paginas,[{id:'carta_pizzas',label:'Pizzas',url:'https://gestlok.com.ar/chat/carta-wai/pizzas-family.jpg'}]);
+ assert.equal((await db.query('select public.gestlok_chat_wai_menu($1) as r',[id(999)])).rows[0].r.paginas,undefined);
  assert.equal(cliente.productos.find(p=>p.id===PM).habilitado,false);assert.equal(cliente.productos.find(p=>p.id===PM).motivo,'Sin stock');
  const promo=cliente.productos.find(p=>p.id===PACK);assert.equal(promo.habilitado,true);assert.equal(promo.grupos[0].valores[0].disponible,false);assert.equal(promo.grupos[1].valores[0].disponible,false);
  assert.equal(cliente.productos.find(p=>p.nombre==='Franui FREE').precio,null);

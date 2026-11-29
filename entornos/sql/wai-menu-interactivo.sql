@@ -72,6 +72,7 @@ begin
  join gestlok_chat_private.productos pr on pr.id=o.id join gestlok_chat_private.categorias c on c.id=pr.categoria_id
  cross join lateral (select coalesce(jsonb_agg(z),'[]'::jsonb) grupos from jsonb_array_elements(o.opciones) z where coalesce((z->>'obligatorio')::boolean,false)) g;
  return jsonb_build_object('ok',true,'local',s.nombre,'productos',productos,
+ 'paginas',gestlok_chat_private.wai_menu_paginas(s.id),
  'retiro',s.acepta_retiro,'delivery',s.acepta_envio,'envio',s.envio_costo,'minimo',s.pedido_minimo,
  'demora_retiro',s.demora_retiro,'demora_envio',s.demora_envio,'pagos_retiro',s.medios_pago_retiro,
  'pagos_envio',s.medios_pago_envio,'zona',s.envio_zona,'whatsapp',regexp_replace(numero,'[^0-9]','','g'));
