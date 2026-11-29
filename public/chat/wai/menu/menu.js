@@ -27,12 +27,28 @@ const description=l=>{const p=product(l.id);return [...p.grupos.flatMap(g=>g.val
 const updateBar=()=>{$('bar').hidden=lines.length===0||!!prepared;$('count').textContent=lines.length+' '+(lines.length===1?'producto':'productos');$('subtotal').textContent=money(subtotal());};
 const open=(title,body)=>{$('modalTitle').textContent=title;$('modalBody').replaceChildren(body);if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0;};
 $('close').onclick=()=>$('modal').close();$('cart').onclick=()=>checkout();
+// Published menu pages are resolved by the server for this access and outlet.
+const menuPhotos=()=>Array.isArray(menu.paginas)?menu.paginas.filter(p=>{
+ try{return typeof p.label==='string'&&new URL(p.url).protocol==='https:';}catch{return false;}
+}):[];
+function renderPhotos(){
+ const pages=menuPhotos();if(!pages.length)return null;
+ const gallery=node('div',{class:'photo-gallery','aria-label':'Imágenes de la carta'});
+ for(const p of pages){
+  const preview=node('img',{src:p.url,alt:p.label,loading:'lazy',decoding:'async',referrerpolicy:'no-referrer'});
+  const view=()=>open(p.label,node('div',{class:'photo-full'},
+   node('img',{src:p.url,alt:p.label,referrerpolicy:'no-referrer'}),
+   node('a',{class:'outline',href:p.url,target:'_blank',rel:'noopener noreferrer',text:'Abrir imagen para ampliar'})));
+  gallery.append(node('button',{type:'button',class:'photo-card','aria-label':'Ver imagen: '+p.label,click:view},preview,node('span',{text:p.label})));
+ }
+ return node('section',{class:'menu-photos','aria-labelledby':'photo-title'},node('h2',{id:'photo-title',text:'Carta con imágenes'}),node('p',{class:'muted',text:'Deslizá y tocá una imagen para ampliarla. Consultá precios y disponibilidad vigentes abajo.'}),gallery);
+}
 function render(){
  const groups=['Todas',...new Set(menu.productos.map(p=>p.categoria))];
  const tabs=node('div',{class:'tabs','aria-label':'Categorías'},...groups.map(c=>btn(c,()=>{selected=c;render()},selected===c?'active':'')));
  const search=node('input',{class:'search',type:'search',placeholder:'Buscar producto…','aria-label':'Buscar producto'});search.value=query;
  const list=node('section',{id:'catalog'});search.oninput=()=>{query=search.value;renderList(list)};
- $('app').replaceChildren(node('div',{class:'lead'},node('h2',{text:'Armá tu pedido'}),node('p',{text:'Elegí productos, gustos y cantidades.'})),search,tabs,list);
+ $('app').replaceChildren(node('div',{class:'lead'},node('h2',{text:'Armá tu pedido'}),node('p',{text:'Elegí productos, gustos y cantidades.'})),...[renderPhotos()].filter(Boolean),search,tabs,list);
  renderList(list);updateBar();
 }
 function renderList(list){
