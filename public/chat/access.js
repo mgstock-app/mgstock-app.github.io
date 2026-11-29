@@ -116,17 +116,24 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
    const mail=el('input',{type:'email',autocomplete:'email',maxlength:254});mail.value=contact?.email||'';
    const phone=el('input',{type:'tel',autocomplete:'tel',maxlength:25,placeholder:'+54 9 11 …'});phone.value=contact?.numero||'';
    const connect=typeof onConnect==='function'&&contact?.wai?btn('Vincular WhatsApp por QR',onConnect,'btn'):null;
-   if(connect)connect.hidden=!phone.value;
+   let savedNumber=phone.value;
+   if(connect)connect.hidden=!savedNumber;
    async function save(action,b,more){
-     b.disabled=true;status.textContent='Guardando…';
-     try{const data=await rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:action,...more});mail.value=data.email||'';phone.value=data.numero||'';if(connect)connect.hidden=!phone.value;status.textContent=action==='numero'&&data.wai&&phone.value&&connect?'Número guardado. Abrí Vincular WhatsApp por QR.':'Guardado para este local.';}
-     catch(e){status.textContent=e.message||'No se pudo guardar.';}finally{b.disabled=false;}
+     if(b.disabled)return;
+     b.disabled=true;if(action==='numero'){savePhone.disabled=true;if(removePhone)removePhone.disabled=true;if(connect)connect.disabled=true;}status.textContent='Guardando…';
+     try{const data=await rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:action,...more});mail.value=data.email||'';phone.value=data.numero||'';savedNumber=phone.value;if(connect)connect.hidden=!savedNumber;if(removePhone)removePhone.hidden=!savedNumber;status.textContent=action==='numero'&&data.wai?(savedNumber?'Número guardado. Abrí Vincular WhatsApp por QR.':'Número desvinculado. El local sigue habilitado; podés guardar otro y vincularlo por QR.'):'Guardado para este local.';}
+     catch(e){status.textContent=e.message||'No se pudo guardar.';}finally{b.disabled=false;if(action==='numero'){savePhone.disabled=false;if(removePhone)removePhone.disabled=false;if(connect)connect.disabled=false;}}
    }
    const saveMail=btn('Guardar email',()=>void save('email',saveMail,{p_email:mail.value}),'btn primary');
    const savePhone=btn('Guardar número',()=>{
-     if(contact?.wai&&!window.confirm('¿Guardar este número? Si reemplazás el anterior, se pausará su vinculación. El historial se conserva.'))return;
+     if(contact?.wai&&savedNumber&&phone.value.trim()!==savedNumber&&!window.confirm('¿Cambiar el WhatsApp del local? Se desvinculará el anterior, pero el historial y la habilitación del local se conservan. Podés vincular el nuevo número por QR sin pedir autorización.'))return;
      void save('numero',savePhone,{p_numero:phone.value});
    },'btn primary');
+   const removePhone=contact?.wai?btn('Quitar número de WhatsApp',()=>{
+     if(!savedNumber||!window.confirm('¿Desvincular este WhatsApp? Dejará de atender mensajes. Tu usuario, el historial y la habilitación del local se conservan. Podés guardar otro número y vincularlo por QR.'))return;
+     void save('numero',removePhone,{p_numero:''});
+   },'btn'):null;
+   if(removePhone)removePhone.hidden=!savedNumber;
    const googleStatus=el('p',{},account?.google?'Google verificado y vinculado.':'Google todavía no vinculado.');
    const google=btn('Verificar y vincular Google',async()=>{
      google.disabled=true;
@@ -137,8 +144,8 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
      account?el('p',{},'Usuario: '+account.username+' · '+account.local):null,
      el('p',{class:'hint nota'},'El número y email son opcionales. No cambian tu usuario ni tus permisos.'),
      label('Email de contacto (opcional)',mail),saveMail,
-     label('WhatsApp (opcional · un número)',phone),savePhone,connect,
-     el('p',{class:'hint nota'},contact?.wai?'Para usar un número nuevo, vinculalo con el QR de WhatsApp en Conexión.':'El número se guarda como contacto. No activa WAI.'),
+     label('WhatsApp (opcional · un número)',phone),savePhone,removePhone,connect,
+     el('p',{class:'hint nota'},contact?.wai?'WAI está habilitado para el local, no para un número. Podés quitarlo o reemplazarlo cuando quieras, con un solo WhatsApp activo. Guardá el nuevo número y vinculalo por QR desde Conexión, sin solicitar otra alta.':'El número se guarda como contacto. No activa WAI.'),
      account?googleStatus:null,account&&!account.google?google:null,status);
  }catch(e){if(host.isConnected)host.replaceChildren(el('p',{role:'alert'},e.message||'No se pudo consultar la cuenta.'));}
 }
