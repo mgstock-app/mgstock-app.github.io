@@ -337,3 +337,9 @@ a{color:#087a98}
 .wa-admin-create .actions{flex-wrap:wrap}
 
 .wai-ready-notice{background:#def3e8;border-bottom-color:#25815a;color:#12543a}
+
+/* Alta de local: mostrar u ocultar la contraseña sin enviar el formulario. */
+.wa-admin-create .wa-admin-password{position:relative}
+.wa-admin-create .wa-admin-password input:not([type=checkbox]){padding-right:50px;min-height:44px}
+.wa-admin-password-toggle{position:absolute;bottom:0;right:0;width:44px;height:44px;display:grid;place-items:center;background:transparent;border:0;border-radius:8px;color:#34566d;cursor:pointer}
+.wa-admin-password-toggle:focus-visible{outline:2px solid #2199af;outline-offset:-3px}
