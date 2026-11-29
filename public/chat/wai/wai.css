@@ -329,3 +329,9 @@ a{color:#087a98}
 .wai-download-card>a{display:inline-flex;margin:4px 8px 4px 0}
 @media(max-width:520px){.wa-admin-access-card>summary .btn{width:100%;justify-content:center}.wa-admin-access-form{max-width:100%}.wai-download-card>a{display:flex;justify-content:center;margin-right:0}}
 @media(max-width:720px){.wa-admin-tabs{flex-wrap:wrap}.wa-admin-tab{flex:1 1 30%;min-width:0;overflow-wrap:anywhere}.wai-download-card>a{justify-self:stretch}}
+
+/* Company creation stays inside the creator's WAI administration. */
+.wa-admin-section-heading>.btn{margin-top:12px}
+.wa-admin-create{width:min(540px,calc(100% - 24px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box}
+.wa-admin-create .wa-admin-access-form{max-width:none}
+.wa-admin-create .actions{flex-wrap:wrap}
