@@ -97,7 +97,7 @@ function renderAdminDashboard(mine){
  const RUBROS={gastronomia:'Gastronomía',cafeteria:'Cafetería o panadería',almacen:'Almacén o kiosco',perfumeria:'Perfumería o cosmética',ferreteria:'Ferretería',mascotas:'Pet shop',servicios:'Servicios',otro:'Otro rubro'};
  const CUOTAS={al_dia:['Activo · al día','ok'],exento:['Activo · sin cargo','ok'],impago:['Inactivo · cuota impaga','bad'],vencida:['Cuota vencida · revisar','bad'],sin_registrar:['Cuota sin registrar','neutral']};
  const visible=()=>mine===generation&&!destroyed&&dashboard.isConnected;
- let tab='locales',company=null,owner=null,filter='',commercial=[],organization=[],cuotas=[],loading=false,ready=false,error='',noticeText='',noticed=0,healthKnown=false,accounts=[],accountsError='',accessFilter='',accessTarget=null;
+ let tab='locales',company=null,owner=null,filter='',commercial=[],organization=[],cuotas=[],companyDirectory=[],directoryError='',loading=false,ready=false,error='',noticeText='',noticed=0,healthKnown=false,accounts=[],accountsError='',accessFilter='',accessTarget=null;
  const state=(text,kind='neutral')=>node('span',{class:'wa-admin-badge '+kind},node('i',{'aria-hidden':'true'}),text);
  const dateLabel=d=>d?new Date(d+'T12:00:00').toLocaleDateString('es-AR'):'';
  const cuotaFor=(t,id)=>cuotas.find(c=>c.tenant===t&&c.owner===id)||{estado:'sin_registrar'};
@@ -105,18 +105,44 @@ function renderAdminDashboard(mine){
  const orgFor=r=>organization.find(o=>o.tenant===r.tenant&&o.local_id===r.local_id)||{};
  const responsable=r=>{const o=orgFor(r),ds=Array.isArray(o.duenos)?o.duenos:[];return o.responsable_id?{id:o.responsable_id,nombre:o.responsable||'Dueño'}:ds.length===1?ds[0]:{id:'',nombre:'Sin responsable asignado'};};
  const registered=r=>Array.isArray(r.numeros)?r.numeros.filter(n=>n.registrado):[];
+ // Root brand is a display grouping only. Every authorization remains scoped
+ // to the original tenant and local.
+ const localKey=r=>r.tenant+':'+r.local_id;
  function groups(){
-  const map=new Map();
+  const map=new Map(),directory=new Map(companyDirectory.map(x=>[x.tenant,x]));
+  for(const d of companyDirectory){
+   if(!map.has(d.root))map.set(d.root,{id:d.root,nombre:d.nombre,rubro:d.rubro||'',owners:new Map(),locals:[]});
+  }
   for(const r of commercial){
-   if(!map.has(r.tenant))map.set(r.tenant,{id:r.tenant,nombre:r.empresa||'Empresa',owners:new Map(),locals:[]});
-   const g=map.get(r.tenant),o=orgFor(r),own=responsable(r);
+   const d=directory.get(r.tenant),id=d?.root||r.tenant;
+   if(!map.has(id))map.set(id,{id,nombre:r.empresa||'Empresa',rubro:'',owners:new Map(),locals:[]});
+   const g=map.get(id),o=orgFor(r),own=responsable(r);
+   g.rubro=g.rubro||o.rubro||r.rubro||'';
    g.locals.push(r);
    for(const d of (Array.isArray(o.duenos)?o.duenos:[])){
-    if(!g.owners.has(d.id))g.owners.set(d.id,{id:d.id,nombre:d.nombre,locals:[],authorized:[]});
-    g.owners.get(d.id).authorized.push(r);
+    const key=r.tenant+':'+d.id;
+    if(!g.owners.has(key))g.owners.set(key,{...d,key,tenant:r.tenant,locals:[],authorized:[]});
+    g.owners.get(key).authorized.push(r);
    }
-   if(!g.owners.has(own.id))g.owners.set(own.id,{...own,locals:[],authorized:[]});
-   g.owners.get(own.id).locals.push(r);
+   const key=r.tenant+':'+own.id;
+   if(!g.owners.has(key))g.owners.set(key,{...own,key,tenant:r.tenant,locals:[],authorized:[]});
+   g.owners.get(key).locals.push(r);
+  }
+  // Co-owners with identical authorized stores are one commercial card.
+  // Use the primary responsible party as the title and keep the other names.
+  for(const g of map.values()){
+   const sets=new Map();
+   for(const d of g.owners.values()){
+    const signature=d.id&&d.authorized.length?d.authorized.map(localKey).sort().join('|'):d.key;
+    if(!sets.has(signature))sets.set(signature,[]);
+    sets.get(signature).push(d);
+   }
+   g.owners=new Map();
+   for(const list of sets.values()){
+    list.sort((a,b)=>b.locals.length-a.locals.length||a.nombre.localeCompare(b.nombre,'es'));
+    const lead=list[0],assigned=[...new Map(list.flatMap(d=>d.locals).map(r=>[localKey(r),r])).values()];
+    g.owners.set(lead.key,{...lead,locals:assigned,members:list,coowners:list.slice(1).map(d=>d.nombre)});
+   }
   }
   return [...map.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
  }
@@ -125,10 +151,10 @@ function renderAdminDashboard(mine){
   loading=true;error='';noticeText=action?'Guardando cambios…':'Actualizando información…';paint();
   try{
    if(action)await action();
-   const [cr,or,cu,ac]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_organizacion'),rpc('wai_admin_cuotas'),rpc('local_account_admin',{p_accion:'listar'}).then(data=>({data})).catch(e=>({error:e.message}))]);
+   const [cr,or,cu,ac,cd]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_organizacion'),rpc('wai_admin_cuotas'),rpc('local_account_admin',{p_accion:'listar'}).then(data=>({data})).catch(e=>({error:e.message})),rpc('wai_admin_empresas').then(data=>({data})).catch(e=>({error:e.message}))]);
    if(!visible())return;
    if(![cr,or,cu].every(Array.isArray))throw Error('Respuesta de administración incompleta.');
-   commercial=cr;organization=or;cuotas=cu;accounts=Array.isArray(ac.data)?ac.data:[];accountsError=ac.error||(!Array.isArray(ac.data)?'No se pudo confirmar el listado de accesos.':'');ready=true;noticeText=action?'Cambios guardados.':'';
+   commercial=cr;organization=or;cuotas=cu;companyDirectory=Array.isArray(cd.data)?cd.data:[];directoryError=cd.error||(!Array.isArray(cd.data)?'No se pudo consultar el alta de empresas.':'');accounts=Array.isArray(ac.data)?ac.data:[];accountsError=ac.error||(!Array.isArray(ac.data)?'No se pudo confirmar el listado de accesos.':'');ready=true;noticeText=action?'Cambios guardados.':'';
   }catch(e){if(visible()){error=e.message||'No se pudo consultar el panel.';noticeText='';ready=false;}}
   finally{loading=false;if(visible())paint();}
  }
@@ -170,20 +196,62 @@ function renderAdminDashboard(mine){
  const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),accessHost=node('section',{class:'wa-admin-content',hidden:true}),syncHost=node('section',{class:'wa-admin-content',hidden:true}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
  const heading=node('div',{class:'wa-admin-title'},node('div',{},node('div',{class:'wa-admin-kicker'},'ADMINISTRACIÓN · PRODUCCIÓN'),node('h1',{},'Panel de GESTLOK WAI'),node('p',{},'Gestioná empresas, cuotas y números desde un solo lugar.')));
  function setTab(t){tab=t;paint();if(t==='sincronizacion')void renderBackupSettings(syncHost,null);}
- const tabButtons={locales:button('Locales',()=>setTab('locales'),'wa-admin-tab'),accesos:button('Accesos por local',()=>openAccess(null),'wa-admin-tab'),sincronizacion:button('Sincronización',()=>setTab('sincronizacion'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
+ const tabButtons={locales:button('Empresas y locales',()=>{company=null;owner=null;setTab('locales');},'wa-admin-tab'),accesos:button('Accesos por local',()=>openAccess(null),'wa-admin-tab'),sincronizacion:button('Sincronización',()=>setTab('sincronizacion'),'wa-admin-tab'),prueba:button('Prueba',()=>setTab('prueba'),'wa-admin-tab'),avisos:button('Conexiones y avisos',()=>setTab('avisos'),'wa-admin-tab')};
  tabButtons.avisos.append(alertBadge);tabs.append(...Object.values(tabButtons));
  connectionHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Conexiones y avisos'),node('p',{},'Los avisos se actualizan dentro de este panel cada 10 segundos. Las sesiones guardadas se recuperan sin QR cuando WhatsApp todavía las acepta.')),health,central);
  trialHost.append(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Tu laboratorio privado'),node('p',{},'Probá la misma experiencia de gastronomía de Mi Gusto con tu celular, sin afectar números, chats ni pedidos comerciales.')),node('article',{class:'wa-admin-trial'},node('div',{class:'wa-admin-trial-icon','aria-hidden':'true'},'↗'),node('h3',{},'GESTLOK WAI · Prueba'),state('Base independiente','ok'),node('p',{},'Controlá tu línea de ensayo, la vinculación por QR, el menú, las conversaciones y los pedidos. La sesión se valida contra la base de Prueba, nunca contra producción.'),node('div',{class:'actions'},node('a',{class:'btn primary',href:'/chat/wai/prueba/'},'Abrir laboratorio privado'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-munro'},'Probar Munro'),node('a',{class:'btn',href:'/chat/wai/prueba/?local=mi-gusto-torcuato'},'Probar Don Torcuato'))));
  function paymentPanel(g,o){
   if(!o.id)return node('p',{class:'wa-admin-warning'},'Asigná un responsable al local para administrar su cuota.');
-  const c=cuotaFor(g.id,o.id),until=node('input',{type:'date',required:true,value:c.hasta||'',disabled:disabled(),'aria-label':'Cuota cubierta hasta'});
-  const save=(a,h=null)=>rpc('wai_admin_cuotas',{p_accion:a,p_tenant:g.id,p_owner:o.id,p_hasta:h});
-  return node('article',{class:'wa-admin-payment'},node('div',{class:'wa-admin-card-head'},node('h3',{},'Cuota mensual'),cuotaBadge(g.id,o.id)),
+  const c=cuotaFor(o.tenant,o.id),until=node('input',{type:'date',required:true,value:c.hasta||'',disabled:disabled(),'aria-label':'Cuota cubierta hasta'});
+  const save=(a,h=null)=>rpc('wai_admin_cuotas',{p_accion:a,p_tenant:o.tenant,p_owner:o.id,p_hasta:h});
+  return node('article',{class:'wa-admin-payment'},node('div',{class:'wa-admin-card-head'},node('h3',{},'Cuota mensual'),cuotaBadge(o.tenant,o.id)),
    node('p',{class:'hint'},c.hasta?'Cubierta hasta '+dateLabel(c.hasta)+'.':'Administración manual por dueño. No se originan cobros automáticos.'),
    c.estado==='vencida'?node('p',{class:'wa-admin-warning'},'Revisá el pago. Si no abonó, marcá impaga para pausar sus locales.'):null,
    node('form',{class:'wa-admin-inline',onsubmit:e=>{e.preventDefault();mutate(()=>save('al_dia',until.value));}},node('label',{},'Pago válido hasta',until),node('button',{class:'btn primary',type:'submit',disabled:disabled()},'Registrar pago')),
    node('div',{class:'actions'},button('Marcar impaga y pausar locales',()=>confirmAction('¿Marcar impaga la cuota de '+o.nombre+' y pausar únicamente sus locales asignados? El historial y la configuración se conservan.',()=>save('impago')),'btn danger',{disabled:disabled()||c.estado==='impago'}),button('Marcar sin cargo',()=>confirmAction('¿Eximir de la cuota a '+o.nombre+'?',()=>save('exento')),'btn',{disabled:disabled()||c.estado==='exento'})),
    node('p',{class:'hint'},'Registrar un pago no reactiva líneas automáticamente: elegí qué local habilitar.'));
+ }
+ const createDialog=node('dialog',{class:'wa-admin-confirm wa-admin-create','aria-labelledby':'wa-admin-create-title'});
+ const closeCreate=()=>{if(createDialog.open)createDialog.close();createDialog.replaceChildren();};
+ createDialog.addEventListener('close',()=>createDialog.replaceChildren());
+ function openCreate(g=null){
+  if(disabled()||directoryError)return;
+  const name=node('input',{required:true,minlength:2,maxlength:80,autocomplete:'off'});
+  const rubro=node('select',{required:true},...Object.entries(RUBROS).map(([k,v])=>node('option',{value:k,selected:k===(g?.rubro||'gastronomia')},v)));
+  const ownerName=node('input',{required:true,minlength:2,maxlength:100,autocomplete:'off'});
+  const phone=node('input',{type:'tel',required:true,placeholder:'+54911…',autocomplete:'off'});
+  const user=node('input',{required:true,minlength:3,maxlength:40,autocapitalize:'none',spellcheck:'false',autocomplete:'off'});
+  const pw=node('input',{type:'password',required:true,minlength:10,maxlength:72,autocomplete:'new-password'});
+  const plan=node('select',{},node('option',{value:'wai'},'GESTLOK WAI'),node('option',{value:'chat'},'GESTLOK Chat'));
+  const feedback=node('p',{role:'status',class:'hint'}),save=node('button',{type:'submit',class:'btn primary'},g?'Crear local y acceso':'Crear empresa');
+  const cancel=button('Cancelar',closeCreate,'btn');
+  let saving=false;
+  const form=node('form',{class:'wa-admin-access-form',onsubmit:async e=>{
+   e.preventDefault();if(saving)return;
+   const number=phone.value.trim().replace(/[ ()-]/g,''),username=user.value.trim().toLowerCase();
+   if(g&&!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)){feedback.textContent='El usuario debe tener entre 3 y 40 letras, números, puntos o guiones.';return;}
+   if(g&&!/^\+[1-9]\d{7,14}$/.test(number)){feedback.textContent='Ingresá el WhatsApp con código de país, por ejemplo +54911…';return;}
+   saving=true;save.disabled=cancel.disabled=true;feedback.textContent='Guardando…';
+   try{
+    const result=g?await window.GestlokLocalAccess.invoke(sb,{action:'create_company_local',company_id:g.id,owner_name:ownerName.value.trim(),local_name:name.value.trim(),phone:number,username,password:pw.value,plan:plan.value,rubro:rubro.value}):
+      await rpc('wai_admin_empresas',{p_accion:'crear',p_nombre:name.value.trim(),p_rubro:rubro.value});
+    if(!result?.ok||!result.company_id)throw Error('No se confirmó el alta. Actualizá antes de reintentar.');
+    pw.value='';closeCreate();company=result.company_id;owner=null;filter='';await reload();
+    if(ready){noticeText=g?'Local y acceso creados. Vinculá su WhatsApp desde el local.':'Empresa creada. Ya podés agregar locales.';paint();}
+   }catch(err){feedback.textContent=err.message||'No se pudo guardar. Revisá los datos.';}
+   finally{saving=false;save.disabled=cancel.disabled=false;}
+  }},g?node('label',{},'Nombre del dueño o responsable',ownerName):null,
+   node('label',{},g?'Nombre del local':'Nombre de la empresa',name),
+   g?node('label',{},'WhatsApp del local',phone):null,
+   g?node('label',{},'Usuario',user):null,
+   g?node('label',{},'Contraseña (mínimo 10 caracteres)',pw):null,
+   g?node('label',{},'Servicio',plan):null,
+   !g||!g.rubro?node('label',{},'Rubro',rubro):node('p',{class:'hint'},'Rubro: '+(RUBROS[g.rubro]||g.rubro)),
+   g?node('p',{class:'hint'},'Se usa la carta y configuración base de '+g.nombre+' si está disponible. No se copian sesiones de WhatsApp ni datos privados de otro local.'):null,
+   feedback,node('div',{class:'actions'},cancel,save));
+  createDialog.oncancel=e=>{if(saving)e.preventDefault();};
+  createDialog.replaceChildren(node('h2',{id:'wa-admin-create-title'},g?'Agregar local · '+g.nombre:'Agregar empresa'),form);
+  createDialog.showModal();
  }
  function paintLocales(){
   if(!ready){localHost.replaceChildren(node('div',{class:'wa-admin-empty'},node('h2',{},loading?'Cargando empresas…':'No se pudo abrir el listado'),node('p',{},loading?'Consultando información privada.':'Actualizá para volver a intentar.'),button('Actualizar',()=>void reload(),'btn',{disabled:loading})));return;}
@@ -193,19 +261,19 @@ function renderAdminDashboard(mine){
    const grid=node('div',{class:'wa-admin-company-grid'});
    const paintGrid=()=>{const f=filter.trim().toLocaleLowerCase('es');const matches=gs.filter(x=>x.nombre.toLocaleLowerCase('es').includes(f));grid.replaceChildren(...(matches.length?matches.map(x=>{
     return button('',()=>{company=x.id;owner=null;paint();},'wa-admin-company',{ 'aria-label':'Abrir empresa '+x.nombre});
-   }).map((card,i)=>{const x=matches[i];card.append(node('span',{class:'wa-admin-initials'},x.nombre.split(/\s+/).slice(0,2).map(v=>v[0]).join('').toUpperCase()),node('div',{class:'wa-admin-company-info'},node('h3',{},x.nombre),node('p',{},x.locals.length+' local(es) · '+[...x.owners.values()].filter(o=>o.id).length+' dueño(s)'),state(x.locals.filter(r=>r.activo).length+' habilitado(s)',x.locals.some(r=>r.activo)?'ok':'neutral')),node('span',{class:'wa-admin-arrow','aria-hidden':'true'},'›'));return card;}):[node('p',{class:'hint'},'No se encontraron empresas.')]));};
+   }).map((card,i)=>{const x=matches[i];card.append(node('span',{class:'wa-admin-initials'},x.nombre.split(/\s+/).slice(0,2).map(v=>v[0]).join('').toUpperCase()),node('div',{class:'wa-admin-company-info'},node('h3',{},x.nombre),node('p',{},x.locals.length+' local(es) · '+[...x.owners.values()].flatMap(o=>o.members).filter(o=>o.id).length+' dueño(s)'),state(x.locals.filter(r=>r.activo).length+' habilitado(s)',x.locals.some(r=>r.activo)?'ok':'neutral')),node('span',{class:'wa-admin-arrow','aria-hidden':'true'},'›'));return card;}):[node('p',{class:'hint'},'No se encontraron empresas.')]));};
    input.addEventListener('input',()=>{filter=input.value;paintGrid();});paintGrid();
-   localHost.replaceChildren(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Empresas y locales'),node('p',{},'Elegí una empresa y luego el dueño para administrar sus sucursales.')),input,grid);return;
+   localHost.replaceChildren(node('div',{class:'wa-admin-section-heading'},node('h2',{},'Empresas y locales'),node('p',{},'Elegí una empresa para administrar sus sucursales.'),button('+ Agregar empresa',()=>openCreate(),'btn primary',{disabled:disabled()||!!directoryError})),directoryError?node('p',{class:'hint'},directoryError):null,input,grid);return;
   }
   const back=button(o?'‹ Volver a dueños':'‹ Volver a empresas',()=>{if(o)owner=null;else{company=null;owner=null;}paint();},'btn wa-admin-back');
   if(!o){
-   const ownerRows=[...g.owners.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')).map(d=>button('',()=>{owner=d.id;paint();},'wa-admin-owner',{'aria-label':'Abrir dueño '+d.nombre}));
+   const ownerRows=[...g.owners.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')).map(d=>button('',()=>{owner=d.key;paint();},'wa-admin-owner',{'aria-label':'Abrir dueño '+d.nombre}));
    const ds=[...g.owners.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-   ownerRows.forEach((b,i)=>{const d=ds[i];b.append(node('span',{class:'wa-admin-initials small'},d.nombre.slice(0,1).toUpperCase()),node('div',{class:'wa-admin-company-info'},node('strong',{},d.nombre),node('p',{},d.locals.length+' local(es) a cargo')),d.id?cuotaBadge(g.id,d.id):state('Sin asignar','neutral'),node('span',{class:'wa-admin-arrow','aria-hidden':'true'},'›'));});
-   localHost.replaceChildren(back,node('div',{class:'wa-admin-section-heading'},node('h2',{},g.nombre),node('p',{},'Dueños y responsables de esta empresa')),node('div',{class:'wa-admin-owner-list'},...ownerRows));return;
+   ownerRows.forEach((b,i)=>{const d=ds[i];b.append(node('span',{class:'wa-admin-initials small'},d.nombre.slice(0,1).toUpperCase()),node('div',{class:'wa-admin-company-info'},node('strong',{},d.nombre),node('p',{},d.locals.length+' local(es) a cargo'),d.coowners.length?node('p',{},'También: '+d.coowners.join(', ')):null),d.id?cuotaBadge(d.tenant,d.id):state('Sin asignar','neutral'),node('span',{class:'wa-admin-arrow','aria-hidden':'true'},'›'));});
+   localHost.replaceChildren(back,node('div',{class:'wa-admin-section-heading'},node('h2',{},g.nombre),node('p',{},'Dueños y responsables de esta empresa'),button('+ Agregar local',()=>openCreate(g),'btn primary',{disabled:disabled()||!!directoryError})),directoryError?node('p',{class:'hint'},directoryError):null,node('div',{class:'wa-admin-owner-list'},...(ownerRows.length?ownerRows:[node('p',{class:'hint'},'Todavía no hay locales. Agregá el primero.')])));return;
   }
   const shared=o.authorized.filter(r=>!o.locals.includes(r));
-  localHost.replaceChildren(back,node('div',{class:'wa-admin-section-heading'},node('h2',{},o.nombre),node('p',{},g.nombre+' · '+o.locals.length+' local(es) a cargo')),paymentPanel(g,o),node('h3',{class:'wa-admin-subheading'},'Locales a cargo'),node('div',{class:'wa-admin-local-grid'},...(o.locals.length?o.locals.map(r=>localCard(r,o)):[node('p',{class:'hint'},'No hay locales asignados como responsable principal.')])),shared.length?node('section',{class:'wa-admin-payment'},node('h3',{},'Otros locales con acceso autorizado'),node('p',{class:'hint'},'La gestión comercial queda a cargo del responsable asignado.'),...shared.map(r=>node('p',{},r.nombre))):null);
+  localHost.replaceChildren(back,node('div',{class:'wa-admin-section-heading'},node('h2',{},o.nombre),node('p',{},g.nombre+' · '+o.locals.length+' local(es) a cargo'),o.coowners.length?node('p',{},'También: '+o.coowners.join(', ')):null,button('+ Agregar local',()=>openCreate(g),'btn primary',{disabled:disabled()||!!directoryError})),...o.members.filter(d=>d.locals.length).map(d=>paymentPanel(g,d)),node('h3',{class:'wa-admin-subheading'},'Locales a cargo'),node('div',{class:'wa-admin-local-grid'},...(o.locals.length?o.locals.map(r=>localCard(r,responsable(r))):[node('p',{class:'hint'},'No hay locales asignados como responsable principal.')])),shared.length?node('section',{class:'wa-admin-payment'},node('h3',{},'Otros locales con acceso autorizado'),node('p',{class:'hint'},'La gestión comercial queda a cargo del responsable asignado.'),...shared.map(r=>node('p',{},r.nombre))):null);
  }
  function paintAccess(){
   if(!ready||accountsError){accessHost.replaceChildren(node('h2',{},'Accesos por local'),node('p',{role:'status'},loading?'Cargando accesos…':accountsError||'No pudimos consultar los locales.'),button('Reintentar',()=>void reload(),'btn',{disabled:loading}));return;}
@@ -229,12 +297,12 @@ function renderAdminDashboard(mine){
   localHost.hidden=tab!=='locales';accessHost.hidden=tab!=='accesos';syncHost.hidden=tab!=='sincronizacion';trialHost.hidden=tab!=='prueba';connectionHost.hidden=tab!=='avisos';
   const gs=groups();
   const metric=(label,value,detail)=>node('div',{class:'wa-admin-metric'},node('small',{},label),node('strong',{},value),node('span',{},detail));
-  summary.replaceChildren(metric('Empresas',ready?gs.length:'—','Con locales registrados'),metric('Locales WAI',ready?commercial.filter(r=>r.activo).length:'—','Habilitados'),metric('Líneas activas',ready?commercial.filter(r=>r.activo).reduce((n,r)=>n+registered(r).filter(x=>x.activo).length,0):'—','En producción'),metric('Avisos de conexión',healthKnown?noticed:'—','Requieren revisión'));
+  summary.replaceChildren(metric('Empresas',ready?gs.length:'—','Registradas'),metric('Locales WAI',ready?commercial.filter(r=>r.activo).length:'—','Habilitados'),metric('Líneas activas',ready?commercial.filter(r=>r.activo).reduce((n,r)=>n+registered(r).filter(x=>x.activo).length,0):'—','En producción'),metric('Avisos de conexión',healthKnown?noticed:'—','Requieren revisión'));
   topNotice.className='wa-admin-status'+(error?' error':'');topNotice.textContent=error||noticeText||'';
   alertBadge.textContent=healthKnown?String(noticed):'…';alertBadge.classList.toggle('warn',healthKnown&&noticed>0);
   if(tab==='locales')paintLocales();else if(tab==='accesos')paintAccess();
  }
- dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/login/?admin_locales=1'},'Comercios y nuevos locales'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,accessHost,syncHost,trialHost,connectionHost,confirmation);
+ dashboard.append(node('header',{class:'wa-admin-header'},brand('Panel de administración'),node('div',{class:'actions'},button('Actualizar',()=>void reload(),'btn'),node('a',{class:'btn',href:'/'},'GESTLOK'),button('Cerrar sesión',()=>void logout(),'btn'))),heading,summary,tabs,topNotice,localHost,accessHost,syncHost,trialHost,connectionHost,confirmation,createDialog);
  root.replaceChildren(dashboard);
  startAdminHealth(health,mine,central,(data,ok,latency=[])=>{
   if(!visible())return;healthKnown=ok;noticed=ok?new Set([...data.filter(r=>r.habilitada&&r.estado!=='conectado').map(r=>r.id),...latency.filter(r=>r.demora>0||r.inciertos>0).map(r=>r.id)]).size:0;
