@@ -25,6 +25,12 @@ Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato
 - QA SQL `qa/wai/flujo-listado-detallado.sql`: dos locales y cuentas ficticias, retiro/efectivo y delivery/transferencia, carrito con promoción, cantidades, salsas incluidas y adicional, domicilio, subtotal, envío, total y demora. Ficha idéntica en bandeja, preparación y listo/en camino (salvo el estado); se rechazó el acceso cruzado. Todo se revirtió, sin mensajes reales.
 - La tarjeta del listado muestra también WhatsApp del cliente y los importes de subtotal/envío. QA Chromium con las fichas ficticias reales de la RPC y regresión Cypress `wai-order-alerts.cy.js`. Sin cambios de SQL productivo ni de los conectores.
 
+### Autorización automática de la PC Windows (29/11)
+
+- El código de vinculación privado generado por un dueño/administradora autorizados concede acceso automáticamente a **una sola sucursal** y tipo de equipo. Dura diez minutos, se consume al vincular, invalida otros códigos del mismo tipo/local y no permite sustituir una PC autorizada sin revocarla primero.
+- Migración `entornos/sql/wai-respaldo-autoaprobacion.sql` aplicada en Prueba y producción. QA PGlite y SQL `qa/wai/flujo-autoaprobacion-pc.sql` (solo Prueba, reversión completa) verifican la autorización inmediata, uso único, aislamiento, revocación y prevención de duplicados. Android comercial permanece deshabilitado.
+- La PC MUNRO ya instalada (registro de la usuaria) quedó autorizada sin reinstalación; verificada con señal reciente y sin pendientes. La autorización de la PC no equivale a una sesión WhatsApp verificada. No se escanearon números comerciales ni se modificaron sus sesiones. El instalador nuevo y el panel ya no solicitan aprobación administrativa.
+
 ## 1. Publicado en producción (main)
 
 | Qué | PR | Commit en main | Verificación |
