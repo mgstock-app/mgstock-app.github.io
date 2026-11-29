@@ -40,8 +40,8 @@ test('corte abrupto libera el bloqueo del kernel aunque quede un PID obsoleto',t
  let child;
  try{
   await writeFile(join(root,'worker.lock'),''); // old empty PID file after abrupt shutdown
-  const module=new URL('./process-lock.mjs',import.meta.url).href;
-  child=spawn(process.execPath,['--input-type=module','-e',`import {acquireProcessLock} from ${JSON.stringify(module)}; const lock=await acquireProcessLock(${JSON.stringify(root)},'worker'); if(!lock)process.exit(2); console.log('ready');`],{stdio:['ignore','pipe','inherit']});
+  const lockModule=new URL('./process-lock.mjs',import.meta.url).href;
+  child=spawn(process.execPath,['--input-type=module','-e',`import {acquireProcessLock} from ${JSON.stringify(lockModule)}; const lock=await acquireProcessLock(${JSON.stringify(root)},'worker'); if(!lock)process.exit(2); console.log('ready');`],{stdio:['ignore','pipe','inherit']});
   const ready=await Promise.race([once(child.stdout,'data').then(([data])=>String(data)),once(child,'exit').then(([code])=>{throw Error('Proceso de prueba terminó: '+code);})]);assert.match(ready,/ready/);
   assert.equal(await acquireProcessLock(root,'worker'),null);
   const exited=once(child,'exit');child.kill('SIGKILL');await exited;
