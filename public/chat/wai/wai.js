@@ -69,8 +69,10 @@ async function init(){
    const setupBox=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'},node('h2',{},'Comercios WAI'),node('p',{class:'hint'},'Habilitación exclusiva de la administración. El rubro de cada local se define en Comercios → WAI. En Prueba, usá únicamente líneas de ensayo autorizadas.'),button('Administrar rubro y habilitación',()=>void configureCommerce(setupBox),'btn primary'),button('Registrar número de ensayo',()=>void registerTrial(setupBox),'btn')):null;
    const central=result.administradora===true?node('section',{class:'connection-card'}):null;
    const health=result.administradora===true?node('section',{class:'wai-admin-health connection-card'}):null;
-   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
+   const backups=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'}):null;
+   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,backups,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
    if(health){startAdminHealth(health,mine,central);}
+   if(backups)void renderBackupSettings(backups,null);
    return;
   }
   sessionLocal=locals.find(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
@@ -1295,9 +1297,11 @@ async function renderBackupSettings(host,local){
  const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
  const url=local?new URL(portalHref(slug),location.origin).href:'';
  const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
- const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Descarga de acceso · '+sessionLocal.nombre),node('p',{class:'hint'},'Abrí este archivo en otra PC o teléfono con internet e ingresá con tu usuario y contraseña. No contiene claves ni el servidor global.'),node('a',{class:'btn primary',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Descargar acceso del local'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone/iPad: en Safari, Compartir → Agregar a inicio. Es acceso de gestión, no un respaldo continuo.')):null;
- host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'El respaldo Windows o Android requiere un instalador publicado, pruebas de recuperación y vinculación privada. Nunca se descarga el servidor global.'),status,list,codeHost));
+ const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Acceso directo al panel · '+sessionLocal.nombre),node('p',{class:'hint'},'Es un acceso directo (archivo .html) para abrir el panel en otra PC o teléfono e ingresar con tu usuario y contraseña. No es el instalador del respaldo, no contiene claves ni el servidor global.'),node('a',{class:'btn',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Acceso directo (.html)'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone / iPad · App de gestión: en Safari, Compartir → Agregar a inicio. iOS no permite un servidor continuo con la pantalla apagada.')):null;
+ host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Una vez publicado y aprobado, instalá el respaldo una sola vez en la PC Windows o el teléfono Android de tu sucursal. Windows se inicia al ingresar a su sesión; Android, al encender y desbloquear el teléfono con el respaldo activo. Ambos reintentan cuando vuelve internet, sin volver a vincular si WhatsApp conserva la sesión. No requieren Termux ni descargar componentes adicionales. Nunca se descarga el servidor global.'),status,list,codeHost));
  let busy=false;
+ // Confirmación dentro del panel: algunos navegadores integrados no muestran confirm().
+ const ask=(text,yes,fn)=>{codeHost.replaceChildren(node('div',{class:'wai-setting-card wai-inline-confirm',role:'alertdialog','aria-label':'Confirmar'},node('p',{},text),node('div',{class:'actions'},button(yes,()=>{codeHost.replaceChildren();fn();},'btn primary'),button('Cancelar',()=>codeHost.replaceChildren(),'btn'))));codeHost.querySelector('button')?.focus();};
  const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
  async function update(action='listar',id=null){
   if(busy||!alive())return;busy=true;status.textContent='Consultando…';
@@ -1313,29 +1317,29 @@ async function renderBackupSettings(host,local){
    }
    const isAdmin=d.administradora===true;
    // Only expose the production installer after administration explicitly enables the feature.
-   const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-windows.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
-   const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/actions/workflows/wai-local-android.yml':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
+   const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
+   const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
    const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
-    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46190827551/artifacts/15280804187',target:'_blank',rel:'noopener noreferrer'},'Descargar Windows · ensayo'):null,
-    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/actions/runs/46191215620/artifacts/15282006328',target:'_blank',rel:'noopener noreferrer'},'Descargar Android · ensayo'):null,
-    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver instaladores de Prueba (Windows)':'⬇ Descargar GESTLOK WAI para Windows'):null,
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe',download:'',rel:'noopener noreferrer'},'⬇ Windows · ensayo (.exe)'):null,
+    trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk',download:'',rel:'noopener noreferrer'},'⬇ Android · ensayo (.apk)'):null,
+    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Instalador de ensayo para Windows':'⬇ Descargar GESTLOK WAI para Windows'):null,
     local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
-    local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Ver compilaciones Android de Prueba':'⬇ Descargar GESTLOK WAI para Android'):null,
+    local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ APK de ensayo para Android':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
-    isAdmin&&!local&&d.android_habilitado?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
-     if(confirm(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?'))void update(d.android_habilitado?'deshabilitar_android':'habilitar_android');
+    isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
+     ask(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?',d.android_habilitado?'Sí, pausar Android':'Sí, habilitar Android',()=>void update(d.android_habilitado?'deshabilitar_android':'habilitar_android'));
     },'btn'):null,
-    isAdmin&&!local&&d.habilitado?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
-     if(confirm(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?'))void update(d.habilitado?'deshabilitar':'habilitar');
+    isAdmin&&!local&&(trialEnvironment()||d.habilitado)?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+     ask(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?',d.habilitado?'Sí, pausar':'Sí, habilitar',()=>void update(d.habilitado?'deshabilitar':'habilitar'));
     },'btn'):null);
    const cards=(d.equipos||[]).map(x=>{
     const online=Date.parse(x.senal_at||'')>Date.now()-45000;
     return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')+' · '+(x.tipo==='android'?'Android (respaldo 4)':'Windows (respaldo 3)')),
       node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando preparación del servidor central':online?'Respaldo en espera':'Equipo sin señal'),
       node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
-      !x.revocado?button('Revocar equipo',()=>{if(confirm('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.'))void update('revocar',x.id);},'btn danger'):null));
+      !x.revocado?button('Revocar equipo',()=>{ask('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.','Sí, revocar',()=>void update('revocar',x.id));},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Cada equipo requiere internet y señal; Android debe mantener el servicio activo.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Inicio automático al volver a encender y recuperación de internet. Android debe mantener el servicio activo y contar con permisos de batería y notificaciones.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    status.textContent='';
@@ -1402,7 +1406,7 @@ async function renderCartaEditor(host){
   let data=await rpc('wai_carta_editor',{p_sucursal:local});if(!alive())return;
   const list=node('div',{class:'wai-settings'}),status=node('p',{class:'hint',role:'status'});
   const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'));
-  function show(){if(!alive())return;list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
+  function show(){if(!alive())return;showPhotos();list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
   function edit(p){
    const title=node('input',{type:'text',maxlength:60,required:true,value:p?.titulo||''});
    const order=node('input',{type:'number',min:0,max:9999,required:true,value:p?.orden??Math.min(9999,Math.max(0,...data.paginas.map(x=>x.orden))+10)});
@@ -1433,7 +1437,47 @@ async function renderCartaEditor(host){
    }},node('h3',{},p?'Editar opción':'Nueva opción'),node('label',{},'Nombre que ve el cliente',title),node('label',{class:'wai-check'},enabled,'Opción activa (destildá para archivar)'),node('label',{},'Orden',order),node('h4',{},'Foto asociada'),photo.view,node('h4',{},'Categorías de la carta'),catList,node('label',{class:'wai-check'},all,'Todos los productos de las categorías elegidas'),productList,node('details',{},node('summary',{},'Foto adicional para elegir gustos u opciones'),node('label',{},'Otra foto de carta',detail),node('label',{},'ID del grupo de opciones del producto',group),node('p',{class:'hint'},'Opcional: conservá el vínculo existente o dejalo vacío. El grupo debe coincidir con el configurado en Carta y precios.')),save,button('Cancelar',()=>{status.textContent='';show();},'btn'));
    list.replaceChildren(form);status.textContent='';
   }
-  host.replaceChildren(node('h2',{},'Botones y respuestas'),node('p',{class:'hint'},'Cada comercio edita su propia carta visual (hasta 6 botones activos). El nombre será la opción que recibe el cliente; podés asociar una foto, elegir productos, ordenar o archivar. Los precios se toman del catálogo del local. Para consultas o servicios sin pedido, usá Editar respuestas de atención.'),header,status,list);show();
+  // Fotos por categoría (opcionales, por sucursal): cada una es un botón visual de esa sola categoría.
+  const photos=node('section',{class:'wai-category-photos','aria-label':'Fotos por categoría'});
+  const photoStatus=node('p',{class:'hint',role:'status'});
+  let photoBusy=false;
+  const own=cat=>data.paginas.filter(p=>(p.categorias||[]).length===1&&p.categorias[0]===cat&&!(p.productos_nombres||[]).length&&!p.detalle_clave);
+  const save=async(change,done)=>{
+   if(photoBusy||!alive())return false;photoBusy=true;photos.querySelectorAll('button,input').forEach(x=>x.disabled=true);photoStatus.textContent='Guardando…';
+   try{data=await rpc('wai_carta_editor',{p_sucursal:local,p_cambio:change});if(!alive())return false;photoStatus.textContent=done;show();return true;}
+   catch(err){if(alive())photoStatus.textContent=err.message||'No se pudo guardar.';return false;}
+   finally{photoBusy=false;if(alive())photos.querySelectorAll('button,input').forEach(x=>x.disabled=false);}
+  };
+  const changeOf=(p,cat,extra)=>({clave:p?.clave||null,version:p?.version||null,titulo:p?.titulo||cat.slice(0,60),imagen_url:p?.imagen_url||'',orden:p?.orden??Math.min(9999,Math.max(0,...data.paginas.map(x=>x.orden))+10),activa:p?.activa!==false,categorias:[cat],productos_nombres:[],detalle_clave:null,detalle_grupo:null,...extra});
+  function photoEditor(cat,p,row){
+   const field=waiPhotoField(local,p?.imagen_url,alive);
+   const ok=button('Guardar foto',async()=>{
+    if(field.busy())return;
+    if(!field.value()){photoStatus.textContent='Subí una foto primero. Para dejar de enviarla usá «Quitar del WhatsApp».';return;}
+    await save(changeOf(p,cat,{imagen_url:field.value(),activa:true}),'Foto de «'+cat+'» guardada para '+(sessionLocal?.nombre||'este local')+'.');
+   },'btn primary');
+   row.replaceChildren(node('strong',{},cat),field.view,node('div',{class:'actions'},ok,button('Cancelar',()=>{if(!photoBusy)showPhotos();},'btn')));
+  }
+  function showPhotos(){
+   if(!alive())return;
+   const cats=data.categorias.filter(c=>c.activa!==false).map(c=>c.nombre);
+   const active=data.paginas.filter(p=>p.activa).length;
+   photos.replaceChildren(node('h3',{},'Fotos por categoría'),
+    node('p',{class:'hint'},'Opcional y solo para '+(sessionLocal?.nombre||'este local')+'. Cuando el cliente pide la carta, cada categoría con foto aparece como opción y recibe su foto con los productos de esa categoría. Sin fotos, el asistente ofrece los productos sin imágenes. Usás '+active+' de 6 botones activos.'),photoStatus,
+    ...(cats.length?cats.map(cat=>{
+     const mine=own(cat),p=mine.find(x=>x.activa)||mine[0]||null,row=node('article',{class:'wai-setting-card wai-category-photo'});
+     const state=!p?'Sin foto':p.activa?'Se envía por WhatsApp':'Guardada, no se envía';
+     row.append(...[node('strong',{},cat),node('span',{class:p?.activa?'wai-health-ok':'hint'},state),
+      p?.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+cat,loading:'lazy'}):null,
+      node('div',{class:'actions'},
+       button(p?.imagen_url?'Cambiar foto':'Agregar foto',()=>{if(!photoBusy)photoEditor(cat,p,row);},'btn'),
+       p&&p.activa?button('Quitar del WhatsApp',()=>void save(changeOf(p,cat,{activa:false}),'La foto de «'+cat+'» ya no se envía. Queda guardada por si querés volver a usarla.'),'btn'):null,
+       p&&!p.activa&&p.imagen_url?button('Volver a enviar',()=>void save(changeOf(p,cat,{activa:true}),'La foto de «'+cat+'» se vuelve a enviar.'),'btn'):null),
+      mine.length>1?node('small',{class:'hint'},'Hay '+mine.length+' botones solo de esta categoría; se muestra el activo. Revisalos en la lista de abajo.'):null].filter(Boolean));
+     return row;
+    }):[node('p',{class:'hint'},'Este local todavía no tiene categorías en su carta.')]));
+  }
+  host.replaceChildren(node('h2',{},'Botones y respuestas'),node('p',{class:'hint'},'Cada comercio edita su propia carta visual (hasta 6 botones activos). El nombre será la opción que recibe el cliente; podés asociar una foto, elegir productos, ordenar o archivar. Los precios se toman del catálogo del local. Para consultas o servicios sin pedido, usá Editar respuestas de atención.'),photos,node('h3',{},'Todos los botones de la carta'),header,status,list);show();
  }catch(err){if(alive())host.replaceChildren(node('p',{class:'error'},err.message));}
 }
 async function renderAttentionSettings(host){

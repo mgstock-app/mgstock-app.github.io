@@ -53,7 +53,7 @@ describe('Administración WAI · accesos existentes',()=>{
    cy.window().then(w=>{expect(w.accessCalls[2]).to.include({action:'create',tenant:'empresa-a',local_id:'torcuato',phone:null});expect(w.accessAccounts).to.have.length(2);});
    cy.contains('button','Sincronización').click();
    cy.contains('Respaldo autónomo pendiente de publicación').should('be.visible');
-   cy.contains('Descargar acceso del local').should('not.exist');
+   cy.contains('Acceso directo (.html)').should('not.exist');
   });
  }
 });

@@ -125,3 +125,14 @@ La habilitación WAI corresponde al local, no al número. El usuario del local p
 - Archivar o eliminar solo oculta la conversación en la bandeja de esa sucursal. No se envía nada a WhatsApp, no se borran mensajes ni pedidos, y un mensaje nuevo del cliente la vuelve a mostrar. Con un pedido sin entregar, un pedido para confirmar o un reclamo sin resolver no se puede ocultar (control en la base).
 - Solo dueño, gerente y administradora de la sucursal (`gestionar`/`configurar`); el nivel de consulta no oculta conversaciones. Las archivadas se ven con «Archivadas (N)».
 - SQL: `entornos/sql/wai-conversaciones-privadas.sql` (idempotente; agrega `visibilidad` a la bandeja verificando el texto). QA con deshacer en ambas sucursales: `qa/wai/flujo-conversaciones-ocultas.sql`.
+
+### Fotos por categoría (#677, 29/11/2026)
+- En **Ajustes → Botones y respuestas**, la sección «Fotos por categoría» lista las categorías activas de la carta de esa sucursal. Cada una puede tener una foto **opcional**: «Agregar foto», «Cambiar foto», «Quitar del WhatsApp» (deja de enviarse y la foto queda guardada) y «Volver a enviar».
+- Cada foto es un botón visual de esa sola categoría (con todos sus productos), por lo que respeta el máximo de 6 botones activos y las mismas validaciones de la base (`gestlok_chat_wai_carta_editor`): la foto se sube desde el editor a la carpeta de esa sucursal y solo se aceptan categorías de esa carta. Dueño, gerente y administradora configuran su sucursal; no cambia a las otras.
+- Sin fotos, el asistente sigue ofreciendo «Ver productos o servicios». Los botones con productos elegidos (promos) no se modifican desde esta sección.
+- Las categorías de «Precios y carta» son las del catálogo de precios de la empresa y pueden tener otros nombres que la carta de la sucursal; por eso las fotos se configuran con las categorías de la carta. Sin cambios de SQL. QA con deshacer en ambas sucursales: `qa/wai/flujo-fotos-categoria.sql`.
+
+### Descarga del instalador de respaldo (#676, 29/11/2026)
+- Antes, en Prueba los botones de ensayo llevaban a artefactos de GitHub Actions (piden cuenta de GitHub) y en producción a una versión publicada inexistente; el único archivo que se bajaba era el acceso directo .html, que no es el respaldo.
+- Ahora los instaladores que superan la CI (Windows: compilación, instalación y desinstalación automáticas; Android: emulador) se publican como versión previa **wai-local-ensayo** (`GESTLOK-WAI-ENSAYO-Windows.exe`, `GESTLOK-WAI-ENSAYO-Android.apk` y sus SHA-256). En Prueba, la administradora los descarga directo desde «Sincronización y descarga» y desde el portal de Prueba; se vinculan con códigos T- / AT-.
+- Producción no muestra instaladores hasta completar el ensayo físico y publicar `wai-local-v1` con el flag habilitado. El archivo .html figura como «Acceso directo», aclarando que no es el respaldo. Las confirmaciones del respaldo se muestran dentro del panel (sin confirm()).
