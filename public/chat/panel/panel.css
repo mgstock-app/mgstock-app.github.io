@@ -302,3 +302,15 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .gl-local-access-form{display:grid;gap:12px;max-width:440px;margin:12px auto}.gl-local-access-form form{display:grid;gap:12px}.gl-local-access-form label,.gl-local-contact label{display:grid;gap:6px}.gl-local-access-form input,.gl-local-contact input{border:1px solid #cad6df;border-radius:10px;padding:11px;width:100%;box-sizing:border-box}.gl-local-access-form .btn,.gl-local-contact .btn{border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#fff;color:#19344d;cursor:pointer}.gl-local-access-form .primary,.gl-local-contact .primary{background:#176477;color:white}.gl-login-qr{text-align:center}.gl-login-qr img{max-width:100%;height:auto}.gl-login-qr[hidden]{display:none!important}
 
 .comandas-resumen[hidden]{display:none!important}
+
+/* Payment editor used exclusively inside WAI. Keep mobile controls within the drawer. */
+.wai-pagos-editor{display:grid;gap:8px;margin:4px 0 16px;min-width:0}
+.wai-pagos-list{display:grid;gap:8px}
+.wai-pago-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--borde,#d8e0e7);border-radius:8px;padding:8px;min-width:0}
+.wai-pago-row>input[type=checkbox]{width:20px;height:20px;accent-color:var(--azul);margin:0}
+.wai-pago-name{display:grid;gap:2px;min-width:0}
+.wai-pago-name input{min-width:0;width:100%;box-sizing:border-box}
+.wai-pago-name .nota{margin:0;font-size:11px}
+.wai-pagos-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.wai-pagos-add select{min-width:0;width:100%}
+.wai-pago-quitar{padding:6px 9px;color:#a52222}
