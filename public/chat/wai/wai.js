@@ -182,10 +182,10 @@ function renderAdminDashboard(mine){
   const register=node('form',{class:'wa-admin-inline wa-admin-phone-form',onsubmit:e=>{
    e.preventDefault();const n=phone.value.trim().replace(/[ ()-]/g,'');
    if(!/^\+[1-9]\d{7,14}$/.test(n)){alert('Ingresá el número completo con código de país.');return;}
-   confirmAction('¿Registrar este número únicamente en '+r.nombre+'? La vinculación requiere la aceptación del titular.',()=>commercialAction(r,'registrar',{p_numero:n,p_activo:true}));
+   confirmAction('¿Usar este número como único WhatsApp de '+r.nombre+'? Si hay otro activo, quedará desvinculado. El titular vinculará el nuevo por QR.',()=>commercialAction(r,'registrar',{p_numero:n,p_activo:true}));
   }},node('label',{},'Número internacional privado',phone),node('button',{type:'submit',class:'btn primary',disabled:disabled()||blocked},'Asignar número'));
   const href=localHref(r);
-  const rows=numbers.map(n=>node('div',{class:'wa-admin-phone'},node('div',{},node('strong',{},n.numero),state(labels[n.estado]||'Sin señal comprobada',n.estado==='conectado'?'ok':n.activo?'bad':'neutral')),node('div',{class:'actions'},button(n.activo?'Pausar':'Habilitar',()=>confirmAction((n.activo?'¿Pausar ':'¿Habilitar ')+n.numero+' en este local?',()=>commercialAction(r,'numero',{p_id:n.id,p_activo:!n.activo})), 'btn',{disabled:disabled()||(!n.activo&&(!r.activo||blocked))}),href&&r.activo?node('a',{class:'btn',href:href+'&vincular=1'},'Conexión / QR'):null)));
+  const rows=numbers.map(n=>node('div',{class:'wa-admin-phone'},node('div',{},node('strong',{},n.numero),state(labels[n.estado]||'Sin señal comprobada',n.estado==='conectado'?'ok':n.activo?'bad':'neutral')),node('div',{class:'actions'},button(n.activo?'Pausar':'Habilitar',()=>confirmAction((n.activo?'¿Desvincular '+n.numero+'? El local seguirá habilitado.':'¿Usar '+n.numero+' como único WhatsApp de este local? Se desvinculará el anterior.'),()=>commercialAction(r,'numero',{p_id:n.id,p_activo:!n.activo})), 'btn',{disabled:disabled()||(!n.activo&&(!r.activo||blocked))}),href&&r.activo?node('a',{class:'btn',href:href+'&vincular=1'},'Conexión / QR'):null)));
   return node('article',{class:'wa-admin-local'},node('div',{class:'wa-admin-card-head'},node('div',{},node('small',{class:'hint'},RUBROS[rub]||'Rubro sin asignar'),node('h3',{},r.nombre)),state(r.activo?'WAI habilitado':'WAI inactivo',r.activo?'ok':'bad')),
    node('p',{class:'hint'},numbers.length+' número(s) registrado(s) · '+(o.plantilla?'Configuración base de la empresa':'Configuración independiente')),
    blocked?node('p',{class:'wa-admin-warning'},'Cuota impaga. Registrá el pago antes de reactivar el local.'):null,
@@ -1244,11 +1244,11 @@ function renderConnection(){
    authorizationHost=node('div',{class:'authorization-host'});
    connectionList=node('div',{class:'connection-cards'});
    riskHost=node('div',{class:'wai-riesgo'});
-   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada comercio vincula su propio número. Un corte de internet se intenta recuperar automáticamente. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo.'),!trialEnvironment()?button('Cargar o cambiar mi número de WhatsApp',()=>openDrawer('config','cuenta'),'btn primary'):null,riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
+   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada local habilitado puede quitar o cambiar su WhatsApp y vincularlo por QR sin pedir otra alta. Solo un número activo por local. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo. Los cortes de internet se intentan recuperar automáticamente.'),!trialEnvironment()?button('Cargar o cambiar mi número de WhatsApp',()=>openDrawer('config','cuenta'),'btn primary'):null,riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
    void loadRisk();
  }
  paintRisk();
- const visibleRows=!portal?.administradora&&rows.some(r=>r.habilitada)?rows.filter(r=>r.habilitada):rows;
+ const visibleRows=trialEnvironment()?rows:rows.filter(r=>r.habilitada);
  const cards=visibleRows.map(r=>{
   const box=node('article',{class:'connection-card'},node('h3',{},r.numero),node('strong',{},labels[r.estado]||'Sin estado comprobado'),node('p',{class:'hint'},'Última señal de Node.js: '+(r.senal_at?time(r.senal_at):'Nunca')));
   if(r.estado==='conectado'&&r.wa_verificada_at)box.append(node('p',{class:'hint'},'Última respuesta de WhatsApp: '+time(r.wa_verificada_at)));
@@ -1275,7 +1275,7 @@ function renderConnection(){
   }
   return box;
  });
- connectionList.replaceChildren(...(cards.length?cards:[node('p',{},trialEnvironment()?'No hay números disponibles.':'Todavía no hay un WhatsApp asignado. Cargá tu número y guardalo para continuar.')]));
+ connectionList.replaceChildren(...(cards.length?cards:[node('p',{},trialEnvironment()?'No hay números disponibles.':'El local continúa habilitado. Cargá y guardá un número para vincularlo por QR.')]));
  if(authorizationDraft){
    const online=rows.some(r=>r.id===authorizationDraft.id&&r.estado==='conectado'&&r.habilitada);
    authorizationDraft.submit.disabled=connectionBusy||!online;
