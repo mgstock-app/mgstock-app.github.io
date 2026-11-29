@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const [A,B,S,T,U,V,W]=Array.from({length:7},(_,i)=>id(i+1));
+const fixture='+5491100000001',equivalent='+54 11 0000 0001';
+test('exclusive numbers: admin and WAI local share the list, normalize Argentine numbers and reject other branches',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon;create role authenticated;create role service_role;
+  create schema auth;create schema gestlok_chat_private;
+  create table auth.users(id uuid primary key);
+  insert into auth.users values ('${U}'),('${V}'),('${W}');
+  create table gestlok_chat_private.sucursales(id uuid primary key,tenant_id uuid,unique(tenant_id,id));
+  insert into gestlok_chat_private.sucursales values ('${S}','${A}'),('${T}','${B}');
+  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+  create function public.mi_rol() returns text language sql stable as $$select nullif(current_setting('test.role',true),'')$$;
+  create function gestlok_chat_private.es_creadora_chat() returns boolean language sql as $$select coalesce(public.mi_rol()='creadora',false)$$;
+  create function gestlok_chat_private.wai_portal_nivel(s uuid) returns text language sql as $$select case when auth.uid()='${V}' and s='${S}' and current_setting('test.enabled',true)='yes' then 'configurar' when auth.uid()='${W}' and s='${T}' then 'gestionar' end$$;
+  create function gestlok_chat_private.nivel_config(s uuid,n text) returns text language plpgsql as $$begin if public.mi_rol()='creadora' or (public.mi_rol()='gerente' and s='${S}') then return 'configurar';end if;raise exception 'Sin permiso' using errcode='42501';end$$;
+  create function gestlok_chat_private.auditar(uuid,text,jsonb) returns void language sql as $$select null::void$$;`);
+  await db.exec(readFileSync('supabase/migrations/20261126125750_gestlok_chat_whatsapp_exclusiones.sql','utf8'));
+  const sql=readFileSync('entornos/sql/wai-exclusiones-portal.sql','utf8');
+  await db.exec(sql);await db.exec(sql);
+  const caller=async(uid,role='',enabled='yes')=>{await db.exec('reset role');await db.exec(`set test.uid='${uid}';set test.role='${role}';set test.enabled='${enabled}';set role authenticated`);};
+  const call=async(s,a='ver',n=null,name=null)=>(await db.query('select public.gestlok_chat_panel_whatsapp_excluidos($1,$2,$3,$4) as r',[s,a,n,name])).rows[0].r;
+  await caller(U,'creadora');assert.equal((await call(S,'agregar',fixture,'Dueño de prueba')).cambio,true);
+  await caller(V);assert.equal((await call(S)).numeros[0].numero,fixture);
+  assert.equal((await call(S,'agregar',equivalent)).cambio,false);
+  await assert.rejects(call(T),/permiso/);
+  await assert.rejects(call(S,'agregar','+54911000'),/argentino inválido/);
+  assert.equal((await call(S,'agregar','+15550000002')).cambio,true);
+  await caller(U,'creadora');assert.equal((await call(S)).numeros.length,2);assert.equal((await call(T)).numeros.length,0);
+  await db.exec('reset role;set role service_role');
+  assert.equal((await db.query('select public.gestlok_chat_srv_whatsapp_excluido($1,$2) as r',[S,equivalent])).rows[0].r,true);
+  assert.equal((await db.query('select public.gestlok_chat_srv_whatsapp_excluido($1,$2) as r',[T,equivalent])).rows[0].r,false);
+  await caller(V);assert.equal((await call(S,'quitar',equivalent)).cambio,true);
+  await caller(U,'creadora');assert.equal((await call(S)).numeros.length,1);
+  await caller(V,'','no');await assert.rejects(call(S),/permiso/);
+  await caller(W);assert.equal((await call(T,'agregar',fixture)).cambio,true);await assert.rejects(call(S),/permiso/);
+  await db.exec('reset role;set role anon');await assert.rejects(call(S),/permission denied/);
+ }finally{await db.close();}
+});
