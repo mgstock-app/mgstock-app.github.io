@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const s=readFileSync('public/chat/wai/wai.js','utf8');
 const context=()=>{
  const el=(tag,a={},...children)=>({tag,...a,children,replaceChildren(...c){this.children=c;}});
- const ctx={node:el,button:el,orderAlertHost:el('section'),lastOrderAlerts:new Set(),orderAlertInitialized:false,
+ const ctx={node:el,button:el,orderAlertHost:el('section'),readyOrderAlertHost:el('section'),lastOrderAlerts:new Set(),lastReadyAlerts:new Set(),orderAlertInitialized:false,
   orderAlertScope:'local1',localStorage:{getItem:()=> '1'},chats:[],drawerKind:'',selection(){},ringOrderAlert(){},desktopOrderAlert(){}};
  vm.createContext(ctx);vm.runInContext(s.slice(s.indexOf('function pendingOrderAlerts('),s.indexOf('function displayName(')),ctx);
  let rings=0,pushes=[];ctx.ringOrderAlert=()=>rings++;ctx.desktopOrderAlert=n=>pushes.push(n);
