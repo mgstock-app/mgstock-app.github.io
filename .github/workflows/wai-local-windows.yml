@@ -4,6 +4,7 @@ on:
     paths:
       - 'tools/wai-connector/**'
       - '.github/workflows/wai-local-windows.yml'
+      - 'entornos/sql/wai-windows-principal.sql'
   workflow_dispatch:
     inputs:
       publicar:
@@ -11,7 +12,7 @@ on:
         type: boolean
         default: false
       confirmacion:
-        description: 'prueba-fisica-aprobada, o autorizado-sin-prueba-fisica si la dueña autoriza publicar antes de la prueba física'
+        description: 'prueba-fisica-aprobada'
         type: string
         default: ''
 permissions:
@@ -213,7 +214,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS-Windows.txt
-          notes="Compilación de ENSAYO del respaldo local de GESTLOK WAI. Solo funciona en el entorno de Prueba, con el código privado de una sucursal de ensayo (T- en Windows, AT- en Android). No es el instalador comercial. No incluye credenciales centrales."
+          notes="Compilación de ENSAYO del respaldo local de GESTLOK WAI. Solo funciona en el entorno de Prueba, con el código privado de una sucursal de ensayo (T- en Windows). No es el instalador comercial. No incluye credenciales centrales."
           for i in 1 2 3; do
             gh release view wai-local-ensayo >/dev/null 2>&1 && break
             gh release create wai-local-ensayo --prerelease --target "$SHA" --title "GESTLOK WAI · Respaldo local · ENSAYO" --notes "$notes" && break || sleep 5
@@ -221,7 +222,7 @@ jobs:
           gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Windows.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central-ENSAYO.zip SHA256SUMS-Conector.txt --clobber
   # Publicación COMERCIAL: manual, solo desde main y con la prueba física aprobada.
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publicar && (inputs.confirmacion == 'prueba-fisica-aprobada' || inputs.confirmacion == 'autorizado-sin-prueba-fisica') && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar && inputs.confirmacion == 'prueba-fisica-aprobada' && github.ref == 'refs/heads/main'
     needs: installer
     runs-on: ubuntu-24.04
     permissions:
@@ -246,12 +247,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          CONFIRMACION: ${{ inputs.confirmacion }}
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS-Windows.txt
-          notes="Instalador general para Windows 10/11 x64. Cada local lo descarga desde su WAI → Ajustes → Sincronización y descarga y lo vincula con el código de su sucursal; la administración aprueba el equipo. Sin credenciales centrales. Instalador sin firma digital de Windows (SmartScreen puede pedir «Más información → Ejecutar de todas formas»)."
-          if [ "$CONFIRMACION" = autorizado-sin-prueba-fisica ]; then notes="$notes Publicado con autorización de la dueña antes de la prueba física en equipos reales: verificado en CI (instalación, inicio oculto, recuperación y desinstalación)."; fi
-          gh release view wai-local-v1 >/dev/null 2>&1 || gh release create wai-local-v1 --target "${{ github.sha }}" --title "GESTLOK WAI · Respaldo local Windows" --notes "$notes"
+          notes="Instalador general para Windows 10/11 x64. Cada local lo descarga desde su WAI → Ajustes → Sincronización y descarga y lo vincula con el código de su sucursal; la administración aprueba el equipo. Sin credenciales centrales. Instalador sin firma digital de Windows."
+          gh release view wai-local-v1 >/dev/null 2>&1 || gh release create wai-local-v1 --target "${{ github.sha }}" --title "GESTLOK WAI · Conector Windows" --notes "$notes"
           gh release edit wai-local-v1 --notes "$notes"
           gh release upload wai-local-v1 GESTLOK-WAI.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central.zip SHA256SUMS-Conector.txt --clobber

@@ -5,6 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';
 const read=p=>readFileSync(p,'utf8');
 const sql=read('entornos/sql/wai-respaldo-local.sql');
+const windows=read('entornos/sql/wai-windows-principal.sql');
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [A,B,S,T,H,I,U,C,L,R]=Array.from({length:10},(_,i)=>id(i+1));
 const token='c'.repeat(64),other='d'.repeat(64),mobile='e'.repeat(64),mobileB='f'.repeat(64),secondPc='a'.repeat(64),pem='-----BEGIN PUBLIC KEY-----'+'A'.repeat(300),envelope='A'.repeat(344);
@@ -39,14 +40,14 @@ async function preparar(){
  return '{"ok":true}';end$$;`);
  const reception=read('entornos/sql/wai-recepcion-entrante.sql');
  await db.exec(reception.slice(0,reception.indexOf('create or replace function public.gestlok_chat_wai_admitir_entrada')));
- await db.exec(sql);await db.exec(sql);
+ await db.exec(sql);await db.exec(windows);await db.exec(windows);
  const call=async(n,...args)=>(await db.query('select public.gestlok_chat_'+n+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as r',args)).rows[0].r;
  const admin=()=>db.exec("reset role;set role authenticated;set test.role='admin'");
  const owner=()=>db.exec("reset role;set role authenticated;set test.role='owner';set test.local='"+S+"'");
  const anon=()=>db.exec('reset role;set role anon');
  const raw=()=>db.exec('reset role');
  const panel=(s=null,a='listar',i=null)=>call('wai_respaldo_panel',s,a,i);
- const sync=(t,inst,a='sincronizar')=>call('wai_respaldo_sync',t,inst,a);
+ const sync=(t,inst,a='sincronizar_v2')=>call('wai_respaldo_sync',t,inst,a);
  const auth=(k,inst,i,action,tipo=null,keys=null,changes=null)=>call('wai_auth',k,inst,i,action,tipo,keys,changes);
  const ownerOf=l=>db.exec("reset role;set role authenticated;set test.role='owner';set test.local='"+l+"'");
  return {db,call,admin,owner,ownerOf,anon,raw,panel,sync,auth};
@@ -111,7 +112,7 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  await sync(mobileB,id(21),'liberar');
  const recovered=await call('wai_central_sync',central,R,'sincronizar');assert.deepEqual(recovered.sessions.map(x=>x.id),[I]);
  assert.equal(await auth(central,R,H,'leer','creds',['qa']),null);
- assert.equal((await sync(token,L)).cede_central,true);
+ assert.equal((await sync(token,L)).sessions[0].id,H);
  assert.deepEqual((await call('wai_central_sync',central,R,'sincronizar')).sessions.map(x=>x.id),[I]);
  await admin();await panel(null,'revocar',d);
  await anon();assert.equal(await auth(token,L,H,'leer','creds',['qa']),null);assert.equal(await sync(token,L),null);
@@ -123,7 +124,7 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
 });
 
 test('respaldo SQL: cada local, también uno nuevo, ve su descarga y su código; sin equipo local la línea sigue en el servidor central',async()=>{
- const {db,call,admin,ownerOf,anon,raw,panel,sync}=await preparar();
+ const {db,call,admin,ownerOf,anon,raw,panel,sync,auth}=await preparar();
  try{
   const [N,K,J]=[id(31),id(32),id(33)],pcN='9'.repeat(64);
   await admin();await panel(null,'habilitar');const central=(await call('wai_central_admin','preparar')).clave;
@@ -147,13 +148,52 @@ test('respaldo SQL: cada local, también uno nuevo, ve su descarga y su código;
   const pc=await call('wai_respaldo_vincular',code,pcN,pem,'PC local nuevo');assert.equal(pc.sucursal,N);
   assert.equal((await sync(pcN,id(34))).pendiente,true);
   assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id).sort(),[H,I,J].sort());
-  // Aprobada, la PC del local queda en espera mientras el central da señal: nunca le saca la línea.
+  // Windows reserva la línea; el central conserva la sesión hasta confirmar el cierre.
   await admin();await panel(null,'aprobar',pc.id);
   await anon();assert.equal((await call('wai_respaldo_provisionar',central,C,pc.id,J,envelope)).ok,true);
   assert.equal((await sync(pcN,id(34))).sessions.length,0);
-  assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id).sort(),[H,I,J].sort());
-  // Solo si el central deja de dar señal, la PC del local toma únicamente su propia línea.
-  await raw();await db.exec("update gestlok_chat_private.wai_servidor_central set vence_at=clock_timestamp()-interval '1 second' where id");
-  await anon();assert.deepEqual((await sync(pcN,id(34))).sessions.map(x=>x.id),[J]);
+  const yielding=await call('wai_central_sync',central,C,'sincronizar_v2');
+  assert.deepEqual(yielding.sessions.map(x=>x.id).sort(),[H,I].sort());
+  assert.deepEqual(yielding.ceder,[J]);
+  assert.equal((await auth(central,C,J,'leer','creds',['creds'])).ok,true);
+  assert.equal(await auth(pcN,id(34),J,'leer','creds',['creds']),null);
+  assert.equal(await call('wai_central_sync',pcN,C,'ceder:'+J),null);
+  assert.equal((await sync(pcN,id(34))).sessions.length,0);
+  assert.equal((await call('wai_central_sync',central,C,'ceder:'+J)).ok,true);
+  assert.deepEqual((await sync(pcN,id(34))).sessions.map(x=>x.id),[J]);
+  assert.equal(await auth(central,C,J,'leer','creds',['creds']),null);
+ }finally{await db.close();}
+});
+
+test('Windows nuevo arranca sin central, conserva la clave de sesión en la caída y recupera su turno',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync,auth}=await preparar();
+ try{
+  await admin();await panel(null,'habilitar');
+  await ownerOf(S);const code=(await panel(S,'codigo')).codigo;
+  await anon();const pc=await call('wai_respaldo_vincular',code,token,pem,'PC autónoma');
+  assert.equal((await sync(token,L)).pendiente,true);
+  await admin();await panel(null,'aprobar',pc.id);
+  await anon();
+  assert.equal((await sync(token,L,'sincronizar')).sessions.length,0);
+  const fresh=(await sync(token,L)).sessions;
+  assert.deepEqual(fresh.map(x=>x.id),[H]);assert.match(fresh[0].encryption_key,/^[a-f0-9]{64}$/);
+  assert.equal((await sync(token,R)).sessions.length,0);
+  assert.equal(await auth(token,L,I,'leer','creds',['creds']),null);
+  await assert.rejects(db.query('select clave from gestlok_chat_private.wai_windows_llaves'),/permission denied/);
+  assert.equal((await auth(token,L,H,'guardar',null,null,JSON.stringify([{t:'creds',k:'session',v:'YQ=='}]))).ok,true);
+  await admin();const central=(await call('wai_central_admin','preparar')).clave;
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id),[I]);
+  await raw();await db.exec("update gestlok_chat_private.wai_respaldo_turnos set vence_at=clock_timestamp()-interval '1 second'");
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id),[I]);
+  const backup=(await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.find(s=>s.id===H);
+  assert.equal(backup.encryption_key,fresh[0].encryption_key);
+  assert.equal((await auth(central,C,H,'leer','creds',['session'])).valores.session,'YQ==');
+  assert.equal(await auth(token,L,H,'leer','creds',['session']),null);
+  assert.equal((await sync(token,R)).sessions.length,0);
+  assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).ceder,[H]);
+  await call('wai_central_sync',central,C,'ceder:'+H);
+  assert.equal((await sync(token,R)).sessions[0].encryption_key,fresh[0].encryption_key);
+  assert.equal((await auth(token,R,H,'leer','creds',['session'])).valores.session,'YQ==');
+  assert.equal(await auth(central,C,H,'leer','creds',['session']),null);
  }finally{await db.close();}
 });

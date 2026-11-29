@@ -68,3 +68,24 @@ test('al recuperar internet restablece el inventario y la atención sin reinicia
  assert.equal(ticks,6);
  await service.close();
 });
+
+test('central confirma solo la línea cedida después del cierre del socket',async()=>{
+ const requested=line(1),other=line(2),events=[];
+ const closed=Promise.withResolvers();
+ let yielded=false;
+ const service=createCentral({
+  inventory:async()=>({ok:true,sessions:yielded?[other]:[requested,other],ceder:yielded?[requested.id]:[]}),
+  create:l=>({tick:async()=>{},close:async()=>{
+   if(l.id===requested.id){events.push('cerrando');await closed.promise;events.push('cerrado');}
+  }}),
+  cede:async id=>events.push(id)
+ });
+ await service.tick();yielded=true;
+ const transferring=service.tick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(events,['cerrando']);
+ closed.resolve();
+ await transferring;
+ assert.deepEqual(events,['cerrando','cerrado',requested.id]);
+ assert.equal(service.size(),1);
+});

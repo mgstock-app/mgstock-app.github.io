@@ -1329,17 +1329,17 @@ async function renderBackupSettings(host,local){
     isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
      ask(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?',d.android_habilitado?'Sí, pausar Android':'Sí, habilitar Android',()=>void update(d.android_habilitado?'deshabilitar_android':'habilitar_android'));
     },'btn'):null,
-    isAdmin&&!local&&(trialEnvironment()||d.habilitado)?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
+    isAdmin&&!local?button(d.habilitado?'Deshabilitar respaldo local':'Habilitar respaldo local',()=>{
      ask(d.habilitado?'¿Pausar los conectores de respaldo local? El servidor central conserva sus líneas.':'¿Habilitar respaldo local después de verificar que el instalador fue publicado y el conector central actualizado?',d.habilitado?'Sí, pausar':'Sí, habilitar',()=>void update(d.habilitado?'deshabilitar':'habilitar'));
     },'btn'):null);
    const cards=(d.equipos||[]).map(x=>{
     const online=Date.parse(x.senal_at||'')>Date.now()-45000;
-    return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')+' · '+(x.tipo==='android'?'Android (respaldo 4)':'Windows (respaldo 3)')),
-      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando preparación del servidor central':online?'Respaldo en espera':'Equipo sin señal'),
+    return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')+' · '+(x.tipo==='android'?'Android (respaldo 4)':'Windows (principal)')),
+      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando la clave de la sesión existente':online?'Esperando el turno':'Equipo sin señal'),
       node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
       !x.revocado?button('Revocar equipo',()=>{ask('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.','Sí, revocar',()=>void update('revocar',x.id));},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Respaldo local habilitado. Prioridad: central, PC del comercio y luego Android. Inicio automático al volver a encender y recuperación de internet. Android debe mantener el servicio activo y contar con permisos de batería y notificaciones.':'Respaldo Windows y Android: pendiente de publicación y validación física. El archivo de acceso de arriba funciona sin este respaldo. No cambia la atención central.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Si la PC pierde conexión, el central toma el turno y lo devuelve cuando la PC regresa.':'El instalador Windows aparecerá aquí cuando se habilite.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    status.textContent='';

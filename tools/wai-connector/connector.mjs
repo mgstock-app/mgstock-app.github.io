@@ -10,7 +10,7 @@ import {createPollStore} from './poll-store.mjs';
 import {loadConfig,defaultConfig,protectDirectory,privateRoot} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
 import {loadLocalConfig,localRoot} from './local-config.mjs';
-import {provisionLocalBackups,decodeLocalInventory} from './local-backup.mjs';
+import {provisionLocalBackups,decodeLocalInventory,decodeCentralInventory} from './local-backup.mjs';
 
 process.umask(0o077);
 // INICIAR-WAI.cmd → Prueba · INICIAR-WAI-PRODUCCION.cmd → gestlok.com.ar. También acepta la ruta de un JSON importado.
@@ -65,7 +65,7 @@ function transportFor(s){
   await protectDirectory(privateDir);
   // Servidor central: la sesión vive cifrada en GESTLOK, así la PC y el teléfono de respaldo
   // usan la misma vinculación (solo el equipo con el turno puede usarla).
-  const remoteStore=(config.central||config.local)?createRemoteStore({call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:config.local?s.encryptionKey:undefined}):null;
+  const remoteStore=(config.central||config.local)?createRemoteStore({call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
   if(remoteStore&&reset)await remoteStore.clear();
   const {state,saveCreds}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
   const initial=config.enableTestMessages===true&&revision?await rpc(s,'gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:false}).catch(()=>null):null;
@@ -118,17 +118,19 @@ const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg)
 const create=s=>createSession({id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
 let provisionAt=0;
-const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action}),config.privateKey);
+const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action==='sincronizar'?'sincronizar_v2':action}),config.privateKey);
 const centralInventory=async action=>{
- const result=await remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:action});
+ const call=p_accion=>remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion});
+ if(action!=='sincronizar')return call(action);
+ const result=await call('sincronizar_v2')??await call('sincronizar');
  // Provisioning must not block the five-second heartbeat or the existing commercial lines.
  if(action==='sincronizar'&&result?.ok&&Date.now()>=provisionAt){provisionAt=Date.now()+30000;void provisionLocalBackups(remote,config.centralKey,instance).catch(()=>{});}
- return result;
+ return decodeCentralInventory(result);
 };
-const central=(config.central||config.local)?createCentral({inventory:config.local?localInventory:centralInventory,create,log}):null;
+const central=(config.central||config.local)?createCentral({inventory:config.local?localInventory:centralInventory,cede:config.local?undefined:id=>centralInventory('ceder:'+id),create,log}):null;
 const sessions=central?[]:config.sessions.map(create);
 if(config.local){
- console.log('GESTLOK WAI · Respaldo exclusivo de la sucursal · '+config.entorno+' · esperando autorización o turno.');
+ console.log('GESTLOK WAI · Conector de la sucursal · '+config.entorno+' · esperando autorización o turno.');
 }else if(config.entorno==='produccion'){
  console.log('GESTLOK WAI · PRODUCCIÓN (gestlok.com.ar) · servidor central · altas, pausas y QR desde el panel.');
  console.log('Conexión no oficial de WhatsApp: cada dueño aceptó el riesgo de restricción antes de vincular. Dejá esta PC encendida y con internet.');

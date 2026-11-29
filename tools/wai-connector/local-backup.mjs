@@ -29,8 +29,17 @@ export async function provisionLocalBackups(remote,centralKey,instance){
   }catch{/* Invalid public key or revoked device never interrupts central operation. */}
  }
 }
+function inventoryKey(value){
+ if(typeof value!=='string'||!key.test(value))throw Error('Clave de sesión inválida');
+ return Buffer.from(value,'hex');
+}
+export function decodeCentralInventory(data){
+ if(data?.ok!==true||!Array.isArray(data.sessions))return data;
+ try{return {...data,sessions:data.sessions.map(s=>({...s,encryptionKey:s.encryption_key==null?undefined:inventoryKey(s.encryption_key)}))};}
+ catch{return null;}
+}
 export function decodeLocalInventory(data,privateKey){
  if(data?.ok!==true||!Array.isArray(data.sessions))return data;
- try{return {...data,sessions:data.sessions.map(s=>({...s,encryptionKey:unwrapLineKey(privateKey,s.id,s.envelope)}))};}
+ try{return {...data,sessions:data.sessions.map(s=>({...s,encryptionKey:s.encryption_key==null?unwrapLineKey(privateKey,s.id,s.envelope):inventoryKey(s.encryption_key)}))};}
  catch{return null;}// Fail closed; never start an unverified line.
 }

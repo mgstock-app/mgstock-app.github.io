@@ -60,7 +60,7 @@ begin
  ('gestlok_chat_private.wai_ofertas(uuid,text,text)','where w.sucursal_id=s and ''carta_''||w.clave=carta','where w.sucursal_id=s and w.activa and ''carta_''||w.clave=carta'),
  ('gestlok_chat_private.wai_aplicar_plantilla_nueva()','detalle_grupo,productos_nombres)'||chr(10)||' select new.id,p.clave,p.titulo,p.imagen_url,p.orden,p.categorias,p.detalle_clave,p.detalle_grupo,p.productos_nombres','detalle_grupo,productos_nombres,activa)'||chr(10)||' select new.id,p.clave,p.titulo,p.imagen_url,p.orden,p.categorias,p.detalle_clave,p.detalle_grupo,p.productos_nombres,coalesce(p.activa,true)')
  ) x(sig,old,new) loop
-  def=replace(pg_get_functiondef(sig::regprocedure),chr(13)||chr(10),chr(10));
+  def=pg_get_functiondef(sig::regprocedure);
   if strpos(def,new)>0 then continue;end if;
   if (length(def)-length(replace(def,old,'')))/length(old)<>1 then raise exception 'Revisar versión de %',sig;end if;
   execute replace(def,old,new);

@@ -13,7 +13,7 @@ export function validInventory(data){
  }
  return data.sessions;
 }
-export function createCentral({inventory,create,log=()=>{},concurrency=8}){
+export function createCentral({inventory,create,cede,log=()=>{},concurrency=8}){
  const workers=new Map();let working=false,stopped=false,syncing=null,standby=false;
  async function remove(id,worker){await worker.session.close();workers.delete(id);}
  async function clear(){return (await Promise.allSettled([...workers].map(([id,w])=>remove(id,w)))).every(r=>r.status==='fulfilled');}
@@ -36,6 +36,10 @@ export function createCentral({inventory,create,log=()=>{},concurrency=8}){
     }
     // Local backup saw the central server recover: sockets have closed above.
     // Only now can the lease be released so the central server can safely take the line.
+    if(cede&&Array.isArray(data.ceder)){
+     const closing=[...new Set(data.ceder)].filter(id=>uuid.test(id)&&!wanted.has(id)&&!workers.has(id));
+     await Promise.allSettled(closing.map(id=>cede(id)));
+    }
     if(data.cede_central===true){await inventory('liberar').catch(()=>{});return false;}
     for(const line of lines){
      if(stopped)return false;

@@ -1,6 +1,6 @@
-; GESTLOK WAI · Respaldo local. Dos ediciones del mismo código:
-;   ensayo    -> solo entorno de Prueba (códigos T-), para la prueba física.
-;   comercial -> Producción y Prueba; se publica únicamente tras la prueba física.
+; GESTLOK WAI Â· Respaldo local. Dos ediciones del mismo cÃ³digo:
+;   ensayo    -> solo entorno de Prueba (cÃ³digos T-), para la prueba fÃ­sica.
+;   comercial -> ProducciÃ³n y Prueba; se publica Ãºnicamente tras la prueba fÃ­sica.
 #ifndef Edicion
   #define Edicion "ensayo"
 #endif
@@ -9,7 +9,7 @@
 #endif
 #if Edicion == "comercial"
   #define Id "GESTLOK-WAI-Local"
-  #define Nombre "GESTLOK WAI · Respaldo local"
+  #define Nombre "GESTLOK WAI Â· Respaldo local"
   #define Carpeta "GESTLOK-WAI"
   #define Salida "GESTLOK-WAI"
   #define Inicio "GESTLOK WAI respaldo"
@@ -17,7 +17,7 @@
   #define Panel "https://gestlok.com.ar/wai/"
 #else
   #define Id "GESTLOK-WAI-Local-Ensayo"
-  #define Nombre "GESTLOK WAI · Respaldo local · ENSAYO"
+  #define Nombre "GESTLOK WAI Â· Respaldo local Â· ENSAYO"
   #define Carpeta "GESTLOK-WAI-Ensayo"
   #define Salida "GESTLOK-WAI-ENSAYO"
   #define Inicio "GESTLOK WAI respaldo (ensayo)"
@@ -57,7 +57,7 @@ Source: "..\..\..\windows-payload\*"; DestDir: "{app}"; Flags: ignoreversion rec
 ; Lanzadores anteriores (consola y VBScript) reemplazados por GESTLOK-WAI-Respaldo.exe.
 Type: files; Name: "{app}\VINCULAR-WAI-LOCAL.cmd"
 Type: files; Name: "{app}\INICIAR-WAI-LOCAL.vbs"
-Type: files; Name: "{userstartup}\GESTLOK WAI respaldo.lnk"
+Type: files; Name: "{userstartup}\{#Inicio}.lnk"
 Type: files; Name: "{userprograms}\GESTLOK WAI - Vincular PC.lnk"
 Type: files; Name: "{userprograms}\GESTLOK WAI - Abrir panel.url"
 
@@ -68,7 +68,7 @@ Name: "{userprograms}\{#Menu}\Abrir panel WAI"; Filename: "{#Panel}"
 Name: "{userstartup}\{#Inicio}"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; WorkingDir: "{app}"
 
 [Run]
-; Actualización: si la PC ya estaba vinculada, el respaldo vuelve a iniciarse solo.
+; ActualizaciÃ³n: si la PC ya estaba vinculada, el respaldo vuelve a iniciarse solo.
 Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Flags: nowait runasoriginaluser
 Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--vincular"; Description: "Vincular esta PC a mi sucursal"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
@@ -76,7 +76,7 @@ Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--vincular"; Descriptio
 Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--detener"; Flags: runhidden waituntilterminated; RunOnceId: "DetenerRespaldo"
 
 [Code]
-// Detiene solo el runtime de esta instalación para poder reemplazar sus archivos.
+// Detiene solo el runtime de esta instalaciÃ³n para poder reemplazar sus archivos.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
