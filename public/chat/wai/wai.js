@@ -448,7 +448,7 @@ async function registerTrial(box){
  }catch(e){box.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void registerTrial(box)));}
 }
 function clearPrivate(){
- generation++;connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;closeConversationMenu();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function renderShell(){
@@ -687,9 +687,30 @@ function renderVote(m,c){
   node('span',{class:'wai-vote-status'},labels[state],v.multiple&&Number(v.cantidad)>0?' · '+v.cantidad+' en total':''),
   ...options.map(o=>node('span',{class:'wai-option'},'○ '+o.label)));
 }
+let photoViewer=null;
+function closePhotoViewer(){
+ if(!photoViewer)return;
+ const dialog=photoViewer;photoViewer=null;
+ if(dialog.open)dialog.close();
+ dialog.remove();
+}
+function showPhotoViewer(url,label){
+ closePhotoViewer();
+ const dialog=node('dialog',{class:'wai-photo-viewer','aria-label':label});
+ photoViewer=dialog;
+ dialog.append(node('header',{},node('strong',{},label),button('Cerrar ×',closePhotoViewer,'btn',{'aria-label':'Cerrar imagen'})),
+  node('img',{src:url,alt:label,referrerpolicy:'no-referrer'}));
+ dialog.addEventListener('cancel',e=>{e.preventDefault();closePhotoViewer();});
+ dialog.addEventListener('click',e=>{if(e.target===dialog)closePhotoViewer();});
+ document.body.append(dialog);dialog.showModal();
+}
+function photoThumbnail(url,label,alt){
+ return node('button',{type:'button',class:'wai-photo-thumb','aria-label':label,onclick:()=>showPhotoViewer(url,alt)},
+  node('img',{class:'wai-menu-photo',src:url,alt,loading:'lazy',referrerpolicy:'no-referrer'}));
+}
 function privatePhoto(m){
  const box=node('div',{class:'wai-private-photo'},node('small',{class:'hint'},'Cargando imagen…'));
- function display(url){box.replaceChildren(node('a',{href:url,target:'_blank',rel:'noopener noreferrer','aria-label':'Ampliar imagen recibida'},node('img',{class:'wai-menu-photo',src:url,alt:'Imagen recibida por WhatsApp',loading:'lazy'})),node('small',{class:'hint'},'Imagen recibida · verificá el comprobante manualmente'));}
+ function display(url){box.replaceChildren(photoThumbnail(url,'Ampliar imagen recibida','Imagen recibida por WhatsApp'),node('small',{class:'hint'},'Imagen recibida · verificá el comprobante manualmente'));}
  function load(){
   const mine=generation,local=sessionLocal?.id;if(!local)return;
   if(photoUrls.has(m.id)){display(photoUrls.get(m.id));return;}
@@ -713,7 +734,7 @@ function renderMessage(c,m){
  if(!m.interaccion&&m.puede_eliminar)actions.push(button('Eliminar',()=>openMessageAction(c.id,m,'eliminar'),'msg-action danger',{'aria-label':'Eliminar mensaje',title:'Eliminar mensaje'}));
  return node('div',{class:'bubble'+(outgoing?' out':'')+(m.eliminado?' deleted':'' )},
    !m.eliminado&&m.adjunto_estado==='imagen'?privatePhoto(m):null,
-   !m.eliminado&&m.imagen_url?node('a',{href:m.imagen_url,target:'_blank',rel:'noopener noreferrer','aria-label':'Ampliar foto de la carta'},node('img',{class:'wai-menu-photo',src:m.imagen_url,alt:'Foto de la carta',loading:'lazy',referrerpolicy:'no-referrer'})):null,
+   !m.eliminado&&m.imagen_url?photoThumbnail(m.imagen_url,'Ampliar foto de la carta','Foto de la carta'):null,
    (m.imagen_url||m.adjunto_estado==='imagen'&&m.texto==='Imagen recibida')&&!m.eliminado?null:node('span',{class:'message-text'},m.eliminado?'Mensaje eliminado':m.interaccion?.pregunta||m.texto),
    !m.eliminado&&m.interaccion?renderVote(m,c):null,
    node('small',{class:'message-meta'},messageTime(m.fecha),' · ',node('span',{class:m.entregado?'delivery-confirmed':'','aria-label':status},status),m.origen==='telefono'?' · Teléfono':m.origen==='valoracion'?' · Encuesta':m.origen==='opcion'?' · Opción de WhatsApp':null,change?' · '+change:null),
@@ -1716,7 +1737,7 @@ async function authorize(id,cancel=false,tester=null){
  }catch(e){if(mine===generation){if(authorizationDraft)authorizationDraft.status.textContent=e.message;else drawerStatus.textContent=e.message;}}
  finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(photoViewer){e.preventDefault();closePhotoViewer();}else if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
 setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.parse(im.dataset.expira)<=Date.now())im.remove();},1000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
