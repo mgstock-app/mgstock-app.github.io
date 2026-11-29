@@ -324,7 +324,7 @@ sealed class Ventana : Form
             codigo.Text = "";
             accion.Text = "Cerrar";
             accion.Enabled = true;
-            Mostrar("Listo. Esta PC quedó vinculada (" + Respaldo.Nombre(ok.Groups[1].Value) + ") y espera la aprobación de la administración. Desde ahora se inicia sola al entrar a Windows; no hace falta abrir nada más.", false);
+            Mostrar("Listo. Esta PC quedó vinculada (" + Respaldo.Nombre(ok.Groups[1].Value) + ") y autorizada automáticamente. No requiere aprobación adicional. Se inicia sola al entrar a Windows. Para atender mensajes, WhatsApp debe estar vinculado.", false);
             return;
         }
         Match m = Regex.Match(salida, "GESTLOK_PAIR_FAILED:([a-z]+)");
@@ -334,6 +334,8 @@ sealed class Ventana : Form
             motivo == "entorno" ? "Este instalador es de ENSAYO: solo acepta códigos de Prueba (T-)." :
             motivo == "vinculado" ? "Esta PC ya está vinculada en ese entorno. Abrí «Estado del respaldo» para desvincularla." :
             motivo == "vencido" ? "El código venció, ya se usó o la sucursal no tiene el respaldo habilitado. Generá otro desde WAI." :
+            motivo == "ocupado" ? "Ya existe una PC autorizada para este local. Revocá la anterior desde WAI primero." :
+            motivo == "noautorizado" ? "No se confirmó la autorización automática. Revisá el equipo en WAI antes de generar otro código." :
             motivo == "red" ? "Sin conexión con GESTLOK. Revisá internet y probá de nuevo." :
             "No se pudo completar la vinculación. Probá de nuevo con un código nuevo.";
         Mostrar(texto, true);

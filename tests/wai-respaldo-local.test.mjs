@@ -6,6 +6,7 @@ import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';
 const read=p=>readFileSync(p,'utf8');
 const sql=read('entornos/sql/wai-respaldo-local.sql');
 const windows=read('entornos/sql/wai-windows-principal.sql');
+const auto=read('entornos/sql/wai-respaldo-autoaprobacion.sql');
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [A,B,S,T,H,I,U,C,L,R]=Array.from({length:10},(_,i)=>id(i+1));
 const token='c'.repeat(64),other='d'.repeat(64),mobile='e'.repeat(64),mobileB='f'.repeat(64),secondPc='a'.repeat(64),pem='-----BEGIN PUBLIC KEY-----'+'A'.repeat(300),envelope='A'.repeat(344);
@@ -40,7 +41,7 @@ async function preparar(){
  return '{"ok":true}';end$$;`);
  const reception=read('entornos/sql/wai-recepcion-entrante.sql');
  await db.exec(reception.slice(0,reception.indexOf('create or replace function public.gestlok_chat_wai_admitir_entrada')));
- await db.exec(sql);await db.exec(windows);await db.exec(windows);
+ await db.exec(sql);await db.exec(windows);await db.exec(windows);await db.exec(auto);await db.exec(auto);
  const call=async(n,...args)=>(await db.query('select public.gestlok_chat_'+n+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as r',args)).rows[0].r;
  const admin=()=>db.exec("reset role;set role authenticated;set test.role='admin'");
  const owner=()=>db.exec("reset role;set role authenticated;set test.role='owner';set test.local='"+S+"'");
@@ -65,17 +66,19 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  await anon();assert.equal(await call('wai_respaldo_vincular',code,other,pem,'Código PC sustituido'),null);
  await owner();
  await anon();await assert.rejects(panel(S),/permission denied/);await assert.rejects(db.query('select * from gestlok_chat_private.wai_respaldo_dispositivos'),/permission denied/);
- const w=(await call('wai_respaldo_vincular',additionalPcCode,token,pem,'PC Munro'));const d=w.id;assert.equal(w.tipo,'windows');
- const phone=(await call('wai_respaldo_vincular',androidCode,mobile,pem,'Android Munro'));assert.equal(phone.tipo,'android');
- await owner();const extra=(await panel(S,'codigo')).codigo;await anon();
- const duplicate=(await call('wai_respaldo_vincular',extra,secondPc,pem,'PC extra')).id;
+ const w=(await call('wai_respaldo_vincular',additionalPcCode,token,pem,'PC Munro'));const d=w.id;assert.equal(w.tipo,'windows');assert.equal(w.aprobado,true);
+ const phone=(await call('wai_respaldo_vincular',androidCode,mobile,pem,'Android Munro'));assert.equal(phone.tipo,'android');assert.equal(phone.aprobado,true);
+ await owner();await assert.rejects(panel(S,'codigo'),/Ya existe un equipo autorizado/);await anon();
+ assert.equal(await call('wai_respaldo_vincular',additionalPcCode,other,pem,'Código consumido'),null);
  assert.equal(await call('wai_respaldo_vincular',code,other,pem,'otro'),null);
- assert.equal((await sync(token,L)).pendiente,true);
  assert.equal(await call('wai_central_sync',token,L,'sincronizar'),null);
- await owner();await assert.rejects(panel(S,'aprobar',d),/Solo administración/);assert.equal((await panel(S)).equipos.length,3);
- await admin();await panel(null,'aprobar',d);await panel(null,'aprobar',phone.id);
- await assert.rejects(panel(null,'aprobar',duplicate),/Ya existe/);
- const bCode=(await panel(T,'codigo_android')).codigo;await anon();const phoneB=await call('wai_respaldo_vincular',bCode,mobileB,pem,'Android Torcuato');await admin();await panel(null,'aprobar',phoneB.id);
+ await owner();await assert.rejects(panel(S,'aprobar',d),/Solo administración/);
+ assert.equal((await panel(S)).equipos.length,2);assert.ok((await panel(S)).equipos.every(x=>x.aprobado));
+ // Simulate a second valid code issued before a legacy admin approval: never replace the active PC.
+ await raw();const stale='8'.repeat(64);
+ await db.query("insert into gestlok_chat_private.wai_respaldo_codigos(codigo_hash,sucursal_id,creado_por,vence_at,tipo) values(gestlok_chat_private.wai_respaldo_hash($1),$2,$3,clock_timestamp()+interval '1 minute','windows')",[stale,S,U]);
+ await anon();assert.deepEqual(await call('wai_respaldo_vincular',stale,secondPc,pem,'PC extra'),{error:'equipo_existente'});
+ await admin();const bCode=(await panel(T,'codigo_android')).codigo;await anon();const phoneB=await call('wai_respaldo_vincular',bCode,mobileB,pem,'Android Torcuato');assert.equal(phoneB.aprobado,true);
  await anon();const c=await call('wai_central_sync',central,C,'sincronizar');assert.equal(c.sessions.length,2);
  const requests=await call('wai_respaldo_provisionar',central,C,null,null,null);assert.deepEqual(requests.map(x=>x.id).sort(),[H,H,I].sort());
  assert.equal(await call('wai_respaldo_provisionar',token,L,d,I,envelope),null);
@@ -143,13 +146,12 @@ test('respaldo SQL: cada local, también uno nuevo, ve su descarga y su código;
   }
   // Cada dueño solo genera códigos de su propio local.
   await ownerOf(N);await assert.rejects(panel(S,'codigo'),/Solo dueño/);
-  // El local nuevo vincula su PC: queda pendiente y el central sigue atendiendo su línea.
+  // El local nuevo vincula su PC: queda autorizada y el central conserva la línea hasta transferirla.
   const code=(await panel(N,'codigo')).codigo;await anon();
-  const pc=await call('wai_respaldo_vincular',code,pcN,pem,'PC local nuevo');assert.equal(pc.sucursal,N);
-  assert.equal((await sync(pcN,id(34))).pendiente,true);
+  const pc=await call('wai_respaldo_vincular',code,pcN,pem,'PC local nuevo');assert.equal(pc.sucursal,N);assert.equal(pc.aprobado,true);
+  assert.equal((await sync(pcN,id(34))).ok,true);
   assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id).sort(),[H,I,J].sort());
   // Windows reserva la línea; el central conserva la sesión hasta confirmar el cierre.
-  await admin();await panel(null,'aprobar',pc.id);
   await anon();assert.equal((await call('wai_respaldo_provisionar',central,C,pc.id,J,envelope)).ok,true);
   assert.equal((await sync(pcN,id(34))).sessions.length,0);
   const yielding=await call('wai_central_sync',central,C,'sincronizar_v2');
@@ -171,9 +173,7 @@ test('Windows nuevo arranca sin central, conserva la clave de sesión en la caí
   await admin();await panel(null,'habilitar');
   await ownerOf(S);const code=(await panel(S,'codigo')).codigo;
   await anon();const pc=await call('wai_respaldo_vincular',code,token,pem,'PC autónoma');
-  assert.equal((await sync(token,L)).pendiente,true);
-  await admin();await panel(null,'aprobar',pc.id);
-  await anon();
+  assert.equal(pc.aprobado,true);
   assert.equal((await sync(token,L,'sincronizar')).sessions.length,0);
   const fresh=(await sync(token,L)).sessions;
   assert.deepEqual(fresh.map(x=>x.id),[H]);assert.match(fresh[0].encryption_key,/^[a-f0-9]{64}$/);
@@ -195,5 +195,26 @@ test('Windows nuevo arranca sin central, conserva la clave de sesión en la caí
   assert.equal((await sync(token,R)).sessions[0].encryption_key,fresh[0].encryption_key);
   assert.equal((await auth(token,R,H,'leer','creds',['session'])).valores.session,'YQ==');
   assert.equal(await auth(central,C,H,'leer','creds',['session']),null);
+ }finally{await db.close();}
+});
+
+
+test('código automático: caducidad, revocación, local pausado y reemplazo autorizado',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync}=await preparar();
+ try{
+  await admin();await panel(null,'habilitar');
+  await ownerOf(S);const expired=(await panel(S,'codigo')).codigo;
+  await raw();await db.exec("update gestlok_chat_private.wai_respaldo_codigos set vence_at=clock_timestamp()-interval '1 second'");
+  await anon();assert.equal(await call('wai_respaldo_vincular',expired,token,pem,'Expirado'),null);
+  await ownerOf(S);const valid=(await panel(S,'codigo')).codigo;
+  await raw();await db.query('update gestlok_chat_private.test_local set activo=false where id=$1',[S]);
+  await anon();assert.equal(await call('wai_respaldo_vincular',valid,token,pem,'Pausado'),null);
+  await raw();await db.query('update gestlok_chat_private.test_local set activo=true where id=$1',[S]);
+  await ownerOf(S);const next=(await panel(S,'codigo')).codigo;
+  await anon();const pc=await call('wai_respaldo_vincular',next,token,pem,'PC autorizada');assert.equal(pc.aprobado,true);
+  await ownerOf(T);assert.deepEqual((await panel(T)).equipos,[]);await assert.rejects(panel(T,'revocar',pc.id),/Dispositivo no autorizado/);
+  await ownerOf(S);await panel(S,'revocar',pc.id);const replacement=(await panel(S,'codigo')).codigo;
+  await anon();assert.equal(await sync(token,L),null);assert.equal(await call('wai_respaldo_vincular',replacement,other,pem,'PC reemplazo').then(x=>x.aprobado),true);
+  await ownerOf(S);assert.equal((await panel(S)).equipos.filter(x=>x.aprobado&&!x.revocado).length,1);
  }finally{await db.close();}
 });

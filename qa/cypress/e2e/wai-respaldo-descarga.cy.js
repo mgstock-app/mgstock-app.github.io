@@ -1,6 +1,6 @@
 /* Panel de respaldo con datos ficticios; nunca llama a Supabase, GitHub ni WhatsApp. */
 const mock = admin => `
-window.mockCalls=[];window.mockRespaldo={habilitado:false,android_habilitado:false,equipos:[],administradora:${admin}};
+window.mockCalls=[];window.mockRespaldo={habilitado:!!window.mockHabilitado,android_habilitado:false,equipos:[],administradora:${admin}};
 window.supabase={createClient(){return{auth:{
  getUser:async()=>({data:{user:{id:'usuario-ficticio'}}}),onAuthStateChange(){}
 },rpc:async(name,args)=>{
@@ -40,6 +40,19 @@ describe('WAI · descarga del respaldo (#676)', () => {
     cy.get('a[href*="/actions/"]').should('not.exist');
     cy.contains('a','Acceso directo (.html)');
     cy.window().then(win => expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth));
+  });
+  it('Producción: código autoriza automáticamente y el panel confirma sin gestión administrativa', () => {
+    cy.viewport(375, 820);
+    openSync('/wai/', false, win => { win.mockHabilitado = true; });
+    cy.contains('button','Código para PC Windows').click();
+    cy.get('input[aria-label="Código de vinculación"]').should('have.value','P-'+'a'.repeat(64));
+    cy.window().then(win => { win.mockRespaldo.equipos = [{id:'pc-ficticia',nombre:'PC Munro',empresa:'Empresa ficticia',local:'Munro',tipo:'windows',aprobado:true,revocado:false,preparado:true,senal_at:new Date().toISOString(),atendiendo:false}]; });
+    cy.contains('¡Equipo vinculado y autorizado automáticamente!',{timeout:10000}).should('be.visible');
+    cy.contains('Equipo autorizado').should('be.visible');
+    cy.get('input[aria-label="Código de vinculación"]').should('not.exist');
+    cy.contains('button','Código para PC Windows').should('not.exist');
+    cy.contains('button','Aprobar equipo').should('not.exist');
+    cy.window().its('mockCalls').should('not.include','aprobar');
   });
   it('Prueba (portal de administración): habilitar pide confirmación en la página, no con confirm()', () => {
     cy.viewport(1280, 900);

@@ -250,7 +250,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS-Windows.txt
-          notes="Instalador general para Windows 10/11 x64. Cada local lo descarga desde su WAI → Ajustes → Sincronización y descarga y lo vincula con el código de su sucursal; la administración aprueba el equipo. Sin credenciales centrales. Instalador sin firma digital de Windows."
+          notes="Instalador general para Windows 10/11 x64. Cada local lo descarga desde su WAI → Ajustes → Sincronización y descarga y lo vincula con el código de su sucursal; el código autoriza automáticamente la PC, sin aprobación adicional. Sin credenciales centrales. Instalador sin firma digital de Windows."
           gh release view wai-local-v1 >/dev/null 2>&1 || gh release create wai-local-v1 --target "${{ github.sha }}" --title "GESTLOK WAI · Conector Windows" --notes "$notes"
           gh release edit wai-local-v1 --notes "$notes"
           gh release upload wai-local-v1 GESTLOK-WAI.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central.zip SHA256SUMS-Conector.txt --clobber

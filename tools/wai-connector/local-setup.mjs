@@ -30,7 +30,9 @@ export async function pairWindows(code,name,{loadPublic=()=>readFile(new URL('./
   response=await request(config.url+'/rest/v1/rpc/gestlok_chat_wai_respaldo_vincular',{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify({p_codigo:secret,p_token:identity.token,p_publica:identity.publicKey,p_nombre:label}),redirect:'error',signal:AbortSignal.timeout(12000)});
  }catch{throw new PairError('red','No hay conexión con GESTLOK. Revisá internet y probá de nuevo.');}
  const d=response.ok?await response.json().catch(()=>null):null;
+ if(d?.error==='equipo_existente')throw new PairError('ocupado','Ya existe un equipo autorizado para este local. Revocá el anterior desde WAI primero.');
  if(!d?.id||!d.sucursal||(d.tipo!==undefined&&d.tipo!=='windows'))throw new PairError('vencido','Código vencido, usado o local no habilitado. Generá otro código desde WAI.');
+ if(d.aprobado!==true)throw new PairError('noautorizado','No se confirmó la autorización automática. Revisá el equipo en WAI antes de generar otro código.');
  await save({...config,entorno,local:true,deviceId:d.id,sucursal:d.sucursal,token:identity.token,privateKey:identity.privateKey});
  return entorno;
 }
@@ -52,7 +54,7 @@ if(direct&&process.argv[2]==='--stdin'){
   const code=(await io.question('Código de vinculación: ')).trim();
   const name=(await io.question('Nombre de esta PC (Enter para '+hostname()+'): ')).trim();
   await pairWindows(code,name);
-  console.log('Equipo registrado; queda en espera de aprobación de la administradora.');
+  console.log('Equipo vinculado y autorizado automáticamente. No requiere aprobación adicional.');
   console.log('Se inicia automáticamente con tu sesión de Windows.');
  }catch(e){console.error(e.message);process.exitCode=1;}
  finally{io.close();}

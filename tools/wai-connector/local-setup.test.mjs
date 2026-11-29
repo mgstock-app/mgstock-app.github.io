@@ -8,7 +8,7 @@ const secret='c'.repeat(64),token='d'.repeat(64),id='00000000-0000-4000-8000-000
 const anonKey=url=>'header.'+Buffer.from(JSON.stringify({role:'anon',ref:new URL(url).hostname.split('.')[0]})).toString('base64url')+'.signature';
 const both={prueba:{url:TEST_URL,anonKey:anonKey(TEST_URL)},produccion:{url:PROD_URL,anonKey:anonKey(PROD_URL)}};
 const identityFactory=()=>({token,publicKey:'public test',privateKey:'private test'});
-const ok=tipo=>async()=>({ok:true,json:async()=>({id,sucursal:local,tipo})});
+const ok=tipo=>async()=>({ok:true,json:async()=>({id,sucursal:local,tipo,aprobado:true})});
 
 test('Windows code selects its environment and rejects Android or malformed codes',()=>{
  assert.deepEqual(parseWindowsCode(' T-'+secret+' '),{entorno:'prueba',secret});
@@ -36,6 +36,9 @@ test('expired, Android-type, offline or already-linked enrollments never save an
  await assert.rejects(pairWindows('T-'+secret,'PC',{...base,request:async()=>{throw Error('offline');}}),e=>e.motivo==='red');
  await assert.rejects(pairWindows('T-'+secret,'PC',{...base,exists:async()=>true,request:ok('windows')}),e=>e.motivo==='vinculado');
  await assert.rejects(pairWindows('T-'+secret,'PC',{...base,loadPublic:async()=>({prueba:{url:PROD_URL,anonKey:anonKey(PROD_URL)}}),request:ok('windows')}),e=>e.motivo==='config');
+ for(const result of [{error:'equipo_existente'},{id,sucursal:local,tipo:'windows',aprobado:false},{id,sucursal:local,tipo:'windows'}]){
+  await assert.rejects(pairWindows('T-'+secret,'PC',{...base,request:async()=>({ok:true,json:async()=>result})}),e=>e.motivo===(result.error?'ocupado':'noautorizado'));
+ }
  assert.equal(saved,null);
 });
 

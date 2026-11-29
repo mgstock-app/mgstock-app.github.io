@@ -1334,23 +1334,29 @@ async function renderBackupSettings(host,local){
  const url=local?new URL(portalHref(slug),location.origin).href:'';
  const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
  const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Acceso directo al panel · '+sessionLocal.nombre),node('p',{class:'hint'},'Es un acceso directo (archivo .html) para abrir el panel en otra PC o teléfono e ingresar con tu usuario y contraseña. No es el instalador del respaldo, no contiene claves ni el servidor global.'),node('a',{class:'btn',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Acceso directo (.html)'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone / iPad · App de gestión: en Safari, Compartir → Agregar a inicio. iOS no permite un servidor continuo con la pantalla apagada.')):null;
- host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Instalá GESTLOK WAI una sola vez en la PC Windows de tu sucursal y solicitá la aprobación. La PC es el conector principal. Windows se inicia al ingresar a su sesión; el central queda como respaldo. Si ambos están apagados no hay atención automática. La conexión se recupera cuando vuelve internet si WhatsApp conserva la sesión. Android es un respaldo adicional solo cuando está habilitado. No requieren Termux ni descargar componentes adicionales. Nunca se descarga el servidor global.'),status,list,codeHost));
- let busy=false;
+ host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Instalá GESTLOK WAI una sola vez en la PC Windows de tu sucursal e ingresá el código privado de vinculación. El código autoriza automáticamente el equipo para tu sucursal; no requiere aprobación adicional. La PC es el conector principal. Windows se inicia al ingresar a su sesión; el central queda como respaldo. Si ambos están apagados no hay atención automática. La conexión se recupera cuando vuelve internet si WhatsApp conserva la sesión. Android es un respaldo adicional solo cuando está habilitado. No requieren Termux ni descargar componentes adicionales. Nunca se descarga el servidor global.'),status,list,codeHost));
+ let busy=false,pairTimer=0,pairField=null,pairType=null;
+ const stopPairPoll=()=>{clearInterval(pairTimer);pairTimer=0;pairField=null;pairType=null;};
  // Confirmación dentro del panel: algunos navegadores integrados no muestran confirm().
- const ask=(text,yes,fn)=>{codeHost.replaceChildren(node('div',{class:'wai-setting-card wai-inline-confirm',role:'alertdialog','aria-label':'Confirmar'},node('p',{},text),node('div',{class:'actions'},button(yes,()=>{codeHost.replaceChildren();fn();},'btn primary'),button('Cancelar',()=>codeHost.replaceChildren(),'btn'))));codeHost.querySelector('button')?.focus();};
+ const ask=(text,yes,fn)=>{stopPairPoll();codeHost.replaceChildren(node('div',{class:'wai-setting-card wai-inline-confirm',role:'alertdialog','aria-label':'Confirmar'},node('p',{},text),node('div',{class:'actions'},button(yes,()=>{codeHost.replaceChildren();fn();},'btn primary'),button('Cancelar',()=>codeHost.replaceChildren(),'btn'))));codeHost.querySelector('button')?.focus();};
  const call=(action='listar',id=null)=>rpc('wai_respaldo_panel',{p_sucursal:local,p_accion:action,p_dispositivo:id});
- async function update(action='listar',id=null){
-  if(busy||!alive())return;busy=true;status.textContent='Consultando…';
+ async function update(action='listar',id=null,quiet=false){
+  if(busy||!alive())return;busy=true;if(!quiet)status.textContent='Consultando…';
   try{
    const d=await call(action,id);if(!alive())return;
    if(action==='codigo'||action==='codigo_android'){
+    stopPairPoll();
     const android=action==='codigo_android';
     const code=(android?'A':'')+(trialEnvironment()?'T-':'P-')+d.codigo;
     const field=node('input',{type:'text',readonly:true,value:code,'aria-label':'Código de vinculación'});
-    codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},(android?'Android':'Windows')+' · Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en '+(android?'la aplicación Android':'el instalador de esta PC')+'. No compartas el código. Se usa una sola vez y únicamente para esta sucursal.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>codeHost.replaceChildren(),'btn')));
-    setTimeout(()=>{if(alive()&&codeHost.contains(field))codeHost.replaceChildren();},600000);
+    codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},(android?'Android':'Windows')+' · Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en '+(android?'la aplicación Android':'el instalador de esta PC')+'. Autoriza automáticamente el equipo. No compartas el código. Se usa una sola vez y únicamente para esta sucursal.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>{stopPairPoll();codeHost.replaceChildren();},'btn')));
+    pairField=field;pairType=android?'android':'windows';
+    pairTimer=setInterval(()=>{if(!alive()||!codeHost.contains(field)){stopPairPoll();return;}if(!document.hidden)void update('listar',null,true);},4000);
+    setTimeout(()=>{if(alive()&&codeHost.contains(field)){stopPairPoll();codeHost.replaceChildren();}},600000);
     status.textContent='Código preparado.';return;
    }
+   const paired=pairField&&codeHost.contains(pairField)&&(d.equipos||[]).some(x=>x.tipo===pairType&&x.aprobado&&!x.revocado);
+   if(quiet&&!paired)return;
    const isAdmin=d.administradora===true;
    // Only expose the production installer after administration explicitly enables the feature.
    const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
@@ -1359,9 +1365,9 @@ async function renderBackupSettings(host,local){
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe',download:'',rel:'noopener noreferrer'},'⬇ Windows · ensayo (.exe)'):null,
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk',download:'',rel:'noopener noreferrer'},'⬇ Android · ensayo (.apk)'):null,
     local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Instalador de ensayo para Windows':'⬇ Descargar GESTLOK WAI para Windows'):null,
-    local&&d.habilitado?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
+    local&&d.habilitado&&!(d.equipos||[]).some(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado)?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ APK de ensayo para Android':'⬇ Descargar GESTLOK WAI para Android'):null,
-    local&&d.android_habilitado?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
+    local&&d.android_habilitado&&!(d.equipos||[]).some(x=>x.tipo==='android'&&x.aprobado&&!x.revocado)?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
     isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
      ask(d.android_habilitado?'¿Pausar los teléfonos Android? Las PC y el servidor central no cambian.':'¿Habilitar Android después de publicar el instalador único y verificar la recuperación con la pantalla apagada y datos móviles?',d.android_habilitado?'Sí, pausar Android':'Sí, habilitar Android',()=>void update(d.android_habilitado?'deshabilitar_android':'habilitar_android'));
     },'btn'):null,
@@ -1371,18 +1377,21 @@ async function renderBackupSettings(host,local){
    const cards=(d.equipos||[]).map(x=>{
     const online=Date.parse(x.senal_at||'')>Date.now()-45000;
     return node('article',{class:'wai-setting-card'},node('strong',{},x.nombre),node('small',{class:'hint'},(x.empresa||'')+' · '+(x.local||'')+' · '+(x.tipo==='android'?'Android (respaldo 4)':'Windows (principal)')),
-      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Pendiente de aprobación':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando la clave de la sesión existente':online?'Esperando el turno':'Equipo sin señal'),
-      node('div',{class:'actions'},isAdmin&&!x.aprobado&&!x.revocado?button('Aprobar equipo',()=>void update('aprobar',x.id),'btn primary'):null,
+      x.aprobado&&!x.revocado?node('small',{class:'wai-health-ok'},'Equipo autorizado'):null,
+      node('span',{class:x.revocado?'wai-health-warn':x.atendiendo?'wai-health-ok':'hint'},x.revocado?'Revocado':!x.aprobado?'Registro anterior sin autorización. Revocalo y vinculá con un código nuevo.':(!d.habilitado||(x.tipo==='android'&&!d.android_habilitado))?'Pausado':x.atendiendo?'Atendiendo el local':!x.preparado?'Esperando la clave de la sesión existente':online?'Esperando el turno':'Equipo sin señal'),
+      node('div',{class:'actions'},
       !x.revocado?button('Revocar equipo',()=>{ask('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.','Sí, revocar',()=>void update('revocar',x.id));},'btn danger'):null));
    });
    list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Si la PC pierde conexión, el central toma el turno y lo devuelve cuando la PC regresa.':'El instalador Windows aparecerá aquí cuando se habilite.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
-   status.textContent='';
-  }catch(e){if(alive()){
+   if(paired){
+    stopPairPoll();codeHost.replaceChildren(node('p',{class:'wai-health-ok',role:'status'},'¡Equipo vinculado y autorizado automáticamente!'));status.textContent='';
+   }else if(!quiet)status.textContent='';
+  }catch(e){if(alive()&&!quiet){
    const missing=/wai_respaldo_panel|schema cache|no existe|does not exist/i.test(e.message||'');
-   status.textContent=missing?'Respaldo autónomo pendiente de publicación para producción. El acceso al panel no depende de este servicio.':e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo aprobado de este tipo. Revocalo primero.':'No pudimos consultar el estado del respaldo. Volvé a intentar.';
-   if(!missing)list.replaceChildren(button('Reintentar',()=>void update(),'btn'));else list.replaceChildren();
+   status.textContent=missing?'Respaldo autónomo pendiente de publicación para producción. El acceso al panel no depende de este servicio.':e.message?.includes('Solo')?'Solo el dueño y la administradora pueden gestionar los equipos.':e.message?.includes('Ya existe un equipo')?'Ya existe un equipo autorizado de este tipo. Revocalo primero.':'No pudimos consultar el estado del respaldo. Volvé a intentar.';
+   if(!missing&&!e.message?.includes('Ya existe un equipo'))list.replaceChildren(button('Reintentar',()=>void update(),'btn'));else if(missing)list.replaceChildren();
   }}
   finally{busy=false;}
  }
