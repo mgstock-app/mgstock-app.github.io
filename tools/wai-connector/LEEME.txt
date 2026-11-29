@@ -25,7 +25,8 @@ minuto atiende el teléfono con la misma vinculación: los comercios NO escanean
    Las ediciones de F-Droid y Google Play tienen firmas y paquetes distintos;
    no se reemplaza la app ni se copia el prefijo de ejecutables sin validar.
    Antes de una migración, ejecutá RESPALDAR-TERMUX-ANTES-DE-MIGRAR.sh en tu
-   instalación privada. Genera en Descargas un respaldo cifrado y comprobado
+   instalación privada. Si falta OpenSSL, instala solo openssl-tool de Termux.
+   Genera en Descargas un respaldo cifrado y comprobado
    del HOME (incluye config.private.json de WAI, Renata y datos existentes),
    excluye cachés y enlaces de almacenamiento compartido. No desinstala nada.
    Guardá la contraseña fuera del chat y verificá los datos antes de autorizar

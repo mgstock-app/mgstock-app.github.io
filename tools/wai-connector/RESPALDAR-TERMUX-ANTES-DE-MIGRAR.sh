@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Solo administración: copia CIFRADA local del HOME completo de Termux.
-# No instala ni desinstala apps, no cambia claves, no detiene procesos y
+# No instala ni desinstala apps Android, no cambia claves, no detiene procesos y
 # no copia el prefijo de paquetes binarios (incompatible entre distribuciones).
 set -euo pipefail
 umask 077
@@ -12,6 +12,16 @@ dest="$HOME/storage/downloads"
 if [ ! -d "$dest" ] || [ ! -w "$dest" ]; then
   echo "No hay acceso a Descargas. Ejecutá termux-setup-storage y concedé acceso." >&2
   exit 1
+fi
+# Termux puede tener las bibliotecas de OpenSSL sin su ejecutable de consola.
+# Instalar solo el paquete oficial mínimo, sin actualizar toda la distribución.
+if ! command -v openssl >/dev/null 2>&1 && command -v pkg >/dev/null 2>&1; then
+  echo "Preparando la herramienta de cifrado (openssl-tool)…"
+  if ! pkg install -y openssl-tool; then
+    echo "No se pudo instalar la herramienta de cifrado. No se creó un respaldo; no desinstales Termux." >&2
+    exit 1
+  fi
+  hash -r
 fi
 for cmd in tar openssl mktemp; do
   command -v "$cmd" >/dev/null || { echo "Falta $cmd. No se creó un respaldo." >&2; exit 1; }
