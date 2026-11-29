@@ -42,3 +42,29 @@ test('el inventario continúa sincronizándose durante una operación lenta',asy
  list.push(line(2));await service.tick();assert.equal(service.size(),2);
  resolveSlow();await first;await service.close();
 });
+
+test('al recuperar internet restablece el inventario y la atención sin reiniciar ni duplicar líneas', async()=>{
+ let online=true,created=0,closed=0,ticks=0;
+ const service=createCentral({
+  inventory:async action=>{
+   if(action==='liberar')return {ok:true};
+   if(!online)throw Error('sin internet');
+   return {ok:true,sessions:[line(1),line(2)]};
+  },
+  create:()=>{created++;return {tick:async()=>ticks++,close:async()=>closed++};}
+ });
+ await service.tick();
+ assert.equal(service.size(),2);
+ online=false;
+ await service.tick();
+ await service.tick();
+ assert.equal(service.size(),0);
+ assert.equal(closed,2);
+ online=true;
+ await service.tick();
+ await service.tick();
+ assert.equal(service.size(),2);
+ assert.equal(created,4);
+ assert.equal(ticks,6);
+ await service.close();
+});

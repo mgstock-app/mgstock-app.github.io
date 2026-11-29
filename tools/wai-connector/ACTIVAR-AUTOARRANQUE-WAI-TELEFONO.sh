@@ -18,5 +18,11 @@ printf '#!%s\nexec %q %q\n' "$BASH" "$BASH" "$launcher" > "$tmp"
 chmod 700 "$tmp"
 mv -f -- "$tmp" "$boot_dir/gestlok-wai"
 echo "Inicio automático preparado (sin modificar configuración ni sesiones)."
-echo "Para que Android lo ejecute: instalá Termux:Boot desde el mismo origen que Termux, abrilo una vez y permití su funcionamiento en segundo plano."
+if [ "${TERMUX_APK_RELEASE:-}" = "GOOGLE_PLAY_STORE" ]; then
+  echo "Termux de Google Play incorpora el autoarranque. Permití su funcionamiento en segundo plano."
+else
+  echo "Para que Android lo ejecute, requiere Termux:Boot del mismo origen de Termux, abierto una vez."
+  echo "Si Play Protect bloquea el complemento, no desactives la protección ni desinstales Termux."
+  echo "Primero respaldá la instalación; Google Play incorpora el autoarranque en su propia versión."
+fi
 echo "Comprobá la señal del servidor tras reiniciar y desbloquear el teléfono."
