@@ -9,7 +9,7 @@
   const CFG = window.GESTLOK_CHAT_CONFIG || {
     url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
     key: (window.SPM_CONFIG && window.SPM_CONFIG.key) || ''};
-  const VERSION_CSS = '20261128accesos2';
+  const VERSION_CSS = '20261129pagos1';
   const el = (tag, props = {}, ...hijos) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -1099,6 +1099,41 @@
     const seleccionPagos=(k)=>Object.entries(PAGOS).map(([v,t])=>el('label',{class:'check'},el('input',{type:'checkbox',value:v,checked:(a[k]||a.medios_pago||[]).includes(v),disabled:!editable}),' '+t));
     const retiro=seleccionPagos('medios_pago_retiro'),envio=seleccionPagos('medios_pago_envio');
     const seleccion=ls=>ls.map(l=>l.querySelector('input')).filter(i=>i.checked).map(i=>i.value);
+    // WAI's methods belong to this local and modality, not to the shared web Chat.
+    const editarPagos=(modo,legacy)=>{
+      const rows=(Array.isArray(a.wai_medios_pago?.[modo])?a.wai_medios_pago[modo]:
+        Object.entries(PAGOS).map(([id,nombre])=>({id,nombre,activo:(a[legacy]||a.medios_pago||[]).includes(id)}))).map(v=>({...v}));
+      const cont=el('div',{class:'wai-pagos-editor','data-modalidad':modo}),lista=el('div',{class:'wai-pagos-list'}),hint=el('small',{class:'nota',role:'status'});
+      const tipo=el('select',{'aria-label':'Tipo de medio nuevo · '+modo,disabled:!editable});
+      const agregar=el('button',{type:'button',class:'boton',text:'+ Agregar medio',disabled:!editable,onclick:()=>{
+        if(rows.length>=20)return aviso('Podés guardar hasta 20 medios por modalidad.',true);
+        const id=tipo.value==='custom'?'p_'+crypto.randomUUID().replaceAll('-','').slice(0,24):tipo.value;
+        const row={id,nombre:PAGOS[id]||'',activo:rows.filter(v=>v.activo).length<5};rows.push(row);render();lista.lastElementChild?.querySelector('input[type="text"]')?.focus();
+      }});
+      function render(){
+        const elegido=tipo.value;
+        poner(tipo,el('option',{value:'custom',text:'Otro · nombre personalizado'}),Object.entries(PAGOS).filter(([id])=>!rows.some(v=>v.id===id)).map(([id,nombre])=>el('option',{value:id,text:nombre})));
+        if([...tipo.options].some(o=>o.value===elegido))tipo.value=elegido;
+        poner(lista,...rows.map((row,i)=>{
+          const activo=el('input',{type:'checkbox',checked:row.activo,disabled:!editable,'aria-label':'Habilitar medio '+(i+1)+' · '+modo,onchange:()=>{
+            if(activo.checked&&rows.filter(v=>v.activo).length>=5&&!row.activo){activo.checked=false;aviso('WhatsApp admite hasta 5 medios activos por modalidad.',true);return;}
+            row.activo=activo.checked;actualizarHint();
+          }});
+          const nombre=el('input',{type:'text',maxlength:40,required:true,disabled:!editable,'aria-label':'Nombre del medio '+(i+1)+' · '+modo,placeholder:'Ej.: Tarjeta, QR, cheque…',oninput:()=>{row.nombre=nombre.value;}});
+          nombre.value=row.nombre;
+          const especial=row.id==='efectivo'?'Tipo: efectivo (conserva su configuración)':row.id==='transferencia'?'Tipo: transferencia (conserva el envío de datos)':'';
+          return el('div',{class:'wai-pago-row'},activo,el('div',{class:'wai-pago-name'},nombre,especial?el('small',{class:'nota',text:especial}):null),
+            editable?el('button',{type:'button',class:'boton wai-pago-quitar','aria-label':'Quitar medio '+(i+1)+' · '+modo,text:'Quitar',onclick:()=>{rows.splice(i,1);render();}}):null);
+        }));
+        if(!rows.length)lista.append(el('p',{class:'nota',text:'No hay medios agregados.'}));
+        actualizarHint();
+      }
+      function actualizarHint(){hint.textContent=rows.filter(v=>v.activo).length+' de 5 medios activos · podés editar el nombre, marcar, quitar o agregar.';agregar.disabled=!editable||rows.length>=20;}
+      cont.append(lista,editable?el('div',{class:'wai-pagos-add'},tipo,agregar):null,hint);render();
+      return {vista:cont,value:()=>rows.map(v=>({id:v.id,nombre:v.nombre.trim(),activo:v.activo}))};
+    };
+    const waiRetiro=WAI_SLUG?editarPagos('retiro','medios_pago_retiro'):null;
+    const waiEnvio=WAI_SLUG?editarPagos('delivery','medios_pago_envio'):null;
     const foto=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',disabled:!editable||DEMO});
     const fotoEstado=el('small',{class:'nota',text:'JPG, PNG o WebP · hasta 2 MB. Solo publicá imágenes de tu carta.'});
     const subirFoto=el('button',{type:'button',class:'boton',text:'Subir foto de la carta',disabled:!editable||DEMO,onclick:async()=>{
@@ -1126,8 +1161,17 @@
       if(horas.some((t,i)=>i&&horas[i-1].fin>t.inicio))return aviso('Los turnos se superponen.',true);
       const pagosRetiro=seleccion(retiro),pagosEnvio=seleccion(envio);
       const elegidos=[...new Set([...pagosRetiro,...pagosEnvio])];
-      if(!pagosRetiro.length||!pagosEnvio.length||!elegidos.length)return aviso('Seleccioná al menos un medio de pago por modalidad.',true);
+      const waiPagos=WAI_SLUG?{retiro:waiRetiro.value(),delivery:waiEnvio.value()}:null;
       if (!f.acepta_retiro.checked && !f.acepta_envio.checked) return aviso('Elegí retiro, envío o ambos.', true);
+      if(waiPagos){
+        const normalizar=v=>v.toLowerCase().replace(/[áéíóúü]/g,c=>'aeiouu'['áéíóúü'.indexOf(c)]).replace(/[^a-z0-9ñ]+/g,' ').trim();
+        for(const [modo,ls] of Object.entries(waiPagos)){
+          const activos=ls.filter(v=>v.activo).length;
+          if(ls.some(v=>!normalizar(v.nombre))||new Set(ls.map(v=>normalizar(v.nombre))).size!==ls.length)return aviso('Ingresá nombres distintos para los medios de pago de '+modo+'.',true);
+          if(activos>5)return aviso('WhatsApp admite hasta 5 medios activos por modalidad.',true);
+          if(!activos&&(modo==='retiro'?f.acepta_retiro.checked:f.acepta_envio.checked))return aviso('Activá al menos un medio de pago para '+modo+'.',true);
+        }
+      }else if(!pagosRetiro.length||!pagosEnvio.length||!elegidos.length)return aviso('Seleccioná al menos un medio de pago por modalidad.',true);
       const costoEnvio = Number(f.envio_costo.value || 0);
       const pedidoMinimo = Number(f.pedido_minimo.value || 0);
       const pctEfectivo = Number(f.descuento_efectivo_pct.value || 0);
@@ -1141,11 +1185,11 @@
         await rpc('panel_config_guardar', {p_sucursal: sucAjustes, p_version: a.version, p_config: {
           activa: f.activa.checked, horario: horas.length ? (diasElegidos.length===7?'Todos los días':diasElegidos.map(d=>diasNombres[d-1]).join(', '))+' · '+horas.map(t=>t.inicio+' a '+t.fin).join(' y ') : f.horario.value, direccion: f.direccion.value,
           dias_apertura:diasElegidos, turnos_chat:horas,
-          medios_pago_retiro:pagosRetiro, medios_pago_envio:pagosEnvio,
+          ...(waiPagos?{wai_medios_pago:waiPagos}:{medios_pago_retiro:pagosRetiro,medios_pago_envio:pagosEnvio,medios_pago:elegidos}),
           datos_transferencia:f.datos_transferencia.value, carta_texto:f.carta_texto.value,
           carta_imagen_url:f.carta_imagen_url.value.trim(), ubicacion_url:f.ubicacion_url.value.trim(), reservas_info:f.reservas_info.value,
           acepta_retiro: f.acepta_retiro.checked, acepta_envio: f.acepta_envio.checked, envio_costo: costoEnvio,
-          envio_zona: f.envio_zona.value, pedido_minimo: pedidoMinimo, medios_pago: elegidos,
+          envio_zona: f.envio_zona.value, pedido_minimo: pedidoMinimo,
           descuento_efectivo_pct: Math.round(pctEfectivo * 100) / 100,
           descuento_efectivo_entrega: f.descuento_efectivo_entrega.value,
           precio_efectivo_en_carta: f.precio_efectivo_en_carta.checked}});
@@ -1178,8 +1222,8 @@
         campo('Pedido mínimo', inp('pedido_minimo', {type: 'number', min: '0', step: '1', inputmode: 'numeric'}))),
       campo('Zona de envío', inp('envio_zona', {type: 'text', maxlength: '300', placeholder: 'Ej.: barrios o localidades a los que llegás'})),
       el('p', {class:'nota',text:'Configurá los medios de pago independientemente para retiro y delivery.'}),
-      el('p',{class:'etiqueta',text:'Medios de pago · retiro'}),el('div',{class:'medios'},retiro),
-      el('p',{class:'etiqueta',text:'Medios de pago · delivery'}),el('div',{class:'medios'},envio),
+      el('p',{class:'etiqueta',text:'Medios de pago · retiro'}),waiRetiro?waiRetiro.vista:el('div',{class:'medios'},retiro),
+      el('p',{class:'etiqueta',text:'Medios de pago · delivery'}),waiEnvio?waiEnvio.vista:el('div',{class:'medios'},envio),
       campo('Alias / datos de transferencia',inp('datos_transferencia',{tag:'textarea',rows:3,maxlength:700,placeholder:'Alias, titular, CBU/CVU. Los datos se comparten cuando el gerente lo autoriza.'})),
       el('p',{class:'nota',text:'Los datos bancarios no se publican ni se confirman pagos automáticamente.'})),
     // Descuento por pagar en efectivo: lo define cada local (0 = sin descuento). No es una regla de la app.

@@ -62,7 +62,7 @@ describe('WAI · pedidos y avisos en navegador',()=>{
     win.mockRows=[{id:'linea',estado:'conectado'}];
     win.mockChats=['retiro','delivery','retiro'].map((mode,i)=>({...base,id:'chat'+i,cliente:'+1202555018'+i,alias:'Cliente '+i,ciclo_activo:'ciclo'+i,pedido_solicitado_at:new Date(now+i*1000).toISOString(),mensajes:[],pedidos:[],ficha:{estado:'pendiente',nombre:'Cliente '+i,modalidad:mode,
      carrito:i===1?[{producto:'Pack 6 de ensayo',precio:30000,selecciones:[{grupo:'Sabores',valores:[{nombre:'Jamón y queso',cantidad:4},{nombre:'Carne suave',cantidad:2}]},{grupo:'Salsas',valores:[{nombre:'Cheddar',cantidad:2}]}],extras:[{nombre:'Salsa adicional de ajo',precio:1000}]},{producto:'Bebida',cantidad:1,precio:2000}]:[{producto:'Empanada',cantidad:2,precio:8000}],
-     pago:i===1?'transferencia':'efectivo',subtotal:i===1?33000:8000,envio:i===1?1500:0,total:i===1?34500:8000,
+     pago:i===1?'transferencia':'efectivo',...(i===1?{pago_nombre:'Transferencia bancaria'}:{}),subtotal:i===1?33000:8000,envio:i===1?1500:0,total:i===1?34500:8000,
      ...(i===1?{direccion:'Calle Ficticia 123',entrecalles:'Uno y Dos',demora:'35-40 min'}:{}),...(i===2?{programado_para:new Date(now+86400000).toISOString()}:{})}}));
     win.document.dispatchEvent(new win.Event('visibilitychange'));
    });
@@ -77,7 +77,7 @@ describe('WAI · pedidos y avisos en navegador',()=>{
      cy.contains('2 × Cheddar').should('be.visible');
      cy.contains('Salsa adicional de ajo').should('be.visible');
      cy.contains('Bebida').should('be.visible');
-     cy.contains('Pago: transferencia').should('be.visible');
+     cy.contains('Pago: Transferencia bancaria').should('be.visible');
      cy.contains('Dirección: Calle Ficticia 123 · Entre Uno y Dos').should('be.visible');
      cy.contains('Demora: 35-40 min').should('be.visible');
      cy.contains('.wai-board-details > div','Subtotal:').should('contain','33.000');

@@ -31,6 +31,12 @@ Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato
 - Migración `entornos/sql/wai-respaldo-autoaprobacion.sql` aplicada en Prueba y producción. QA PGlite y SQL `qa/wai/flujo-autoaprobacion-pc.sql` (solo Prueba, reversión completa) verifican la autorización inmediata, uso único, aislamiento, revocación y prevención de duplicados. Android comercial permanece deshabilitado.
 - La PC MUNRO ya instalada (registro de la usuaria) quedó autorizada sin reinstalación; verificada con señal reciente y sin pendientes. La autorización de la PC no equivale a una sesión WhatsApp verificada. No se escanearon números comerciales ni se modificaron sus sesiones. El instalador nuevo y el panel ya no solicitan aprobación administrativa.
 
+### Medios de pago personalizados (aplicación WAI general)
+
+- `entornos/sql/wai-medios-pago-personalizados.sql` aplicado en Prueba y producción. El nuevo catálogo privado por sucursal y modalidad (retiro/delivery) permite alta, renombre, desactivación y baja de opciones. Los medios estándar vigentes se heredan sin modificar las selecciones previas ni las del Chat web. Límite: 5 activos y opción humana por encuesta, hasta 20 guardados por modalidad.
+- Identificadores estables: efectivo y transferencia conservan su identidad, el bot usa la etiqueta elegida y `pago_nombre` guarda la etiqueta histórica de la comanda. El nombre no altera los importes ni da por confirmado un pago. QA `qa/wai/flujo-medios-pago-personalizados.sql`: dos comercios ficticios, voto/texto, opciones dadas de baja o desactivadas, aislamiento, transferencia y persistencia al renombrar; todo revertido. Chromium móvil y PC: edición, alta, baja, guardado y reapertura sin tráfico real. El checksum de los medios preexistentes en producción no cambió.
+- Pendiente de revisión separado: el campo descuento por efectivo ya es configurable, pero el cotizador WAI calcula subtotal + envío sin consultarlo; no se modificó el algoritmo de cobro en este cambio. Validar condiciones y promociones antes de activar ese cálculo. Se mantienen las restricciones de prueba física y conexión comercial.
+
 ## 1. Publicado en producción (main)
 
 | Qué | PR | Commit en main | Verificación |
