@@ -18,7 +18,10 @@ begin
  r:=public.gestlok_chat_wai_admin_empresas('crear','QA Empresa '||uuid_slug,'cafeteria');
  draft:=(r->>'company_id')::uuid;
  if not exists(select 1 from jsonb_array_elements(public.gestlok_chat_wai_admin_empresas()) x where x->>'root'=draft::text and x->>'nueva'='true') then raise exception 'empty company missing';end if;
- r:=public.gestlok_chat_wai_admin_alta(draft,u2,alias2,'QA primer local','Dueña prueba','+12025550109','wai','cafeteria');
+ begin perform public.gestlok_chat_wai_admin_alta(draft,u2,alias2,'QA primer local','Dueña prueba','123','wai','cafeteria');raise exception 'invalid phone accepted';exception when invalid_parameter_value then null;end;
+ r:=public.gestlok_chat_wai_admin_alta(draft,u2,alias2,'QA primer local','Dueña prueba',null,'wai','cafeteria');
+ if not exists(select 1 from jsonb_array_elements(public.gestlok_chat_local_account_admin('listar')) x where x->>'user_id'=u2::text and x->>'numero' is null and x->>'enabled'='true') then raise exception 'account without phone failed';end if;
+ if exists(select 1 from gestlok_chat_private.whatsapp_premium_habilitaciones h join gestlok_chat_private.sucursales su on h.tenant_id=su.tenant_id and h.local_id=su.local_id where su.id=(r->>'sucursal_id')::uuid) then raise exception 'unexpected phone assignment';end if;
  if r->>'ok'<>'true' or r->>'company_id'=draft::text then raise exception 'first local failed';end if;
  if exists(select 1 from jsonb_array_elements(public.gestlok_chat_wai_admin_empresas()) x where x->>'root'=draft::text) then raise exception 'draft duplicated';end if;
  r:=public.gestlok_chat_wai_admin_alta(marca,u,alias,'QA sucursal '||uuid_slug,'Dueña prueba','+12025550108','wai','gastronomia');

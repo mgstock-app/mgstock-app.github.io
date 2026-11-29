@@ -34,9 +34,14 @@ describe('WAI: empresas, dueños y altas por local',()=>{
   cy.get('dialog[open]').within(()=>{
    cy.contains('label','Nombre del dueño').find('input').type('Dueña demo');
    cy.contains('label','Nombre del local').find('input').type('Sucursal demo');
-   cy.contains('label','WhatsApp del local').find('input').type('+12025550109');
+   cy.contains('label','WhatsApp del local (opcional)').find('input').should('not.have.attr','required');
+   if(width===1280)cy.contains('label','WhatsApp del local').find('input').type('+12025550109');
    cy.contains('label','Usuario').find('input').type('sucursal-demo');
-   cy.contains('label','Contraseña').find('input').type('Prueba-No-Real-123',{log:false});
+   cy.contains('label','Contraseña').find('input').should('have.attr','type','password').type('Prueba-No-Real-123',{log:false});
+   cy.get('button[aria-label="Mostrar contraseña"]').click();
+   cy.contains('label','Contraseña').find('input').should('have.attr','type','text');
+   cy.get('button[aria-label="Ocultar contraseña"]').click();
+   cy.contains('label','Contraseña').find('input').should('have.attr','type','password');
    cy.contains('button','Crear local y acceso').click();
   });
   cy.contains('Local y acceso creados.').should('be.visible');
@@ -53,7 +58,7 @@ describe('WAI: empresas, dueños y altas por local',()=>{
   cy.contains('button','+ Agregar local').should('be.visible');
   cy.contains('Todavía no hay locales.').should('be.visible');
   cy.window().then(w=>{
-   expect(w.companyCalls[0]).to.include({action:'create_company_local',company_id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',owner_name:'Dueña demo',username:'sucursal-demo',phone:'+12025550109'});
+   expect(w.companyCalls[0]).to.include({action:'create_company_local',company_id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',owner_name:'Dueña demo',username:'sucursal-demo',phone:width===1280?'+12025550109':null});
    expect(w.companyCalls[1]).to.include({p_accion:'crear',p_nombre:'Empresa demo',p_rubro:'cafeteria'});
    expect(w.document.documentElement.scrollWidth).to.be.at.most(w.innerWidth);
   });

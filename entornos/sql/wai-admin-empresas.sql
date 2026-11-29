@@ -54,7 +54,7 @@ begin
  perform gestlok_platform.require_admin();
  if p_empresa is null or length(btrim(coalesce(p_dueno,''))) not between 2 and 100
   or length(btrim(coalesce(p_nombre_local,''))) not between 2 and 80
-  or coalesce(p_numero,'') !~ '^\+[1-9][0-9]{7,14}$'
+  or (nullif(btrim(p_numero),'') is not null and btrim(p_numero) !~ '^\+[1-9][0-9]{7,14}$')
   or p_plan is null or p_plan not in ('wai','chat') then raise exception 'Revisá los datos del local' using errcode='22023';end if;
  perform pg_advisory_xact_lock(hashtextextended(p_empresa::text,0));
  select * into borrador from gestlok_chat_private.wai_empresas_nuevas where id=p_empresa for update;
@@ -83,7 +83,7 @@ begin
  -- Prohibir que un alias anterior se use para reasignar un dueño histórico.
  if exists(select 1 from public.docs d where d.col='equipo' and lower(d.data->>'email')=alias||'@accesos.gestlok.invalid') then
   raise exception 'El usuario ya está asignado' using errcode='23505';end if;
- resultado:=public.gestlok_chat_local_account_admin('crear',p_user,alias,raiz,null,nombre,btrim(p_nombre_local),p_plan,rubro,null,p_numero);
+ resultado:=public.gestlok_chat_local_account_admin('crear',p_user,alias,raiz,null,nombre,btrim(p_nombre_local),p_plan,rubro,null,nullif(btrim(p_numero),''));
  t:=(resultado->>'tenant_id')::uuid;loc:=resultado->>'local_id';
  if borrador.id is not null and borrador.raiz is null then
   update gestlok_chat_private.wai_empresas_nuevas set raiz=t where id=borrador.id;
