@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {pilotTransport} from './pilot.mjs';
 const jid='5491100000003@s.whatsapp.net',other='5491100000004@s.whatsapp.net';
 test('piloto Node descarta mensajes ajenos, históricos y duplicados de transporte; envío reservado sin reintentos',async()=>{
@@ -216,4 +217,21 @@ test('desvincular cancela el aviso de espera sin enviar',async()=>{
   setTimer:fn=>{timer=fn;return fn;},clearTimer:()=>{cleared=true;timer=null;},
   rpc:async(_name,a)=>a.p_accion==='control'?{id:'p',tester:'+5491100000003',creado_at:new Date(t-5000).toISOString(),vence_at:new Date(t+60000).toISOString()}:a.p_accion==='tomar'?{espera_ms:1000}:null});
  await engine.tick('rev');assert.equal(typeof timer,'function');engine.reset();assert.equal(timer,null);assert.equal(cleared,true);
+});
+
+test('un voto directo de carta no espera un mapeo remoto LID; el fallback aún funciona',async()=>{
+ const t=Date.now(),lid='123456@lid',votes=[];let lookups=0,fallback=false;
+ const options=[{id:'menu_mas',label:'Ver otras promociones / carta'},{id:'pedido',label:'Hacer un pedido'}];
+ const hash=createHash('sha256').update(options[0].label).digest();
+ const engine=pilotTransport({now:()=>t,active:()=>true,
+  socket:{signalRepository:{lidMapping:{getLIDForPN:async()=>{lookups++;return lid;}}}},
+  ownJids:()=>['12025550190@s.whatsapp.net'],pollStore:{get:async()=>({opciones:options,secret:Buffer.alloc(32).toString('base64')})},
+  decryptVote:(_vote,{voterJid})=>{if(voterJid!==(fallback?lid:jid))throw Error('different route');return {selectedOptions:[hash]};},
+  rpc:async(_name,a)=>{
+   if(a.p_accion==='control')return {id:'p1',tester:'+5491100000003',creado_at:new Date(t-60000).toISOString(),vence_at:new Date(t+60000).toISOString()};
+   if(a.p_accion==='voto'){votes.push(a.p_texto);return {ok:true};}
+  }});
+ const vote=id=>({type:'notify',messages:[{key:{remoteJid:jid,id,fromMe:false},messageTimestamp:Math.floor(t/1000),message:{pollUpdateMessage:{pollCreationMessageKey:{id:'poll1'},vote:{}}}}]});
+ await engine.tick('rev');await engine.receive(vote('vote1'));await engine.tick('rev');assert.equal(lookups,0);assert.deepEqual(votes,['menu_mas']);
+ fallback=true;await engine.receive(vote('vote2'));await engine.tick('rev');assert.ok(lookups>0);assert.deepEqual(votes,['menu_mas','menu_mas']);
 });

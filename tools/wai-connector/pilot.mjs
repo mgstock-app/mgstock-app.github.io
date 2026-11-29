@@ -122,13 +122,21 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     if(!fromPhone&&pollStore&&decryptVote&&id&&inbox.length<40){
      const r=await pollStore.get(id,p,sender.route,sender.pn,serverNow(),true);
      if(r&&active()&&mine===epoch&&valid()){
-      const mappedLid=await expectedLid(p.tester).catch(()=>null);
-      const voters=[...new Set([sender.route,sender.pn,p.tester.slice(1)+'@s.whatsapp.net',mappedLid].filter(Boolean))],creators=[...new Set(ownJids().map(routeOf).filter(Boolean))];
+      const voters=[...new Set([sender.route,sender.pn,p.tester.slice(1)+'@s.whatsapp.net'].filter(Boolean))],creators=[...new Set(ownJids().map(routeOf).filter(Boolean))];
       let choice=null,withdrawn=false;
-      for(const pollCreatorJid of creators){for(const voterJid of voters){
-       try{const decoded=decryptVote(v.vote,{pollCreatorJid,pollMsgId:id,pollEncKey:Buffer.from(r.secret,'base64'),voterJid});withdrawn=Array.isArray(decoded?.selectedOptions)&&decoded.selectedOptions.length===0;choice=selectionFromVote(r.opciones,decoded,r.multiple===true);}catch{}
-       if(choice)break;
-      }if(choice)break;}
+      const decrypt=routes=>{
+       for(const pollCreatorJid of creators){for(const voterJid of routes){
+        try{const decoded=decryptVote(v.vote,{pollCreatorJid,pollMsgId:id,pollEncKey:Buffer.from(r.secret,'base64'),voterJid});withdrawn=Array.isArray(decoded?.selectedOptions)&&decoded.selectedOptions.length===0;choice=selectionFromVote(r.opciones,decoded,r.multiple===true);}catch{}
+        if(choice||withdrawn)return;
+       }}
+      };
+      decrypt(voters);
+      // The authenticated sender usually decrypts directly. Only consult remote
+      // LID mappings on a mismatch; do not add encrypted-store RPCs to each vote.
+      if(!choice&&!withdrawn){
+       const mappedLid=await expectedLid(p.tester).catch(()=>null);
+       if(mappedLid&&!voters.includes(mappedLid)&&active()&&mine===epoch&&valid())decrypt([mappedLid]);
+      }
       if(choice&&active()&&mine===epoch&&valid()){
        inbox.push({action:'voto',args:{p_piloto:p.id,p_jid:sender.pn,p_evento:id,p_texto:choice}});added=true;
        replyRoute={phone:phone(sender.pn),jid:sender.route};
@@ -246,7 +254,10 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     await call('entrega',{p_piloto:pilot.id,p_evento:id});delivered.delete(id);
    }
    if(!active())return;
-   const action=await call('tomar_accion',{p_piloto:pilot.id});
+   const fast=next.siguiente_v2===true;
+   const take=()=>call('tomar',{p_piloto:pilot.id,p_texto:fast?'siguiente_v2':'espera_v1',...capabilities});
+   let job=fast?await take():null;
+   const action=fast?job?.accion:await call('tomar_accion',{p_piloto:pilot.id});
    if(action){
     const id=keyId(action.wa_id),target=routeOf(action.ruta);
     let operation=null;
@@ -259,7 +270,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     logger(operation?'Corrección de ensayo enviada a WhatsApp.':'Corrección no confirmada. No se reintenta.');
     return;
    }
-   const job=await call('tomar',{p_piloto:pilot.id,p_texto:'espera_v1',...capabilities});
+   if(!fast)job=await take();
    if(job&&Object.keys(job).length===1&&Number.isInteger(job.espera_ms)){wakeAfter(job.espera_ms);return;}
    if(!job||!active()||!matches(job.jid)||typeof job.texto!=='string'||job.texto.length>1000)return;
    // Server granted a single atomic claim; no retry even if socket lost after send.
@@ -281,9 +292,10 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     catch{note('menu-media','No se pudo descargar la foto de carta. Revisá su configuración en Gestlok.');}
    }else id=await transmit(target,{text:job.texto});
    const state=id?'aceptado':'incierto';
-   await call('resultado',{p_piloto:pilot.id,p_mensaje:job.id,p_estado:state,...(id?{p_evento:id,p_jid:target}:{})});
+   const reported=await call('resultado',{p_piloto:pilot.id,p_mensaje:job.id,p_estado:state,...(id?{p_evento:id,p_jid:target}:{})});
    logger(id?'Respuesta enviada al transporte de WhatsApp.':'Resultado de envío incierto. No se reintenta.');
-   if(id)wake();
+   // An uncertain photo is not retried; the server may have queued navigation.
+   if(id||job.imagen_url&&reported?.ok)wake();
   }catch{note('error','No se pudo consultar o entregar el ensayo al servidor. Se volverá a comprobar.');if(pilot&&valid()&&inbox.length)alerts.add('sincronizacion_pendiente');/* Preserve unsynced authorized input until the next heartbeat; server deduplicates. */}finally{working=false;if(rerun){rerun=false;wake();}}
  }
  return {receive,receipt,contacts,tick,reset};

@@ -5,6 +5,10 @@ on:
       - 'tools/wai-connector/**'
       - '.github/workflows/wai-local-windows.yml'
       - 'entornos/sql/wai-windows-principal.sql'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/wai-connector/windows/maintenance-release.txt'
   workflow_dispatch:
     inputs:
       publicar:
@@ -220,9 +224,13 @@ jobs:
             gh release create wai-local-ensayo --prerelease --target "$SHA" --title "GESTLOK WAI · Respaldo local · ENSAYO" --notes "$notes" && break || sleep 5
           done
           gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Windows.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central-ENSAYO.zip SHA256SUMS-Conector.txt --clobber
-  # Publicación COMERCIAL: manual, solo desde main y con la prueba física aprobada.
+  # El alta inicial sigue exigiendo prueba física. Una actualización explícita de
+  # la versión comercial ya publicada solo se permite desde main, tras pasar el CI.
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publicar && inputs.confirmacion == 'prueba-fisica-aprobada' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: wai-local-comercial-windows
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publicar && inputs.confirmacion == 'prueba-fisica-aprobada'))
     needs: installer
     runs-on: ubuntu-24.04
     permissions:
@@ -251,6 +259,11 @@ jobs:
           set -euo pipefail
           sha256sum -c SHA256SUMS-Windows.txt
           notes="Instalador general para Windows 10/11 x64. Cada local lo descarga desde su WAI → Ajustes → Sincronización y descarga y lo vincula con el código de su sucursal; el código autoriza automáticamente la PC, sin aprobación adicional. Sin credenciales centrales. Instalador sin firma digital de Windows."
-          gh release view wai-local-v1 >/dev/null 2>&1 || gh release create wai-local-v1 --target "${{ github.sha }}" --title "GESTLOK WAI · Conector Windows" --notes "$notes"
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            # A maintenance push cannot create a new commercial release.
+            gh release view wai-local-v1 >/dev/null || { echo 'No existe una versión comercial que actualizar'; exit 1; }
+          else
+            gh release view wai-local-v1 >/dev/null 2>&1 || gh release create wai-local-v1 --target "${{ github.sha }}" --title "GESTLOK WAI · Conector Windows" --notes "$notes"
+          fi
           gh release edit wai-local-v1 --notes "$notes"
           gh release upload wai-local-v1 GESTLOK-WAI.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central.zip SHA256SUMS-Conector.txt --clobber

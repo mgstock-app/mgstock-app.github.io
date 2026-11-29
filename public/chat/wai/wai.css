@@ -406,3 +406,10 @@ a{color:#087a98}
 /* Confirmaciones del respaldo dentro del panel (sin confirm() del navegador). */
 .wai-inline-confirm{border-color:#e5c9a8;background:#fffaf3}
 .wai-inline-confirm p{margin:0 0 8px}
+
+/* Carta dentro de WAI: nunca abre otra pestaña al ampliar una imagen. */
+.wai-photo-thumb{display:block;padding:0;border:0;background:transparent;cursor:zoom-in;max-width:100%;text-align:left}
+.wai-photo-viewer{padding:12px;border:1px solid #475569;border-radius:14px;max-width:min(940px,94vw);max-height:94vh;max-height:94dvh;background:#fff;color:#172133;overflow:auto}
+.wai-photo-viewer::backdrop{background:rgba(0,0,0,.75)}
+.wai-photo-viewer header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.wai-photo-viewer>img{display:block;max-width:100%;max-height:calc(94vh - 80px);max-height:calc(94dvh - 80px);object-fit:contain;margin:auto}

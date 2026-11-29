@@ -22,3 +22,35 @@ test('conector envía foto como contenido nativo, solo al contacto autorizado',a
  job={id:'wrong',jid:other,texto:'Carta',imagen_url:url};await p.tick('rev');
  assert.equal(attempts,1);assert.deepEqual(states,['aceptado']);
 });
+test('producción y Prueba admiten únicamente sus propias fotos públicas, incluso cuando cambia el comercio',async()=>{
+ const prod='https://gestlok.com.ar/chat/carta-wai/empanadas-promos.jpg';
+ const storage=(host)=>'https://'+host+'.supabase.co/storage/v1/object/public/gestlok-chat-cartas/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.jpg';
+ const custom=storage('vgsepaaewbctjsjcpeta'),trial=storage('irqeitzbfyerxcrogkyh');
+ for(const u of [prod,custom]){
+  assert.equal(permittedMenuUrl(u,'produccion'),u);
+  assert.equal(permittedMenuUrl(u,'prueba'),null);
+  const image=await loadMenuImage(u,{environment:'produccion',fetcher:async(v,opt)=>{assert.equal(v,u);assert.equal(opt.redirect,'error');return new Response(bytes,{headers:{'content-type':'image/jpeg'}});}});
+  assert.ok(image.image.equals(bytes));assert.equal(image.mimetype,'image/jpeg');
+  assert.equal(permittedMenuUrl(u+'?secret=foo','produccion'),null);
+ }
+ for(const u of [url,trial]){
+  assert.equal(permittedMenuUrl(u,'prueba'),u);assert.equal(permittedMenuUrl(u,'produccion'),null);
+ }
+ assert.equal(permittedMenuUrl('https://gestlok.com.ar.evil.test/chat/carta-wai/almuerzos.jpg','produccion'),null);
+ assert.equal(permittedMenuUrl('https://gestlok.com.ar/admin/private.jpg','produccion'),null);
+ assert.equal(permittedMenuUrl(prod,'desconocido'),null);
+});
+test('foto fallida no se repite y despierta inmediatamente el menú de continuación',async()=>{
+ const target='5491100000003@s.whatsapp.net',now=Date.now(),calls=[],jobs=[{id:'photo',jid:target,texto:'',imagen_url:url}];let done;
+ const complete=new Promise(r=>done=r);
+ const p=pilotTransport({active:()=>true,now:()=>now,immediate:true,menuImage:async()=>{throw Error('bad photo');},
+ socket:{sendMessage:async(j,m)=>{assert.equal(j,target);calls.push(m);return {key:{id:'second'}};}},
+ rpc:async(_n,a)=>{
+  if(a.p_accion==='control')return {id:'pilot',tester:'+5491100000003',vence_at:new Date(now+60000).toISOString(),siguiente_v2:true};
+  if(a.p_accion==='tomar_accion')assert.fail('Separate RPC');
+  if(a.p_accion==='tomar'){assert.equal(a.p_texto,'siguiente_v2');return jobs.shift()||null;}
+  if(a.p_accion==='resultado'){if(a.p_mensaje==='photo'){assert.equal(a.p_estado,'incierto');jobs.push({id:'next',jid:target,texto:'Continuar con el menú'});}else{assert.equal(a.p_estado,'aceptado');done();}return {ok:true};}
+ }});
+ await p.tick('rev');await Promise.race([complete,new Promise((_,reject)=>setTimeout(()=>reject(Error('No continuó tras la foto')),500))]);
+ assert.deepEqual(calls,[{text:'Continuar con el menú'}]);
+});
