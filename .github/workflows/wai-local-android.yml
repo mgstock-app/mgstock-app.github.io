@@ -69,7 +69,8 @@ jobs:
             const want=process.env.WAI_EDICION==='comercial'?'produccion,prueba':'prueba';
             if(Object.keys(c).sort().join(',')!==want)throw Error('Entornos incorrectos');
             for(const v of Object.values(c)){if(Object.keys(v).sort().join(',')!=='anonKey,url'||JSON.parse(Buffer.from(v.anonKey.split('.')[1],'base64url')).role!=='anon')throw Error('Configuración no pública');}"
-          if unzip -p /tmp/connector.zip '*.mjs' '*.json' -x 'node_modules/*' | grep -E 'service_role|sb_secret_|SUPABASE_SERVICE'; then echo 'Credencial privada en el APK'; exit 1; fi
+          mkdir -p /tmp/payload && unzip -q -o /tmp/connector.zip -d /tmp/payload
+          node "$GITHUB_WORKSPACE/tools/wai-connector/scan-secrets.mjs" /tmp/payload
           cat firma.json
       - uses: actions/upload-artifact@v4
         with:

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {parseWindowsCode,pairWindows} from './local-setup.mjs';
 import {TEST_URL,PROD_URL} from './config.mjs';
 const secret='c'.repeat(64),token='d'.repeat(64),id='00000000-0000-4000-8000-000000000011',local='00000000-0000-4000-8000-000000000012';
@@ -39,7 +40,7 @@ test('expired, Android-type, offline or already-linked enrollments never save an
 });
 
 test('launcher protocol: stdin JSON in, fixed marker out, no secret echoed',()=>{
- const run=input=>spawnSync(process.execPath,[new URL('./local-setup.mjs',import.meta.url).pathname,'--stdin'],{input,encoding:'utf8',timeout:15000});
+ const run=input=>spawnSync(process.execPath,[fileURLToPath(new URL('./local-setup.mjs',import.meta.url)),'--stdin'],{input,encoding:'utf8',timeout:15000});
  for(const input of ['{"codigo":"X-123"}','no json','x'.repeat(2000)]){
   const r=run(input);
   assert.equal(r.status,1);assert.equal(r.stdout,'GESTLOK_PAIR_FAILED:codigo\n');assert.equal(r.stderr,'');

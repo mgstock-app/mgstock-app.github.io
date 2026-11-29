@@ -77,11 +77,8 @@ jobs:
           & (Join-Path $dest 'node.exe') -e $check (Join-Path $dest 'local-public-config.json')
           if ($LASTEXITCODE -ne 0) { throw "Solo se admite la clave pública" }
           # Ninguna credencial central ni clave de servicio dentro del paquete.
-          $own = Get-ChildItem $dest -Recurse -File | Where-Object { $_.FullName -notmatch '\\node_modules\\' -and $_.Extension -in '.mjs','.json','.js' }
-          foreach ($f in $own) {
-            $text = Get-Content $f.FullName -Raw
-            if ($text -match 'service_role|sb_secret_|SUPABASE_SERVICE') { throw "Credencial privada en $($f.Name)" }
-          }
+          & (Join-Path $dest 'node.exe') (Join-Path $env:GITHUB_WORKSPACE 'tools/wai-connector/scan-secrets.mjs') $dest
+          if ($LASTEXITCODE -ne 0) { throw "Credencial privada en el paquete" }
           & (Join-Path $dest 'node.exe') --version
           if ($LASTEXITCODE -ne 0) { throw "Runtime no ejecutable" }
           & (Join-Path $dest 'node.exe') --check (Join-Path $dest 'connector.mjs')
