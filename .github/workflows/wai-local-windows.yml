@@ -103,6 +103,8 @@ jobs:
             $out = ('{"codigo":"' + $fake + '","nombre":"CI"}') | & (Join-Path $dest 'node.exe') (Join-Path $dest 'local-setup.mjs') --stdin
             if ($out -ne 'GESTLOK_PAIR_FAILED:entorno') { throw "El ensayo aceptó un código de producción: $out" }
           }
+          # Los rechazos anteriores terminan con código 1 a propósito; el paso está aprobado.
+          exit 0
       - name: Respaldo oculto · inicio automático, recuperación tras caída y detención
         if: matrix.edicion == 'ensayo'
         shell: pwsh
@@ -146,6 +148,7 @@ jobs:
           Start-Sleep -Seconds 3
           if ((& $count) -ne 0) { throw "La detención dejó procesos activos" }
           Remove-Item -Recurse -Force (Join-Path $env:USERPROFILE '.gestlok-wai-local-prueba')
+          exit 0
       - name: Desinstalar y comprobar limpieza
         shell: pwsh
         run: |
@@ -159,6 +162,7 @@ jobs:
           Start-Sleep -Seconds 3
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) $startupName)) { throw "Quedó el inicio automático" }
           if (Test-Path (Join-Path $dest 'node.exe')) { throw "Quedaron archivos del programa" }
+          exit 0
       - name: Nombre y suma de verificación
         shell: bash
         run: |
