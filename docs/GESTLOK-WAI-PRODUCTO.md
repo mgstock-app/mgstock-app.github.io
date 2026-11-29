@@ -136,3 +136,15 @@ La habilitación WAI corresponde al local, no al número. El usuario del local p
 - Antes, en Prueba los botones de ensayo llevaban a artefactos de GitHub Actions (piden cuenta de GitHub) y en producción a una versión publicada inexistente; el único archivo que se bajaba era el acceso directo .html, que no es el respaldo.
 - Ahora los instaladores que superan la CI (Windows: compilación, instalación y desinstalación automáticas; Android: emulador) se publican como versión previa **wai-local-ensayo** (`GESTLOK-WAI-ENSAYO-Windows.exe`, `GESTLOK-WAI-ENSAYO-Android.apk` y sus SHA-256). En Prueba, la administradora los descarga directo desde «Sincronización y descarga» y desde el portal de Prueba; se vinculan con códigos T- / AT-.
 - Producción no muestra instaladores hasta completar el ensayo físico y publicar `wai-local-v1` con el flag habilitado. El archivo .html figura como «Acceso directo», aclarando que no es el respaldo. Las confirmaciones del respaldo se muestran dentro del panel (sin confirm()).
+
+### Local cerrado: carta y pedido programado (29/11/2026)
+- SQL `entornos/sql/wai-local-cerrado-carta.sql`: reemplaza solo `gestlok_chat_private.wai_fuera_horario`. Aplicado en Prueba y producción; las dos quedaron con md5 `deb80ce5…`.
+- Con el local cerrado, el cliente recibe:
+  - «¡Hola! 👋 Gracias por comunicarte con *Empresa*. En este momento estamos cerrados. Volvemos a abrir hoy a las 19:00 hs.», más la encuesta «¿En qué podemos ayudarte?»: **Ver carta · Programar pedido · No, gracias**.
+  - **Ver carta** → «¿Qué te gustaría conocer?», con las páginas activas de la carta de esa sucursal (máximo 6, las mismas de Botones y respuestas).
+  - **Categoría** → foto de la página, productos con sus precios y «¿Querés dejar un pedido programado para cuando abramos?»: **Sí, programar pedido · Seguir viendo la carta**.
+- También responde a lo que el cliente escribe: «ver carta», «menú», el nombre de una categoría o «programar pedido».
+- Si el local no tiene carta, no se muestra «Ver carta».
+- Programar, «No, gracias», reclamos, atención manual y la reapertura mientras se pregunta funcionan igual que antes.
+- Orden garantizado: aviso → encuesta; foto → precios → pregunta; confirmación del programado → paso siguiente. Antes podía cambiar, porque `creado_at` es la hora de la transacción.
+- QA: `qa/wai/flujo-local-cerrado-carta.sql`, en el laboratorio de producción, se deshace sola. El recorrido completo dio OK el 29/11.
