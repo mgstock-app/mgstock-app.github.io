@@ -1339,7 +1339,7 @@ async function renderCartaEditor(host){
   let data=await rpc('wai_carta_editor',{p_sucursal:local});if(!alive())return;
   const list=node('div',{class:'wai-settings'}),status=node('p',{class:'hint',role:'status'});
   const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'));
-  function show(){if(!alive())return;list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
+  function show(){if(!alive())return;showPhotos();list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
   function edit(p){
    const title=node('input',{type:'text',maxlength:60,required:true,value:p?.titulo||''});
    const order=node('input',{type:'number',min:0,max:9999,required:true,value:p?.orden??Math.min(9999,Math.max(0,...data.paginas.map(x=>x.orden))+10)});
@@ -1370,7 +1370,47 @@ async function renderCartaEditor(host){
    }},node('h3',{},p?'Editar opción':'Nueva opción'),node('label',{},'Nombre que ve el cliente',title),node('label',{class:'wai-check'},enabled,'Opción activa (destildá para archivar)'),node('label',{},'Orden',order),node('h4',{},'Foto asociada'),photo.view,node('h4',{},'Categorías de la carta'),catList,node('label',{class:'wai-check'},all,'Todos los productos de las categorías elegidas'),productList,node('details',{},node('summary',{},'Foto adicional para elegir gustos u opciones'),node('label',{},'Otra foto de carta',detail),node('label',{},'ID del grupo de opciones del producto',group),node('p',{class:'hint'},'Opcional: conservá el vínculo existente o dejalo vacío. El grupo debe coincidir con el configurado en Carta y precios.')),save,button('Cancelar',()=>{status.textContent='';show();},'btn'));
    list.replaceChildren(form);status.textContent='';
   }
-  host.replaceChildren(node('h2',{},'Botones y respuestas'),node('p',{class:'hint'},'Cada comercio edita su propia carta visual (hasta 6 botones activos). El nombre será la opción que recibe el cliente; podés asociar una foto, elegir productos, ordenar o archivar. Los precios se toman del catálogo del local. Para consultas o servicios sin pedido, usá Editar respuestas de atención.'),header,status,list);show();
+  // Fotos por categoría (opcionales, por sucursal): cada una es un botón visual de esa sola categoría.
+  const photos=node('section',{class:'wai-category-photos','aria-label':'Fotos por categoría'});
+  const photoStatus=node('p',{class:'hint',role:'status'});
+  let photoBusy=false;
+  const own=cat=>data.paginas.filter(p=>(p.categorias||[]).length===1&&p.categorias[0]===cat&&!(p.productos_nombres||[]).length&&!p.detalle_clave);
+  const save=async(change,done)=>{
+   if(photoBusy||!alive())return false;photoBusy=true;photos.querySelectorAll('button,input').forEach(x=>x.disabled=true);photoStatus.textContent='Guardando…';
+   try{data=await rpc('wai_carta_editor',{p_sucursal:local,p_cambio:change});if(!alive())return false;photoStatus.textContent=done;show();return true;}
+   catch(err){if(alive())photoStatus.textContent=err.message||'No se pudo guardar.';return false;}
+   finally{photoBusy=false;if(alive())photos.querySelectorAll('button,input').forEach(x=>x.disabled=false);}
+  };
+  const changeOf=(p,cat,extra)=>({clave:p?.clave||null,version:p?.version||null,titulo:p?.titulo||cat.slice(0,60),imagen_url:p?.imagen_url||'',orden:p?.orden??Math.min(9999,Math.max(0,...data.paginas.map(x=>x.orden))+10),activa:p?.activa!==false,categorias:[cat],productos_nombres:[],detalle_clave:null,detalle_grupo:null,...extra});
+  function photoEditor(cat,p,row){
+   const field=waiPhotoField(local,p?.imagen_url,alive);
+   const ok=button('Guardar foto',async()=>{
+    if(field.busy())return;
+    if(!field.value()){photoStatus.textContent='Subí una foto primero. Para dejar de enviarla usá «Quitar del WhatsApp».';return;}
+    await save(changeOf(p,cat,{imagen_url:field.value(),activa:true}),'Foto de «'+cat+'» guardada para '+(sessionLocal?.nombre||'este local')+'.');
+   },'btn primary');
+   row.replaceChildren(node('strong',{},cat),field.view,node('div',{class:'actions'},ok,button('Cancelar',()=>{if(!photoBusy)showPhotos();},'btn')));
+  }
+  function showPhotos(){
+   if(!alive())return;
+   const cats=data.categorias.filter(c=>c.activa!==false).map(c=>c.nombre);
+   const active=data.paginas.filter(p=>p.activa).length;
+   photos.replaceChildren(node('h3',{},'Fotos por categoría'),
+    node('p',{class:'hint'},'Opcional y solo para '+(sessionLocal?.nombre||'este local')+'. Cuando el cliente pide la carta, cada categoría con foto aparece como opción y recibe su foto con los productos de esa categoría. Sin fotos, el asistente ofrece los productos sin imágenes. Usás '+active+' de 6 botones activos.'),photoStatus,
+    ...(cats.length?cats.map(cat=>{
+     const mine=own(cat),p=mine.find(x=>x.activa)||mine[0]||null,row=node('article',{class:'wai-setting-card wai-category-photo'});
+     const state=!p?'Sin foto':p.activa?'Se envía por WhatsApp':'Guardada, no se envía';
+     row.append(...[node('strong',{},cat),node('span',{class:p?.activa?'wai-health-ok':'hint'},state),
+      p?.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+cat,loading:'lazy'}):null,
+      node('div',{class:'actions'},
+       button(p?.imagen_url?'Cambiar foto':'Agregar foto',()=>{if(!photoBusy)photoEditor(cat,p,row);},'btn'),
+       p&&p.activa?button('Quitar del WhatsApp',()=>void save(changeOf(p,cat,{activa:false}),'La foto de «'+cat+'» ya no se envía. Queda guardada por si querés volver a usarla.'),'btn'):null,
+       p&&!p.activa&&p.imagen_url?button('Volver a enviar',()=>void save(changeOf(p,cat,{activa:true}),'La foto de «'+cat+'» se vuelve a enviar.'),'btn'):null),
+      mine.length>1?node('small',{class:'hint'},'Hay '+mine.length+' botones solo de esta categoría; se muestra el activo. Revisalos en la lista de abajo.'):null].filter(Boolean));
+     return row;
+    }):[node('p',{class:'hint'},'Este local todavía no tiene categorías en su carta.')]));
+  }
+  host.replaceChildren(node('h2',{},'Botones y respuestas'),node('p',{class:'hint'},'Cada comercio edita su propia carta visual (hasta 6 botones activos). El nombre será la opción que recibe el cliente; podés asociar una foto, elegir productos, ordenar o archivar. Los precios se toman del catálogo del local. Para consultas o servicios sin pedido, usá Editar respuestas de atención.'),photos,node('h3',{},'Todos los botones de la carta'),header,status,list);show();
  }catch(err){if(alive())host.replaceChildren(node('p',{class:'error'},err.message));}
 }
 async function renderAttentionSettings(host){
