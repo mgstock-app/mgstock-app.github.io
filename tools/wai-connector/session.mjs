@@ -2,13 +2,13 @@
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
 export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
-  let ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
+  let paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
   const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
   // QR and real open events should not wait an entire heartbeat to reach the panel.
   function publishSoon(){
-    if(!immediate||closed)return;
+    if(!immediate||closed||paused)return;
     publishPending=true;
     if(busy||publishScheduled)return;
     publishScheduled=true;
@@ -48,7 +48,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
     connecting=start;try{await start;}finally{if(connecting===start)connecting=null;}
   }
   async function tick(){
-    if(closed||busy)return;
+    if(closed||paused||busy)return;
     busy=true;publishPending=false;
     try{
       // A control heartbeat is not proof of a live WhatsApp connection.
@@ -92,5 +92,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
     }finally{busy=false;if(publishPending)publishSoon();}
   }
   async function close(){closed=true;mark('sin_senal');await end();await connecting;}
-  return {tick,close,state:()=>state};
+  const idle=()=>!busy&&!connecting&&!pilotWork&&!publishPending&&!publishScheduled&&state!=='qr'&&(!socket||socket.idle?.()===true);
+  function pauseForUpdate(){paused=true;socket?.pauseForUpdate?.();}
+  return {tick,close,state:()=>state,idle,pauseForUpdate};
 }

@@ -56,3 +56,7 @@ gestlok-wai-config*.json
 /windows-payload/
 /windows-output/
 equipo.private.json
+
+# Caché local del motor autoactualizable (nunca guardar en git)
+.wai-engine/
+engine-baseline.txt

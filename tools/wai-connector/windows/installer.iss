@@ -54,6 +54,8 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Source: "..\..\..\windows-payload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
+; Una instalación explícita reemplaza solo la caché de código, no la sesión privada.
+Type: filesandordirs; Name: "{app}\.wai-engine"
 ; Lanzadores anteriores (consola y VBScript) reemplazados por GESTLOK-WAI-Respaldo.exe.
 Type: files; Name: "{app}\VINCULAR-WAI-LOCAL.cmd"
 Type: files; Name: "{app}\INICIAR-WAI-LOCAL.vbs"
@@ -74,6 +76,9 @@ Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--vincular"; Descriptio
 
 [UninstallRun]
 Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--detener"; Flags: runhidden waituntilterminated; RunOnceId: "DetenerRespaldo"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\.wai-engine"
 
 [Code]
 // Detiene solo el runtime de esta instalaciÃ³n para poder reemplazar sus archivos.
