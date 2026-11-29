@@ -8,9 +8,8 @@ const sql=read('entornos/sql/wai-respaldo-local.sql');
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [A,B,S,T,H,I,U,C,L,R]=Array.from({length:10},(_,i)=>id(i+1));
 const token='c'.repeat(64),other='d'.repeat(64),mobile='e'.repeat(64),mobileB='f'.repeat(64),secondPc='a'.repeat(64),pem='-----BEGIN PUBLIC KEY-----'+'A'.repeat(300),envelope='A'.repeat(344);
-test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocación y aislamiento',async()=>{
+async function preparar(){
  const db=new PGlite({extensions:{pgcrypto}});
- try{
  await db.exec(`create role anon;create role authenticated;create schema auth;create schema extensions;create extension pgcrypto with schema extensions;
  create schema gestlok_chat_private;create schema gestlok_platform;
  create table public.docs(tenant_id uuid,col text,id text,data jsonb,primary key(tenant_id,col,id));
@@ -49,6 +48,12 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  const panel=(s=null,a='listar',i=null)=>call('wai_respaldo_panel',s,a,i);
  const sync=(t,inst,a='sincronizar')=>call('wai_respaldo_sync',t,inst,a);
  const auth=(k,inst,i,action,tipo=null,keys=null,changes=null)=>call('wai_auth',k,inst,i,action,tipo,keys,changes);
+ const ownerOf=l=>db.exec("reset role;set role authenticated;set test.role='owner';set test.local='"+l+"'");
+ return {db,call,admin,owner,ownerOf,anon,raw,panel,sync,auth};
+}
+test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocación y aislamiento',async()=>{
+ const {db,call,admin,owner,anon,raw,panel,sync,auth}=await preparar();
+ try{
  await admin();assert.equal((await panel()).habilitado,false);await panel(null,'habilitar');assert.equal((await panel()).android_habilitado,false);await assert.rejects(panel(S,'codigo_android'),/Android no habilitado/);await panel(null,'habilitar_android');const central=(await call('wai_central_admin','preparar')).clave;
  await owner();await assert.rejects(panel(T,'codigo'),/Solo dueño/);await assert.rejects(panel(S,'habilitar'),/Solo administración/);
  const code=(await panel(S,'codigo')).codigo;
@@ -114,5 +119,41 @@ test('respaldo SQL: autorización, uso único, transferencia exclusiva, revocaci
  await raw();await db.exec("update gestlok_chat_private.wai_respaldo_turnos set vence_at=clock_timestamp()-interval '1 second'");
  await anon();assert.equal((await call('wai_central_sync',central,R,'sincronizar')).sessions.length,2);
  await admin();assert.equal((await panel()).equipos.find(x=>x.id===d).revocado,true);
+ }finally{await db.close();}
+});
+
+test('respaldo SQL: cada local, también uno nuevo, ve su descarga y su código; sin equipo local la línea sigue en el servidor central',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync}=await preparar();
+ try{
+  const [N,K,J]=[id(31),id(32),id(33)],pcN='9'.repeat(64);
+  await admin();await panel(null,'habilitar');const central=(await call('wai_central_admin','preparar')).clave;
+  // Local creado DESPUÉS de habilitar el respaldo: no hay ninguna configuración por local.
+  await raw();await db.exec(`insert into gestlok_chat_private.empresas values ('${K}','Empresa nueva (prueba)',true);
+   insert into gestlok_chat_private.sucursales values ('${N}','${K}','tres','Local nuevo');
+   insert into gestlok_chat_private.test_local values ('${N}',true);
+   insert into public.docs values ('${K}','locales','tres','{"nombre":"Local nuevo"}');
+   insert into gestlok_chat_private.whatsapp_premium_habilitaciones(id,tenant_id,local_id,numero,numero_clave,habilitada) values ('${J}','${K}','tres','+5491100000003','+541100000003',true);`);
+  // Ningún local instaló nada: el servidor central (PC/teléfono de la administradora) atiende las tres líneas.
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id).sort(),[H,I,J].sort());
+  for(const local of [S,T,N]){
+   await ownerOf(local);
+   const p=await panel(local);assert.equal(p.habilitado,true);assert.deepEqual(p.equipos,[]);
+   assert.match((await panel(local,'codigo')).codigo,/^[a-f0-9]{64}$/);
+  }
+  // Cada dueño solo genera códigos de su propio local.
+  await ownerOf(N);await assert.rejects(panel(S,'codigo'),/Solo dueño/);
+  // El local nuevo vincula su PC: queda pendiente y el central sigue atendiendo su línea.
+  const code=(await panel(N,'codigo')).codigo;await anon();
+  const pc=await call('wai_respaldo_vincular',code,pcN,pem,'PC local nuevo');assert.equal(pc.sucursal,N);
+  assert.equal((await sync(pcN,id(34))).pendiente,true);
+  assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id).sort(),[H,I,J].sort());
+  // Aprobada, la PC del local queda en espera mientras el central da señal: nunca le saca la línea.
+  await admin();await panel(null,'aprobar',pc.id);
+  await anon();assert.equal((await call('wai_respaldo_provisionar',central,C,pc.id,J,envelope)).ok,true);
+  assert.equal((await sync(pcN,id(34))).sessions.length,0);
+  assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar')).sessions.map(x=>x.id).sort(),[H,I,J].sort());
+  // Solo si el central deja de dar señal, la PC del local toma únicamente su propia línea.
+  await raw();await db.exec("update gestlok_chat_private.wai_servidor_central set vence_at=clock_timestamp()-interval '1 second' where id");
+  await anon();assert.deepEqual((await sync(pcN,id(34))).sessions.map(x=>x.id),[J]);
  }finally{await db.close();}
 });
