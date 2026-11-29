@@ -74,7 +74,12 @@ async function init(){
   if(!sessionLocal){access('Sin acceso a este local','Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
   renderShell();await refresh();if(openConnection&&mine===generation)openDrawer('conexion');
-  clearInterval(navigatorTimer);navigatorTimer=setInterval(()=>{if(!document.hidden||orderAlertsEnabled())void refresh();},5000);
+  clearInterval(navigatorTimer);let nextPoll=Date.now()+4000;
+  navigatorTimer=setInterval(()=>{
+   if(!document.hidden||orderAlertsEnabled()){
+    if(drawerKind==='conexion'||Date.now()>=nextPoll){nextPoll=Date.now()+4000;void refresh();}
+   }
+  },2000);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
 // El archivo queda disponible en la tarjeta: si el navegador no lo descarga solo
@@ -347,7 +352,7 @@ function startAdminHealth(host,mine,central,onSnapshot=()=>{}){
    node('a',{class:'btn primary',href:centralFile.url,download:centralFile.name},'Descargar archivo'),
    button('Copiar contenido',async()=>{try{await navigator.clipboard.writeText(centralFile.text);centralMsg='Contenido copiado. Pegalo en un archivo llamado '+centralFile.name+'.';}catch{centralMsg='No se pudo copiar. Usá «Descargar archivo».';}paintCentral(d);},'btn')):null;
   const action=!d?.preparado?button('Preparar servidor central (una sola vez)',()=>ask('preparar'),'btn primary'):!d?.activo&&!centralFile?button('Recuperar configuración central',()=>ask('rotar'),'btn'):null;
-  central.replaceChildren(...[node('h2',{},prod?'Servidor central WAI · producción':'Servidor central WAI'),node('strong',{class:d?.activo?'wai-health-ok':'wai-health-warn'},d?.activo?'● Servicio central en línea':d?.preparado?'⚠ Servidor preparado · sin señal':'Pendiente de instalación única'),node('p',{class:'hint'},'Una sola instancia de Node.js administra todas las líneas habilitadas. Nuevas altas, pausas y QR desde GESTLOK, sin otra consola.'),node('p',{class:'hint'},(d?.lineas||0)+' líneas habilitadas · '+(d?.senal_at?'Última señal: '+scheduledLabel(d.senal_at):'Sin señal todavía')),confirmBox||action,fileBox,status].filter(Boolean));
+  central.replaceChildren(...[node('h2',{},prod?'Servidor central WAI · producción':'Servidor central WAI'),node('strong',{class:d?.activo?'wai-health-ok':'wai-health-warn'},d?.activo?'● Servicio central en línea':d?.preparado?'⚠ Servidor preparado · sin señal':'Pendiente de instalación única'),node('p',{class:'hint'},'Una sola instancia de Node.js administra todas las líneas habilitadas. Nuevas altas, pausas y QR desde GESTLOK, sin otra consola.'),node('p',{class:'hint'},(d?.lineas||0)+' líneas habilitadas · '+(d?.senal_at?'Última señal: '+scheduledLabel(d.senal_at):'Sin señal todavía')),confirmBox||action,fileBox,node('a',{class:'btn',href:'/chat/wai/actualizar-conector-4s.zip',download:'GESTLOK-WAI-actualizacion-4s.zip'},'Descargar actualización del conector (4 s)'),node('p',{class:'hint'},'Solo administración: actualizá el código en el servidor y el respaldo, sin reemplazar configuraciones ni sesiones privadas.'),status].filter(Boolean));
  };
  let busy=false,actionBusy=false,last='',fail=false;
  const visible=()=>mine===generation&&host.isConnected&&!destroyed;
@@ -355,7 +360,7 @@ function startAdminHealth(host,mine,central,onSnapshot=()=>{}){
  const latencyBox=node('section',{class:'connection-card','aria-live':'polite'});
  const paintLatency=(data,rows)=>{
   const heading=node('h3',{},'Tiempo de respuesta · últimos 15 minutos');
-  const info=node('p',{class:'hint'},'Las respuestas automáticas esperan 5 s antes de poder enviarse. Confirmación hasta 10 s: objetivo; 10 a 20 s: demora; más de 20 s: alerta. Se mide hasta la confirmación registrada de WhatsApp, no garantiza entrega instantánea.');
+  const info=node('p',{class:'hint'},'Las respuestas automáticas esperan 4 s antes de poder enviarse. Confirmación hasta 10 s: objetivo; 10 a 20 s: demora; más de 20 s: alerta. Se mide hasta la confirmación registrada de WhatsApp, no garantiza entrega instantánea.');
   if(!Array.isArray(rows)){latencyBox.replaceChildren(heading,info,node('p',{class:'hint'},'Medición no disponible. No se asume una entrega correcta.'));return;}
   const byId=new Map(rows.map(r=>[r.id,r]));
   const items=data.filter(r=>r.habilitada).map(r=>{
@@ -829,7 +834,11 @@ function showNotice(error){
 async function refresh(){
  if(running||destroyed||!sessionLocal)return;running=true;const mine=generation,id=sessionLocal.id;
  try{
-  const [r,b]=await Promise.all([rpc('wai_conexiones',{p_sucursal:id}),rpc('wai_bandeja',{p_sucursal:id})]);
+  const [r,b]=await Promise.all([rpc('wai_conexiones',{p_sucursal:id}).then(value=>{
+   // Don't make the QR wait for a potentially large inbox response.
+   if(mine===generation&&!destroyed&&drawerKind==='conexion'&&!connectionBusy){rows=Array.isArray(value)?value:[];renderConnection();}
+   return value;
+  }),rpc('wai_bandeja',{p_sucursal:id})]);
   if(mine!==generation||destroyed)return;
   rows=Array.isArray(r)?r:[];chats=Array.isArray(b?.chats)?b.chats:[];updateOrderAlerts();
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
@@ -1230,7 +1239,7 @@ async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;
  try{const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r))rows=r;drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
- finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();}
+ finally{connectionBusy=false;if(drawerKind==='conexion'){renderConnection();void refresh();}}
 }
 async function prepareTrial(row,rotate=false){
  if(!trialEnvironment()||!portal?.administradora||connectionBusy||!row.habilitada)return;
@@ -1259,7 +1268,7 @@ async function toggleInbound(row){
 }
 function renderConnection(){
  if(drawerKind!=='conexion')return;
- // Keep the contact form mounted while the status polls every five seconds.
+ // Keep the contact form mounted while the connection status polls faster.
  if(!connectionList||!connectionList.isConnected){
    authorizationHost=node('div',{class:'authorization-host'});
    connectionList=node('div',{class:'connection-cards'});
