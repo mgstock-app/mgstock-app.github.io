@@ -44,9 +44,9 @@ test('cuotas privadas por empresa y dueño: pausa selectiva, protección de acti
 });
 test('el inicio admin se limita a producción y mantiene laboratorio, estado real y operaciones privadas',()=>{
  assert.match(src,/result\.administradora===true&&!trialEnvironment\(\)\)\{renderAdminDashboard\(mine\)/);
- assert.match(src,/button\('Locales'/);assert.match(src,/button\('Prueba'/);assert.match(src,/button\('Conexiones y avisos'/);
+ assert.match(src,/button\('Empresas y locales'/);assert.match(src,/button\('Prueba'/);assert.match(src,/button\('Conexiones y avisos'/);
  assert.match(src,/href:'\/chat\/wai\/prueba\/'/);
- assert.match(src,/rpc\('wai_admin_cuotas',\{p_accion:a,p_tenant:g.id,p_owner:o.id,p_hasta:h\}/);
+ assert.match(src,/rpc\('wai_admin_cuotas',\{p_accion:a,p_tenant:o.tenant,p_owner:o.id,p_hasta:h\}/);
  assert.match(src,/p_tenant:r.tenant,p_local:r.local_id/);
  assert.match(src,/data.filter\(r=>r.habilitada&&r.estado!=='conectado'\)/);
  assert.match(src,/rpc\('wai_conexiones',\{p_accion:'reconectar',p_id:r.id\}/);
