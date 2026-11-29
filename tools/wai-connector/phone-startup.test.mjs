@@ -53,3 +53,37 @@ test('un segundo inicio en el mismo teléfono no abre otro conector', { skip: !c
   assert.match(result.stdout, /ya tiene un proceso iniciado/);
   assert.throws(() => readFileSync(join(home, 'events')));
 });
+
+test('Google Play 2026: actualiza solo el iniciador, prepara arranque y conserva credenciales', {skip:!canTest}, t=>{
+  const { home, env, run }=fixture(t);
+  const installation=join(home,'gestlok-wai','wai-connector');
+  mkdirSync(installation,{recursive:true});
+  const launcher=join(installation,'INICIAR-WAI-TELEFONO.sh');
+  writeFileSync(launcher,'iniciador anterior');
+  writeFileSync(join(installation,'connector.mjs'),'conector privado existente');
+  mkdirSync(join(home,'.gestlok-wai-produccion'));
+  const conf=join(home,'.gestlok-wai-produccion','config.private.json');
+  writeFileSync(conf,'credenciales ficticias');
+  const curl=join(home,'bin','curl');
+  writeFileSync(curl,'#!'+bashPath+'\ncp "$SOURCE_LAUNCHER" "$4"\n');
+  chmodSync(curl,0o700);
+  env.SOURCE_LAUNCHER=join(source,'INICIAR-WAI-TELEFONO.sh');
+  env.TERMUX_VERSION='googleplay.2026.10.09';
+  env.TERMUX_APK_RELEASE='';
+  const result=run([join(source,'ACTIVAR-AUTOARRANQUE-WAI-TELEFONO.sh'),'--actualizar']);
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/Google Play detectado/);
+  assert.doesNotMatch(result.stdout,/requiere Termux:Boot/);
+  assert.equal(readFileSync(launcher,'utf8'),readFileSync(env.SOURCE_LAUNCHER,'utf8'));
+  assert.equal(readFileSync(conf,'utf8'),'credenciales ficticias');
+  assert.equal(readFileSync(join(installation,'connector.mjs'),'utf8'),'conector privado existente');
+  const file=join(home,'.termux','boot','gestlok-wai');
+  assert.equal(statSync(file).mode & 0o777,0o700);
+  assert.match(readFileSync(file,'utf8'),/gestlok-wai\/wai-connector\/INICIAR-WAI-TELEFONO.sh/);
+  assert.throws(()=>readFileSync(env.LOG)); // no duplica ni arranca otra instancia en el momento de actualizar
+  // Si una descarga no verifica, conserva el inicio anterior.
+  const existing=readFileSync(launcher,'utf8');
+  env.SOURCE_LAUNCHER=conf;
+  assert.notEqual(run([join(source,'ACTIVAR-AUTOARRANQUE-WAI-TELEFONO.sh'),'--actualizar']).status,0);
+  assert.equal(readFileSync(launcher,'utf8'),existing);
+});
