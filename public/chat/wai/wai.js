@@ -76,8 +76,9 @@ async function init(){
   renderShell();await refresh();if(openConnection&&mine===generation)openDrawer('conexion');
   clearInterval(navigatorTimer);let nextPoll=Date.now()+4000;
   navigatorTimer=setInterval(()=>{
-   if(document.hidden&&!orderAlertsEnabled())return;
-   if(drawerKind==='conexion'||Date.now()>=nextPoll){nextPoll=Date.now()+4000;void refresh();}
+   if(!document.hidden||orderAlertsEnabled()){
+    if(drawerKind==='conexion'||Date.now()>=nextPoll){nextPoll=Date.now()+4000;void refresh();}
+   }
   },2000);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
