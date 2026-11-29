@@ -4,6 +4,16 @@ Estado al **29/11/2026, 13:45 (hora de Argentina)**. Este documento reemplaza cu
 
 Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato). No se conecta WhatsApp de Mi Gusto Munro ni de Don Torcuato, no se hace la prueba de 30 pedidos simultáneos, no se envían mensajes a clientes reales, no se generan gastos y no se tocan otros módulos de GESTLOK.
 
+## Actualización posterior del 29/11 (18:20 AR)
+
+- #651 se fusionó en main (`168b017`). Windows es **principal** por sucursal, central de respaldo. `wai-windows-principal.sql` se encuentra aplicado en Prueba y producción; Windows habilitado en ambos, Android comercial deshabilitado. No activar Railway ni comprar servicios.
+- La descarga comercial `wai-local-v1/GESTLOK-WAI.exe` existe (respuesta HTTP 206, firma MZ, 34.096.568 bytes). En Prueba, una PC aprobada tuvo señal, turno exclusivo y WhatsApp verificado con central sin señal. Producción no tenía equipos Windows aprobados. No dar por certificada la recuperación física, el traspaso de central o la compatibilidad comercial hasta verificar esos pasos con línea de ensayo.
+- #687: aplicar `entornos/sql/wai-exclusiones-portal.sql` después del portal WAI. Aplicado en ambos entornos. La cuenta propia de WAI no depende de un rol de Stock; la lista es la misma por sucursal. Se conservan los cinco registros existentes y se rechaza acceso cruzado. QA de lectura en producción y prueba PGlite ficticia.
+- #688: la carta fuera de horario incluye también «No, gracias» tras elegir categoría. Aplicado en ambos entornos. El flujo de salida existente sigue sin crear pedidos.
+- #674: listado ya implementado en main y usa la bandeja/RPC de pedidos (no crea una segunda orden). Test de 30 comandas **en memoria**, no tráfico ni carga de WhatsApp. El ensayo físico concurrente no se hizo por la regla vigente.
+- #675: ya publicado y verificado por #678. #686 en pausa por decisión de arquitectura sin coste.
+- Las secciones históricas de abajo conservan el procedimiento original; en caso de contradicción prevalece esta actualización.
+
 ## 1. Publicado en producción (main)
 
 | Qué | PR | Commit en main | Verificación |

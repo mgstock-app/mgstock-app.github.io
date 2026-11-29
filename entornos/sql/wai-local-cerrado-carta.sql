@@ -6,7 +6,7 @@
 --   2) Ver carta → «¿Qué te gustaría conocer?» con las páginas activas de la carta de
 --      ESA sucursal (máx. 6, las mismas que configura el local en Botones y respuestas).
 --   3) Categoría → foto de la página + productos y precios + «¿Querés dejar un pedido
---      programado para cuando abramos?»: Sí, programar pedido · Seguir viendo la carta
+--      programado para cuando abramos?»: Sí, programar pedido · Seguir viendo la carta · No, gracias
 -- Reemplaza solo gestlok_chat_private.wai_fuera_horario. Programar pedido, «No, gracias»,
 -- reclamos, atención manual y la reapertura mientras se pregunta siguen igual que antes.
 -- Los mensajes de cada paso se ordenan explícitamente (creado_at es la hora de la transacción).
@@ -88,7 +88,7 @@ begin
      update gestlok_chat_private.wai_mensajes set creado_at=now()+make_interval(secs=>paso/1000.0) where piloto_id=p.id and direccion='salida' and evento=ef||':precios' and estado='pendiente';
      paso=paso+1;
     end if;
-    if not gestlok_chat_private.wai_agente_poll(p,ef,'¿Querés dejar un pedido programado para cuando abramos?','[{"id":"programar_si","label":"Sí, programar pedido"},{"id":"programar_carta","label":"Seguir viendo la carta"}]'::jsonb) then raise exception 'No se pudo ofrecer programación';end if;
+    if not gestlok_chat_private.wai_agente_poll(p,ef,'¿Querés dejar un pedido programado para cuando abramos?','[{"id":"programar_si","label":"Sí, programar pedido"},{"id":"programar_carta","label":"Seguir viendo la carta"},{"id":"programar_no","label":"No, gracias"}]'::jsonb) then raise exception 'No se pudo ofrecer programación';end if;
     update gestlok_chat_private.wai_mensajes set creado_at=now()+make_interval(secs=>paso/1000.0) where piloto_id=p.id and direccion='salida' and evento=ef and estado='pendiente';
     update gestlok_chat_private.wai_atencion_hilos set ultima_carta='carta_'||pagina.clave where hilo_id=a.hilo_id;
     update gestlok_chat_private.wai_programaciones set pregunta_evento=ef,actualizado_at=clock_timestamp() where ciclo_id=a.ciclo_id;

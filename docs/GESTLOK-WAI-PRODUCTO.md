@@ -142,7 +142,7 @@ La habilitación WAI corresponde al local, no al número. El usuario del local p
 - Con el local cerrado, el cliente recibe:
   - «¡Hola! 👋 Gracias por comunicarte con *Empresa*. En este momento estamos cerrados. Volvemos a abrir hoy a las 19:00 hs.», más la encuesta «¿En qué podemos ayudarte?»: **Ver carta · Programar pedido · No, gracias**.
   - **Ver carta** → «¿Qué te gustaría conocer?», con las páginas activas de la carta de esa sucursal (máximo 6, las mismas de Botones y respuestas).
-  - **Categoría** → foto de la página, productos con sus precios y «¿Querés dejar un pedido programado para cuando abramos?»: **Sí, programar pedido · Seguir viendo la carta**.
+  - **Categoría** → foto de la página, productos con sus precios y «¿Querés dejar un pedido programado para cuando abramos?»: **Sí, programar pedido · Seguir viendo la carta · No, gracias**.
 - También responde a lo que el cliente escribe: «ver carta», «menú», el nombre de una categoría o «programar pedido».
 - Si el local no tiene carta, no se muestra «Ver carta».
 - Programar, «No, gracias», reclamos, atención manual y la reapertura mientras se pregunta funcionan igual que antes.
