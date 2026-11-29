@@ -12,7 +12,8 @@ create or replace function public.gestlok_chat_wai_conversacion(p_sucursal uuid,
 returns boolean language plpgsql security definer set search_path='' as $$
 declare p gestlok_chat_private.wai_pilotos; h uuid;
 begin
- if auth.uid() is null or gestlok_chat_private.wai_portal_nivel(p_sucursal) is null then
+ -- Solo quien gestiona o configura la sucursal; el nivel de consulta no oculta conversaciones.
+ if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('gestionar','configurar') then
   raise exception 'Sin permiso' using errcode='42501';end if;
  if p_accion not in ('archivar','eliminar','restaurar') or p_accion is null then raise exception 'Acción inválida';end if;
  select * into p from gestlok_chat_private.wai_pilotos where id=p_hilo and sucursal_id=p_sucursal for update;

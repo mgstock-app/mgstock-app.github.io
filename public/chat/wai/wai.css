@@ -385,3 +385,14 @@ a{color:#087a98}
 .wai-board-note,.wai-board-notification,.wai-board-empty{margin:0}.wai-board-empty{color:#667d8e;font-size:13px;padding:15px 6px;text-align:center}
 @media(max-width:1000px){.topbar{flex-wrap:wrap}.top-actions{justify-content:flex-start}.wai-board-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.wai-board-grid,.wai-board-grid.one-column{grid-template-columns:minmax(0,1fr)}.wai-board-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.wai-board-filter{min-width:0}.wai-board-search{min-width:0}.wai-board-top-actions{width:100%}.wai-board-top-actions .btn{flex:1}.wai-board-card{padding:12px}.wai-board-column-cards{padding:8px}.top-actions{gap:5px}.wai-board-tab{white-space:nowrap}}
+/* Menú contextual de conversaciones (pulsación prolongada, clic derecho o teclado). */
+.chat-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-y}
+.wai-archived-toggle{margin-top:8px;min-height:36px;width:100%;justify-content:center}
+.wai-archived-toggle[hidden]{display:none}
+.wai-context-menu{width:min(360px,calc(100vw - 32px));border:1px solid #cfe0e6;border-radius:14px;padding:18px;box-shadow:0 18px 48px rgba(16,40,52,.28);color:#16313d;background:#fff}
+.wai-context-menu::backdrop{background:rgba(12,28,36,.38)}
+.wai-context-menu h3{margin:0 0 4px;font-size:17px;overflow-wrap:anywhere}
+.wai-context-menu .hint{margin:4px 0 10px}
+.wai-context-actions{display:grid;gap:8px;margin-top:8px}
+.wai-context-actions .btn{width:100%;justify-content:flex-start;min-height:44px;text-align:left}
+.wai-context-actions .btn:disabled{opacity:.55;cursor:not-allowed}

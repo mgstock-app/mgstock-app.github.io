@@ -446,7 +446,7 @@ async function registerTrial(box){
  }catch(e){box.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void registerTrial(box)));}
 }
 function clearPrivate(){
- generation++;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;closeConversationMenu();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function renderShell(){
@@ -474,7 +474,7 @@ function renderShell(){
  orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false'});
  orderBoardButton.append(orderBoardBadge);
  orderBoard=buildOrderBoard();
- workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search,button('Ver archivadas',e=>{search.archived=!search.archived;e.currentTarget.textContent=search.archived?'Ver conversaciones':'Ver archivadas';renderList();},'btn')),list),
+ workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
@@ -548,37 +548,82 @@ function updateOrderAlerts(){
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
 function unreadIds(c){return (c?.mensajes||[]).filter(m=>m.direccion==='entrada'&&m.leido===false).map(m=>m.id);}
+// Conversaciones ocultas solo en la bandeja del local: el WhatsApp del cliente, los pedidos y el historial no cambian.
+let showArchived=false,conversationMenu=null,archivedToggle=null;
+const conversationHidden=c=>c.visibilidad==='eliminada'||c.visibilidad==='archivada';
+const conversationBusy=c=>!!(c.pedido_pendiente||c.reclamo_pendiente||c.pedidos?.some(o=>o.estado!=='entregado'||(o.valoracion==='problema'&&!o.resuelto)));
 function renderList(){
  if(!list)return;
- const total=chats.reduce((n,c)=>n+unreadIds(c).length,0);
+ const visible=chats.filter(c=>!conversationHidden(c)),archived=chats.filter(c=>c.visibilidad==='archivada');
+ const total=visible.reduce((n,c)=>n+unreadIds(c).length,0);
  if(unreadSummary){unreadSummary.hidden=!total;unreadSummary.textContent=total?total+' sin leer':'';}
- const value=search.value.trim().toLowerCase();const matching=chats.filter(c=>c.visibilidad!=='eliminada'&&(!!search.archived===(c.visibilidad==='archivada'))).filter(c=>[c.cliente,c.alias,c.nombre_agenda].some(n=>String(n||'').toLowerCase().includes(value))||c.mensajes?.some(m=>String(m.texto).toLowerCase().includes(value)));
+ if(archivedToggle){archivedToggle.hidden=!showArchived&&!archived.length;archivedToggle.textContent=showArchived?'Volver a conversaciones':'Archivadas ('+archived.length+')';archivedToggle.setAttribute('aria-pressed',String(showArchived));}
+ const value=search.value.trim().toLowerCase();const matching=(showArchived?archived:visible).filter(c=>[c.cliente,c.alias,c.nombre_agenda].some(n=>String(n||'').toLowerCase().includes(value))||c.mensajes?.some(m=>String(m.texto).toLowerCase().includes(value)));
  list.replaceChildren(...(matching.length?matching.slice().sort((a,b)=>Number(!!b.reclamo_pendiente)-Number(!!a.reclamo_pendiente)||Number(!!b.pedido_pendiente)-Number(!!a.pedido_pendiente)||Number(!!b.atencion_pendiente)-Number(!!a.atencion_pendiente)).map(c=>{
   const count=unreadIds(c).length;
   let suppressClick=false,hold=null,startX=0,startY=0;
-  const chatRow=node('button',{class:'chat-row'+(count?' unread':'')+(c.reclamo_pendiente?' complaint':c.pedido_pendiente?' order-pending':c.atencion_pendiente?' needs-human':''),type:'button','aria-current':String(c.id===selected),'aria-label':displayName(c)+(displayName(c)!==c.cliente?' · '+c.cliente:'')+(count?' · '+count+' mensaje(s) sin leer':'')+(c.reclamo_pendiente?' · Reclamo pendiente':''),onclick:()=>{if(!suppressClick)selection(c.id);suppressClick=false;}},node('span',{class:'avatar'},'WA'),node('div',{class:'preview'},node('strong',{},displayName(c)),displayName(c)!==c.cliente?node('span',{class:'contact-number'},c.cliente):null,node('small',{},c.mensajes?.at(-1)?.texto||'Esperando primer mensaje de prueba'),c.reclamo_pendiente?node('span',{class:'complaint-label'},'⚠ Reclamo pendiente'):c.pedido_pendiente?node('span',{class:'pending-order-label'},'Pedido para confirmar'):c.atencion_pendiente?node('span',{class:'human-label'},'Solicita atención humana'):null,c.cerrado_at?node('span',{class:'history-label'},'Finalizado · historial guardado'):c.archivado?node('span',{class:'history-label'},'Historial guardado'):c.conexion_activa===false?node('span',{class:'history-label'},'Sin conexión · historial guardado'):null),count?node('span',{class:'unread-badge',title:count+' mensaje(s) sin leer','aria-hidden':'true'},count):null);
+  const chatRow=node('button',{class:'chat-row'+(count?' unread':'')+(c.reclamo_pendiente?' complaint':c.pedido_pendiente?' order-pending':c.atencion_pendiente?' needs-human':''),type:'button','aria-current':String(c.id===selected),'aria-haspopup':'dialog',title:'Mantené presionado o hacé clic derecho para ver opciones','aria-label':displayName(c)+(displayName(c)!==c.cliente?' · '+c.cliente:'')+(count?' · '+count+' mensaje(s) sin leer':'')+(c.reclamo_pendiente?' · Reclamo pendiente':''),onclick:e=>{if(suppressClick){suppressClick=false;e.preventDefault();return;}selection(c.id);}},node('span',{class:'avatar'},'WA'),node('div',{class:'preview'},node('strong',{},displayName(c)),displayName(c)!==c.cliente?node('span',{class:'contact-number'},c.cliente):null,node('small',{},c.mensajes?.at(-1)?.texto||'Esperando primer mensaje de prueba'),c.reclamo_pendiente?node('span',{class:'complaint-label'},'⚠ Reclamo pendiente'):c.pedido_pendiente?node('span',{class:'pending-order-label'},'Pedido para confirmar'):c.atencion_pendiente?node('span',{class:'human-label'},'Solicita atención humana'):null,c.visibilidad==='archivada'?node('span',{class:'history-label'},'Archivada · vuelve con un mensaje nuevo'):c.cerrado_at?node('span',{class:'history-label'},'Finalizado · historial guardado'):c.archivado?node('span',{class:'history-label'},'Historial guardado'):c.conexion_activa===false?node('span',{class:'history-label'},'Sin conexión · historial guardado'):null),count?node('span',{class:'unread-badge',title:count+' mensaje(s) sin leer','aria-hidden':'true'},count):null);
   const cancelHold=()=>{clearTimeout(hold);hold=null;};
-  const showMenu=()=>{cancelHold();if(!chatRow.isConnected)return;suppressClick=true;const menu=document.createElement('dialog');menu.setAttribute('aria-label','Opciones de conversación');const close=()=>{menu.close();menu.remove();};menu.addEventListener('cancel',e=>{e.preventDefault();close();});menu.append(node('h3',{},'Opciones de conversación'),button('Editar alias',()=>{close();selection(c.id);openAlias(c);},'btn'),button(c.visibilidad==='archivada'?'Desarchivar conversación':'Archivar conversación',()=>{close();void changeConversation(c,c.visibilidad==='archivada'?'restaurar':'archivar');},'btn'),button('Eliminar conversación',()=>{close();void changeConversation(c,'eliminar');},'btn danger'),button('Cancelar',close,'btn'));document.body.append(menu);menu.showModal();};
-  chatRow.addEventListener('contextmenu',e=>{e.preventDefault();showMenu();});
-  chatRow.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();showMenu();}});
-  chatRow.addEventListener('pointerdown',e=>{suppressClick=false;if(e.pointerType==='mouse')return;startX=e.clientX;startY=e.clientY;hold=setTimeout(showMenu,550);});
-  chatRow.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-startX,e.clientY-startY)>10)cancelHold();});
+  const open=()=>{cancelHold();suppressClick=true;openConversationMenu(c,chatRow);};
+  chatRow.addEventListener('contextmenu',e=>{e.preventDefault();open();});
+  chatRow.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();open();}});
+  // Pulsación prolongada en Android/iOS: un desplazamiento cancela el gesto.
+  chatRow.addEventListener('pointerdown',e=>{suppressClick=false;if(e.pointerType==='mouse')return;startX=e.clientX;startY=e.clientY;cancelHold();hold=setTimeout(open,550);});
+  chatRow.addEventListener('pointermove',e=>{if(hold&&Math.hypot(e.clientX-startX,e.clientY-startY)>10)cancelHold();});
   for(const event of ['pointerup','pointercancel','pointerleave'])chatRow.addEventListener(event,cancelHold);
   return chatRow;
- }):[node('p',{class:'hint',style:'padding:12px'},value?'No hay coincidencias.':'Todavía no hay conversaciones autorizadas.')]));
+ }):[node('p',{class:'hint',style:'padding:12px'},value?'No hay coincidencias.':showArchived?'No hay conversaciones archivadas.':'Todavía no hay conversaciones autorizadas.')]));
 }
-async function changeConversation(chat,action){
- const mine=generation,local=sessionLocal?.id;
- if(!local)return;
- if(action!=='restaurar'&&(chat.pedido_pendiente||chat.reclamo_pendiente||chat.pedidos?.some(o=>o.estado!=='entregado'))){notice.textContent='Finalizá el pedido o resolvé el reclamo antes de ocultar la conversación';notice.className='notice bad';return;}
- if(action==='eliminar'&&!window.confirm('¿Eliminar esta conversación de la bandeja del local? Se conservan los pedidos y la información comercial. No se borran mensajes del WhatsApp del cliente. Un nuevo mensaje volverá a abrir la conversación.'))return;
- try{
-  await rpc('wai_conversacion',{p_sucursal:local,p_hilo:chat.id,p_accion:action});
-  if(mine!==generation)return;
-  if(selected===chat.id)selection(null);
-  if(refreshPromise)await refreshPromise;
-  await refresh();
- }catch(e){if(mine===generation){notice.textContent=e.message;notice.className='notice bad';}}
+function closeConversationMenu(){
+ const m=conversationMenu;if(!m)return;conversationMenu=null;
+ try{if(m.dialog.open)m.dialog.close();}catch{}
+ m.dialog.remove();if(m.row?.isConnected)m.row.focus({preventScroll:true});
+}
+function openConversationMenu(c,row){
+ // Un solo menú: Android dispara el gesto y también «contextmenu».
+ if(conversationMenu||destroyed||!sessionLocal||!row.isConnected)return;
+ const mine=generation,local=sessionLocal.id,busy=conversationBusy(c),archived=c.visibilidad==='archivada';
+ const dialog=node('dialog',{class:'wai-context-menu','aria-label':'Opciones de la conversación con '+displayName(c)});
+ const status=node('p',{class:'hint',role:'status'});
+ conversationMenu={dialog,row};
+ const run=async(action,actionButton)=>{
+  if(mine!==generation||dialog.dataset.busy)return;
+  dialog.dataset.busy='1';for(const b of dialog.querySelectorAll('button'))b.disabled=true;status.textContent='Guardando…';
+  try{
+   const ok=await rpc('wai_conversacion',{p_sucursal:local,p_hilo:c.id,p_accion:action});
+   if(ok!==true)throw Error('No se confirmó el cambio.');
+   if(mine!==generation)return;
+   closeConversationMenu();
+   if(action!=='restaurar'&&selected===c.id)selection(null);
+   if(refreshPromise)await refreshPromise;
+   if(mine===generation)await refresh();
+  }catch(e){
+   if(mine!==generation||!dialog.isConnected)return;
+   delete dialog.dataset.busy;for(const b of dialog.querySelectorAll('button'))b.disabled=b.dataset.locked==='1';
+   status.textContent=e.message||'No se pudo guardar el cambio.';actionButton?.focus();
+  }
+ };
+ const lock=b=>{if(busy&&b){b.disabled=true;b.dataset.locked='1';}return b;};
+ const archiveButton=archived?button('Desarchivar conversación',e=>void run('restaurar',e.currentTarget),'btn'):lock(button('Archivar conversación',e=>void run('archivar',e.currentTarget),'btn'));
+ const deleteButton=lock(button('Eliminar conversación…',()=>confirmDelete(),'btn danger'));
+ const options=node('div',{class:'wai-context-actions'},
+  button('Editar alias',()=>{closeConversationMenu();if(selected!==c.id)selection(c.id);const current=chats.find(x=>x.id===c.id)||c;openAlias(current);},'btn'),
+  archiveButton,deleteButton,button('Cancelar',closeConversationMenu,'btn'));
+ function confirmDelete(){
+  if(busy||mine!==generation)return;
+  const yes=button('Sí, eliminar de la bandeja',e=>void run('eliminar',e.currentTarget),'btn danger');
+  dialog.replaceChildren(node('h3',{},'¿Eliminar la conversación?'),
+   node('p',{class:'hint'},'Se quita solo de la bandeja de este local. Los pedidos, reclamos e historial comercial se conservan. No se borra nada del WhatsApp del cliente y un mensaje nuevo vuelve a abrir la conversación.'),
+   status,node('div',{class:'wai-context-actions'},yes,button('Cancelar',closeConversationMenu,'btn')));
+  yes.focus();
+ }
+ dialog.append(...[node('h3',{},displayName(c)),displayName(c)!==c.cliente?node('p',{class:'hint'},c.cliente):null,
+  busy?node('p',{class:'hint'},'Tiene un pedido o reclamo en curso: finalizalo antes de archivar o eliminar.'):null,status,options].filter(Boolean));
+ dialog.addEventListener('cancel',e=>{e.preventDefault();if(!dialog.dataset.busy)closeConversationMenu();});
+ dialog.addEventListener('click',e=>{if(e.target===dialog&&!dialog.dataset.busy)closeConversationMenu();});
+ document.body.append(dialog);
+ if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+ options.querySelector('button')?.focus();
 }
 async function markVisibleRead(){
  // Merely polling or opening the connection/configuration drawer is not reading.

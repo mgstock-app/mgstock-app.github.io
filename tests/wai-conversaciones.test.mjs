@@ -2,12 +2,12 @@ import {PGlite} from '@electric-sql/pglite';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002',H='00000000-0000-4000-8000-000000000003';
+const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002',H='00000000-0000-4000-8000-000000000003',C='00000000-0000-4000-8000-000000000004';
 test('conversaciones: permisos, aislamiento, protección comercial y reaparición ante nuevo mensaje',async()=>{
  const db=new PGlite();try{
  await db.exec(`create role anon;create role authenticated;create schema auth;create schema gestlok_chat_private;
  create function auth.uid() returns uuid language sql as $$select '${A}'::uuid$$;
- create function gestlok_chat_private.wai_portal_nivel(uuid) returns text language sql as $$select case when $1='${A}' then 'gestionar' end$$;
+ create function gestlok_chat_private.wai_portal_nivel(uuid) returns text language sql as $$select case when $1='${A}' then 'gestionar' when $1='${C}' then 'ver' end$$;
  create table gestlok_chat_private.sucursales(id uuid primary key);
  create table gestlok_chat_private.wai_pilotos(id uuid primary key,sucursal_id uuid,habilitacion_id uuid,tester text);
  create function gestlok_chat_private.wai_hilo(gestlok_chat_private.wai_pilotos) returns uuid language sql as $$select $1.id$$;
@@ -18,7 +18,7 @@ test('conversaciones: permisos, aislamiento, protección comercial y reaparició
  create function public.gestlok_chat_wai_bandeja(p_sucursal uuid,p_accion text default 'listar',p_piloto uuid default null,p_texto text default null,p_evento text default null) returns jsonb language sql security definer as $$
  with candidatos as (select *,tester as numero_clave from gestlok_chat_private.wai_pilotos where sucursal_id=p_sucursal)
  select jsonb_agg(jsonb_build_object('id',d.id,'linea',d.habilitacion_id)) from candidatos d$$;
- insert into gestlok_chat_private.sucursales values('${A}'),('${B}');
+ insert into gestlok_chat_private.sucursales values('${A}'),('${B}'),('${C}');
  insert into gestlok_chat_private.wai_pilotos values('${H}','${A}','${A}','ficticio');
  `);
  const sql=readFileSync('entornos/sql/wai-conversaciones-privadas.sql','utf8');await db.exec(sql);await db.exec(sql);
@@ -26,6 +26,7 @@ test('conversaciones: permisos, aislamiento, protección comercial y reaparició
  const view=async()=> (await db.query('select public.gestlok_chat_wai_bandeja($1) as r',[A])).rows[0].r[0];
  await db.exec('set role anon');await assert.rejects(act(A,'eliminar'),/permission denied/);
  await db.exec('reset role;set role authenticated');await assert.rejects(act(B,'eliminar'),/Sin permiso/);
+ await assert.rejects(act(C,'archivar'),/Sin permiso/);
  await assert.rejects(db.query('select * from gestlok_chat_private.wai_conversacion_visibilidad'),/permission denied/);
  await act(A,'archivar');assert.equal((await view()).visibilidad,'archivada');
  await act(A,'restaurar');assert.equal((await view()).visibilidad,null);

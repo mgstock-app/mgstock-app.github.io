@@ -119,3 +119,9 @@ La habilitación WAI corresponde al local, no al número. El usuario del local p
 - El respaldo por local continúa deshabilitado en producción hasta probar físicamente Windows y Android, corte eléctrico, recuperación de red, cambio de número y una sola sesión activa por local. iOS permite ingresar y administrar, no ejecutar un conector persistente. Nunca entregar la configuración global a los locales.
 
 - Aviso de retiro listo: banner verde independiente de los pedidos pendientes; se toma el estado `listo` confirmado de cada retiro reciente del local, y se avisa una sola vez por transición si el equipo habilitó avisos. No contiene datos personales en la notificación ni presume que el cliente recibió el mensaje. Al entregar/finalizar, desaparece.
+
+### Menú contextual de conversaciones (#675, 29/11/2026)
+- En la bandeja: clic derecho (PC), pulsación prolongada (Android/iOS; deslizar cancela) o tecla Menú/Shift+F10 abren las opciones de la conversación: **Editar alias**, **Archivar/Desarchivar** y **Eliminar** con confirmación dentro de la app (sin cuadros del navegador).
+- Archivar o eliminar solo oculta la conversación en la bandeja de esa sucursal. No se envía nada a WhatsApp, no se borran mensajes ni pedidos, y un mensaje nuevo del cliente la vuelve a mostrar. Con un pedido sin entregar, un pedido para confirmar o un reclamo sin resolver no se puede ocultar (control en la base).
+- Solo dueño, gerente y administradora de la sucursal (`gestionar`/`configurar`); el nivel de consulta no oculta conversaciones. Las archivadas se ven con «Archivadas (N)».
+- SQL: `entornos/sql/wai-conversaciones-privadas.sql` (idempotente; agrega `visibilidad` a la bandeja verificando el texto). QA con deshacer en ambas sucursales: `qa/wai/flujo-conversaciones-ocultas.sql`.
