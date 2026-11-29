@@ -474,7 +474,7 @@ function renderShell(){
  orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false'});
  orderBoardButton.append(orderBoardBadge);
  orderBoard=buildOrderBoard();
- workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search),list),
+ workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search,button('Ver archivadas',e=>{search.archived=!search.archived;e.currentTarget.textContent=search.archived?'Ver conversaciones':'Ver archivadas';renderList();},'btn')),list),
   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
@@ -552,19 +552,33 @@ function renderList(){
  if(!list)return;
  const total=chats.reduce((n,c)=>n+unreadIds(c).length,0);
  if(unreadSummary){unreadSummary.hidden=!total;unreadSummary.textContent=total?total+' sin leer':'';}
- const value=search.value.trim().toLowerCase();const matching=chats.filter(c=>[c.cliente,c.alias,c.nombre_agenda].some(n=>String(n||'').toLowerCase().includes(value))||c.mensajes?.some(m=>String(m.texto).toLowerCase().includes(value)));
+ const value=search.value.trim().toLowerCase();const matching=chats.filter(c=>c.visibilidad!=='eliminada'&&(!!search.archived===(c.visibilidad==='archivada'))).filter(c=>[c.cliente,c.alias,c.nombre_agenda].some(n=>String(n||'').toLowerCase().includes(value))||c.mensajes?.some(m=>String(m.texto).toLowerCase().includes(value)));
  list.replaceChildren(...(matching.length?matching.slice().sort((a,b)=>Number(!!b.reclamo_pendiente)-Number(!!a.reclamo_pendiente)||Number(!!b.pedido_pendiente)-Number(!!a.pedido_pendiente)||Number(!!b.atencion_pendiente)-Number(!!a.atencion_pendiente)).map(c=>{
   const count=unreadIds(c).length;
   let suppressClick=false,hold=null,startX=0,startY=0;
   const chatRow=node('button',{class:'chat-row'+(count?' unread':'')+(c.reclamo_pendiente?' complaint':c.pedido_pendiente?' order-pending':c.atencion_pendiente?' needs-human':''),type:'button','aria-current':String(c.id===selected),'aria-label':displayName(c)+(displayName(c)!==c.cliente?' · '+c.cliente:'')+(count?' · '+count+' mensaje(s) sin leer':'')+(c.reclamo_pendiente?' · Reclamo pendiente':''),onclick:()=>{if(!suppressClick)selection(c.id);suppressClick=false;}},node('span',{class:'avatar'},'WA'),node('div',{class:'preview'},node('strong',{},displayName(c)),displayName(c)!==c.cliente?node('span',{class:'contact-number'},c.cliente):null,node('small',{},c.mensajes?.at(-1)?.texto||'Esperando primer mensaje de prueba'),c.reclamo_pendiente?node('span',{class:'complaint-label'},'⚠ Reclamo pendiente'):c.pedido_pendiente?node('span',{class:'pending-order-label'},'Pedido para confirmar'):c.atencion_pendiente?node('span',{class:'human-label'},'Solicita atención humana'):null,c.cerrado_at?node('span',{class:'history-label'},'Finalizado · historial guardado'):c.archivado?node('span',{class:'history-label'},'Historial guardado'):c.conexion_activa===false?node('span',{class:'history-label'},'Sin conexión · historial guardado'):null),count?node('span',{class:'unread-badge',title:count+' mensaje(s) sin leer','aria-hidden':'true'},count):null);
   const cancelHold=()=>{clearTimeout(hold);hold=null;};
-  const showMenu=()=>{cancelHold();suppressClick=true;const menu=document.createElement('dialog');menu.setAttribute('aria-label','Opciones de conversación');const close=()=>{menu.close();menu.remove();};menu.addEventListener('cancel',e=>{e.preventDefault();close();});menu.append(node('h3',{},'Opciones de conversación'),button('Editar alias',()=>{close();selection(c.id);openAlias(c);},'btn'),button('Cancelar',close,'btn'));document.body.append(menu);menu.showModal();};
+  const showMenu=()=>{cancelHold();if(!chatRow.isConnected)return;suppressClick=true;const menu=document.createElement('dialog');menu.setAttribute('aria-label','Opciones de conversación');const close=()=>{menu.close();menu.remove();};menu.addEventListener('cancel',e=>{e.preventDefault();close();});menu.append(node('h3',{},'Opciones de conversación'),button('Editar alias',()=>{close();selection(c.id);openAlias(c);},'btn'),button(c.visibilidad==='archivada'?'Desarchivar conversación':'Archivar conversación',()=>{close();void changeConversation(c,c.visibilidad==='archivada'?'restaurar':'archivar');},'btn'),button('Eliminar conversación',()=>{close();void changeConversation(c,'eliminar');},'btn danger'),button('Cancelar',close,'btn'));document.body.append(menu);menu.showModal();};
   chatRow.addEventListener('contextmenu',e=>{e.preventDefault();showMenu();});
+  chatRow.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();showMenu();}});
   chatRow.addEventListener('pointerdown',e=>{suppressClick=false;if(e.pointerType==='mouse')return;startX=e.clientX;startY=e.clientY;hold=setTimeout(showMenu,550);});
   chatRow.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-startX,e.clientY-startY)>10)cancelHold();});
   for(const event of ['pointerup','pointercancel','pointerleave'])chatRow.addEventListener(event,cancelHold);
   return chatRow;
  }):[node('p',{class:'hint',style:'padding:12px'},value?'No hay coincidencias.':'Todavía no hay conversaciones autorizadas.')]));
+}
+async function changeConversation(chat,action){
+ const mine=generation,local=sessionLocal?.id;
+ if(!local)return;
+ if(action!=='restaurar'&&(chat.pedido_pendiente||chat.reclamo_pendiente||chat.pedidos?.some(o=>o.estado!=='entregado'))){notice.textContent='Finalizá el pedido o resolvé el reclamo antes de ocultar la conversación';notice.className='notice bad';return;}
+ if(action==='eliminar'&&!window.confirm('¿Eliminar esta conversación de la bandeja del local? Se conservan los pedidos y la información comercial. No se borran mensajes del WhatsApp del cliente. Un nuevo mensaje volverá a abrir la conversación.'))return;
+ try{
+  await rpc('wai_conversacion',{p_sucursal:local,p_hilo:chat.id,p_accion:action});
+  if(mine!==generation)return;
+  if(selected===chat.id)selection(null);
+  if(refreshPromise)await refreshPromise;
+  await refresh();
+ }catch(e){if(mine===generation){notice.textContent=e.message;notice.className='notice bad';}}
 }
 async function markVisibleRead(){
  // Merely polling or opening the connection/configuration drawer is not reading.
