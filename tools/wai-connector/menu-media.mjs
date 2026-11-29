@@ -1,20 +1,23 @@
 // Only public Gestlok catalog assets; never fetch a customer URL or follow redirects.
 const MAX=2*1024*1024;
-const STORAGE='https://irqeitzbfyerxcrogkyh.supabase.co';
-const SITE='https://gestlok-prueba.vercel.app';
+const ORIGINS=Object.freeze({
+ prueba:{storage:'https://irqeitzbfyerxcrogkyh.supabase.co',site:'https://gestlok-prueba.vercel.app'},
+ produccion:{storage:'https://vgsepaaewbctjsjcpeta.supabase.co',site:'https://gestlok.com.ar'}
+});
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const storagePath=new RegExp('^/storage/v1/object/public/gestlok-chat-cartas/'+UUID+'/'+UUID+'\\.(?:jpg|jpeg|png|webp)$','i');
 const staticPath=/^\/chat\/carta-wai\/[a-z0-9-]{1,70}\.jpg$/;
-export function permittedMenuUrl(value){
+export function permittedMenuUrl(value,environment='prueba'){
  try{
   if(typeof value!=='string'||value.length>1500)return null;
-  const u=new URL(value);
+  const u=new URL(value),origins=Object.hasOwn(ORIGINS,environment)?ORIGINS[environment]:null;
+  if(!origins)return null;
   if(u.username||u.password||u.search||u.hash)return null;
-  return (u.origin===STORAGE&&storagePath.test(u.pathname)||u.origin===SITE&&staticPath.test(u.pathname))?u.href:null;
+  return (u.origin===origins.storage&&storagePath.test(u.pathname)||u.origin===origins.site&&staticPath.test(u.pathname))?u.href:null;
  }catch{return null;}
 }
-export async function loadMenuImage(value,{fetcher=fetch,convert=null}={}){
- const url=permittedMenuUrl(value);if(!url)throw Error('Imagen de carta no permitida');
+export async function loadMenuImage(value,{fetcher=fetch,convert=null,environment='prueba'}={}){
+ const url=permittedMenuUrl(value,environment);if(!url)throw Error('Imagen de carta no permitida');
  const res=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(12000),credentials:'omit',headers:{Accept:'image/jpeg,image/png,image/webp'}});
  if(!res.ok||res.redirected)throw Error('Imagen de carta no disponible');
  const mime=(res.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
