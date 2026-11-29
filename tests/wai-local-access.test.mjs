@@ -42,8 +42,12 @@ test('la cuenta WAI guarda un número y ofrece abrir la vinculación por QR',asy
  await w.GestlokLocalAccess.renderContact(host,sb,'sucursal-demo',{onConnect:()=>{opened=true}});
  const all=(e,tag)=>[...(e.tag===tag?[e]:[]),...e.children.filter(x=>x instanceof E).flatMap(x=>all(x,tag))];
  const find=t=>all(host,'button').find(b=>b.children.includes(t));
- const connect=find('Vincular WhatsApp por QR');assert.equal(connect.hidden,true);
+ const connect=find('Vincular WhatsApp por QR'),remove=find('Quitar número de WhatsApp');assert.equal(connect.hidden,true);assert.equal(remove.hidden,true);
  const phone=all(host,'input').find(x=>x.type==='tel');phone.value='+12025550101';await find('Guardar número').events.click();await new Promise(r=>setTimeout(r,0));
  const call=calls.find(c=>c.a?.p_accion==='numero');assert.equal(call.a.p_sucursal,'sucursal-demo');assert.equal(call.a.p_numero,'+12025550101');
- assert.equal(connect.hidden,false);connect.events.click();assert.equal(opened,true);
+ assert.equal(connect.hidden,false);assert.equal(remove.hidden,false);connect.events.click();assert.equal(opened,true);
+ await remove.events.click();await new Promise(r=>setTimeout(r,0));
+ assert.equal(calls.filter(c=>c.a?.p_accion==='numero').at(-1).a.p_numero,'');assert.equal(phone.value,'');assert.equal(connect.hidden,true);assert.equal(remove.hidden,true);
+ phone.value='+12025550102';await find('Guardar número').events.click();await new Promise(r=>setTimeout(r,0));
+ assert.equal(calls.filter(c=>c.a?.p_accion==='numero').at(-1).a.p_numero,'+12025550102');assert.equal(connect.hidden,false);assert.equal(remove.hidden,false);
 });
