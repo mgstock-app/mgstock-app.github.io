@@ -7,9 +7,11 @@ mkdirSync(dest,{recursive:true});
 for(const name of ['package.json','package-lock.json','connector.mjs','central.mjs','config.mjs','local-config.mjs','local-backup.mjs','pair-android.mjs','remote-auth.mjs','session.mjs','pilot.mjs','multi-pilot.mjs','menu-media.mjs','poll-store.mjs'])cpSync(join(source,name),join(dest,name));
 cpSync(join(import.meta.dirname,'selftest.mjs'),join(dest,'selftest.mjs'));
 const configs={};
-// PR artifacts cannot pair to production. A commercial build must explicitly
-// select the release flavor and must be signed with the permanent release key.
-const environments=process.env.WAI_ANDROID_RELEASE==='1'?[['produccion','public/chat/config.js'],['prueba','public/chat/wai/prueba/config.js']]:[['prueba','public/chat/wai/prueba/config.js']];
+// The trial edition (default) cannot pair to production. Only the commercial
+// edition, signed with the permanent key, carries the Producción configuration.
+const edicion=process.env.WAI_EDICION||'ensayo';
+if(!['ensayo','comercial'].includes(edicion))throw Error('Edición inválida');
+const environments=edicion==='comercial'?[['produccion','public/chat/config.js'],['prueba','public/chat/wai/prueba/config.js']]:[['prueba','public/chat/wai/prueba/config.js']];
 for(const [entorno,path] of environments){
  const context={window:{}};vm.runInNewContext(readFileSync(join(repo,path),'utf8'),context);
  const c=context.window.GESTLOK_CHAT_CONFIG,claims=JSON.parse(Buffer.from(c.key.split('.')[1],'base64url').toString());

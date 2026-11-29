@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+pkg="${2:-ar.com.gestlok.wai.backup}"
 adb install "$1"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-adb shell am start -W -n ar.com.gestlok.wai.backup/.MainActivity
+adb shell am start -W -n "$pkg"/ar.com.gestlok.wai.backup.MainActivity
 # Start-up and window transitions can cause a transient null accessibility root.
 # Retry instead of treating the first UIAutomator error as failure.
 dump_ui(){
@@ -41,18 +42,18 @@ for i in $(seq 1 24); do
     adb shell wm dismiss-keyguard
     sleep 10
     # Still unpaired: never start the background connector.
-    if adb shell dumpsys activity services ar.com.gestlok.wai.backup | grep -q 'ServiceRecord.*BackupService'; then
+    if adb shell dumpsys activity services "$pkg" | grep -q 'ServiceRecord.*BackupService'; then
       echo 'ERROR: unpaired device started a connector'; exit 1
     fi
-    adb shell am start -W -n ar.com.gestlok.wai.backup/.MainActivity
+    adb shell am start -W -n "$pkg"/ar.com.gestlok.wai.backup.MainActivity
     for boot in $(seq 1 15); do
       if dump_ui && grep -q 'reinicio detectado' /tmp/wai-ui.xml && grep -q 'Todavía no está vinculado' /tmp/wai-ui.xml; then
         echo 'BOOT_COMPLETED real recibido y persistido; equipo sin vinculación permanece inactivo.'
-        adb uninstall ar.com.gestlok.wai.backup
+        adb uninstall "$pkg"
         exit 0
       fi
       sleep 3
-      adb shell am start -W -n ar.com.gestlok.wai.backup/.MainActivity >/dev/null
+      adb shell am start -W -n "$pkg"/ar.com.gestlok.wai.backup.MainActivity >/dev/null
     done
     echo 'No se detectó la recepción real del reinicio.'
     cat /tmp/wai-ui.xml || true
