@@ -335,3 +335,5 @@ a{color:#087a98}
 .wa-admin-create{width:min(540px,calc(100% - 24px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box}
 .wa-admin-create .wa-admin-access-form{max-width:none}
 .wa-admin-create .actions{flex-wrap:wrap}
+
+.wai-ready-notice{background:#def3e8;border-bottom-color:#25815a;color:#12543a}
