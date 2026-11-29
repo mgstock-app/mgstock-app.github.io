@@ -201,7 +201,9 @@ jobs:
           cd repo/tools/wai-connector
           test ! -e config.private.json
           zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs'
-          node scan-secrets.mjs . >/dev/null
+          # Se escanea exactamente lo que se publica (el ZIP), no las pruebas del repositorio.
+          mkdir -p /tmp/central && unzip -q -o "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" -d /tmp/central
+          node scan-secrets.mjs /tmp/central
           cd "$GITHUB_WORKSPACE" && sha256sum GESTLOK-WAI-Conector-central-ENSAYO.zip > SHA256SUMS-Conector.txt
       - name: Publicar instalador de ensayo (versión previa, no comercial)
         env:
