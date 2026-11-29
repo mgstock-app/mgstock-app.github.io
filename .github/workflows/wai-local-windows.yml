@@ -187,9 +187,22 @@ jobs:
       group: wai-local-ensayo-windows
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
       - uses: actions/download-artifact@v4
         with:
           name: GESTLOK-WAI-Windows-ensayo
+      # Conector central (solo para la PC/teléfono de la administradora) con el reparto
+      # de claves por línea que necesita el respaldo local. Sin configuración privada.
+      - name: Empaquetar conector central de ensayo
+        run: |
+          set -euo pipefail
+          cd repo/tools/wai-connector
+          test ! -e config.private.json
+          zip -q -r "$GITHUB_WORKSPACE/GESTLOK-WAI-Conector-central-ENSAYO.zip" . -x 'node_modules/*' 'android/*' 'windows/*' '*.test.mjs' 'scan-secrets.mjs'
+          node scan-secrets.mjs . >/dev/null
+          cd "$GITHUB_WORKSPACE" && sha256sum GESTLOK-WAI-Conector-central-ENSAYO.zip > SHA256SUMS-Conector.txt
       - name: Publicar instalador de ensayo (versión previa, no comercial)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -203,7 +216,7 @@ jobs:
             gh release view wai-local-ensayo >/dev/null 2>&1 && break
             gh release create wai-local-ensayo --prerelease --target "$SHA" --title "GESTLOK WAI · Respaldo local · ENSAYO" --notes "$notes" && break || sleep 5
           done
-          gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Windows.exe SHA256SUMS-Windows.txt --clobber
+          gh release upload wai-local-ensayo GESTLOK-WAI-ENSAYO-Windows.exe SHA256SUMS-Windows.txt GESTLOK-WAI-Conector-central-ENSAYO.zip SHA256SUMS-Conector.txt --clobber
   # Publicación COMERCIAL: manual, solo desde main y con la prueba física aprobada.
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.publicar && inputs.confirmacion == 'prueba-fisica-aprobada' && github.ref == 'refs/heads/main'
