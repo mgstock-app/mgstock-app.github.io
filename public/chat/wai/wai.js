@@ -1403,7 +1403,7 @@ async function renderBackupSettings(host,local){
       node('div',{class:'actions'},
       !x.revocado?button('Revocar equipo',()=>{ask('¿Revocar el acceso de este equipo? Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.','Sí, revocar',()=>void update('revocar',x.id));},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Si la PC pierde conexión, el central toma el turno y lo devuelve cuando la PC regresa.':'El instalador Windows aparecerá aquí cuando se habilite.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Instalá la edición con actualización automática una sola vez: las próximas mejoras compatibles del motor se descargan solas cuando no hay envíos en curso. F5 actualiza el panel; no hace falta otro código ni QR. Si la PC pierde conexión, el central toma el turno y lo devuelve cuando la PC regresa.':'El instalador Windows aparecerá aquí cuando se habilite.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    if(paired){
