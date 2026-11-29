@@ -59,6 +59,12 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
   cy.contains('button','Bot y mensajes').click();
   cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
+  // Regresión 28/11: tras «Datos del local» las demás pestañas quedaban en blanco.
+  for(const label of ['Atención WAI','Botones y respuestas','Números excluidos']){
+   cy.contains('button','Datos del local').click();
+   cy.contains('.wai-config-tabs button',label).click();
+   cy.get('.wai-config-tabs').next().children().first().should($host=>{expect($host[0].shadowRoot,label).to.equal(null);expect($host[0].textContent.trim().length,label).to.be.greaterThan(0);});
+  }
   cy.contains('button','Sincronización').click();
   cy.contains('a','Acceso directo (.html)').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
   cy.contains('a','Acceso directo (.html)').invoke('attr','href').then(href=>{expect(decodeURIComponent(href)).to.contain('/wai/?local=mi-gusto-munro');expect(decodeURIComponent(href)).not.to.contain('centralKey');});
