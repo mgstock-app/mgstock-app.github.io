@@ -19,6 +19,12 @@ Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato
 - El panel consulta la conexión con WhatsApp por separado de la bandeja: sondeo cada segundo mientras Vincular está visible y cada cuatro segundos fuera del cajón. La apertura directa del QR no espera los pedidos. Se conserva la confirmación real del conector y no se solicita otra alta al local ya habilitado.
 - En Chromium, con datos ficticios a 375 y 1280 px, la confirmación apareció en 0,8 s desde el estado verificado, con la bandeja pendiente y luego fallida. Un fallo de la consulta de conexión retira la confirmación y reintenta. Regresión: `qa/cypress/e2e/wai-vinculacion-qr.cy.js`. No se escanearon líneas comerciales; el tiempo del enlace real lo confirma WhatsApp. No se modificó SQL ni instaladores.
 
+### Listado de pedidos: comanda completa (29/11)
+
+- Se verificó que `wai_bandeja`, `wai_pedido`, `wai_pedido_guiado` y `wai_agente_tick` tienen definiciones idénticas en Prueba y producción; Munro y Torcuato tienen rubro WAI activo.
+- QA SQL `qa/wai/flujo-listado-detallado.sql`: dos locales y cuentas ficticias, retiro/efectivo y delivery/transferencia, carrito con promoción, cantidades, salsas incluidas y adicional, domicilio, subtotal, envío, total y demora. Ficha idéntica en bandeja, preparación y listo/en camino (salvo el estado); se rechazó el acceso cruzado. Todo se revirtió, sin mensajes reales.
+- La tarjeta del listado muestra también WhatsApp del cliente y los importes de subtotal/envío. QA Chromium con las fichas ficticias reales de la RPC y regresión Cypress `wai-order-alerts.cy.js`. Sin cambios de SQL productivo ni de los conectores.
+
 ## 1. Publicado en producción (main)
 
 | Qué | PR | Commit en main | Verificación |
