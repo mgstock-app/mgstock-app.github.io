@@ -39,6 +39,7 @@ let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,tex
 let workspace,orderBoard,orderBoardButton,orderBoardBadge,orderBoardGrid,orderBoardStatus,orderBoardPeriod,orderBoardMode,orderBoardState,orderBoardSearch,orderBoardSummary;
 let boardOpen=false,boardLoaded=false,boardError=false,boardSignature='',boardBusyKey=null,refreshPromise=null;
 const boardEvents=new Map();
+let connectionPoll=null,connectionEpoch=0,connectionKnown=false,connectionReadError=false;
 let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=null,riesgo=null,riesgoBusy=false;
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
 const portalHref=s=>portalBase+'?local='+encodeURIComponent(s);
@@ -48,7 +49,7 @@ function login(){
  access(title,'Ingresá con el usuario y contraseña que te asignó la administración. Solo vas a acceder a tus locales autorizados.',form,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
 }
 async function init(){
- const mine=++generation;destroyed=false;clearInterval(navigatorTimer);
+ const mine=++generation;destroyed=false;connectionKnown=false;connectionReadError=false;rows=[];clearInterval(navigatorTimer);
  try{
   if(params.has('aprobar_qr')&&!trialEnvironment()){
    if(await window.GestlokLocalAccess.approveRequested(sb,root))return;
@@ -78,13 +79,12 @@ async function init(){
   sessionLocal=locals.find(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
   if(!sessionLocal){access('Sin acceso a este local','Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
-  renderShell();await refresh();if(openConnection&&mine===generation)openDrawer('conexion');
+  renderShell();void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
   clearInterval(navigatorTimer);let nextPoll=Date.now()+4000;
   navigatorTimer=setInterval(()=>{
-   if(!document.hidden||orderAlertsEnabled()){
-    if(drawerKind==='conexion'||Date.now()>=nextPoll){nextPoll=Date.now()+4000;void refresh();}
-   }
-  },2000);
+   if(!document.hidden&&drawerKind==='conexion')void refreshConnection();
+   if((!document.hidden||orderAlertsEnabled())&&Date.now()>=nextPoll){nextPoll=Date.now()+4000;void refresh();}
+  },1000);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
 // El archivo queda disponible en la tarjeta: si el navegador no lo descarga solo
@@ -448,7 +448,7 @@ async function registerTrial(box){
  }catch(e){box.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void registerTrial(box)));}
 }
 function clearPrivate(){
- generation++;closeConversationMenu();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;closeConversationMenu();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function renderShell(){
@@ -1066,7 +1066,7 @@ async function respond(){
  finally{claimed=false;if(!destroyed)updateComposer();}
 }
 function showNotice(error){
- if(error){notice.className='notice bad';notice.textContent='Sin acceso o sin señal verificable. No se pueden enviar respuestas.';return;}
+ if(error){notice.className='notice bad';notice.textContent=boardError&&connectionKnown&&!connectionReadError?'No se pudo actualizar la bandeja. La vinculación de WhatsApp se comprueba por separado. No se pueden enviar respuestas desde este panel.':'Sin acceso o sin señal verificable. No se pueden enviar respuestas.';return;}
  if(selected&&pendingUnknown.has(selected)){notice.className='notice bad';notice.textContent='Verificando una respuesta incierta. No la repitas hasta comprobar el estado.';return;}
  const disconnected=rows.filter(r=>r.habilitada&&r.estado!=='conectado');
  if(disconnected.length){notice.className='notice bad';notice.textContent='⚠ WhatsApp sin señal verificada en '+disconnected.length+' número(s). Revisá Vincular; pueden quedar mensajes o selecciones sin sincronizar.';return;}
@@ -1074,22 +1074,52 @@ function showNotice(error){
  if(warning){notice.className='notice bad';notice.textContent='⚠ Incidencia de sincronización a las '+time(warning.alerta_sync_at)+'. '+(warning.alerta_sync.startsWith('voto_')?'Una selección de WhatsApp no pudo registrarse. Pedile al cliente que escriba su respuesta.':'Se detectó un problema al sincronizar mensajes. Revisá el chat y la conexión.');return;}
  const live=rows.filter(r=>r.estado==='conectado').length;
  notice.className='notice'+(live?' good':'');
- notice.replaceChildren(node('span',{class:'status-dot'}),node('strong',{},live?live+' número(s) con señal de WhatsApp comprobada':rows.length?rows.map(r=>labels[r.estado]||'Estado no verificado').join(' · '):'Sin número autorizado'),node('span',{},'· '+(portal.piloto_disponible?'Bandeja de prueba · atención asistida y manual':'Mensajería comercial todavía no habilitada')));
+ notice.replaceChildren(node('span',{class:'status-dot'}),node('strong',{},live?live+' número(s) con señal de WhatsApp comprobada':rows.length?rows.map(r=>labels[r.estado]||'Estado no verificado').join(' · '):'Sin número autorizado'),node('span',{},'· '+(portal.piloto_disponible?(trialEnvironment()?'Bandeja de prueba · atención asistida y manual':'Atención asistida y manual'):'Mensajería todavía no habilitada')));
+}
+// The QR is a control-plane read, not an inbox read. An expensive or failed inbox
+// must never block the next WhatsApp confirmation or erase a verified connection.
+function refreshConnection(){
+ if(destroyed||!sessionLocal||connectionBusy)return Promise.resolve(false);
+ const mine=generation,epoch=connectionEpoch,id=sessionLocal.id;
+ if(connectionPoll?.mine===mine)return connectionPoll.promise;
+ const request={mine,promise:null};connectionPoll=request;
+ const previous=JSON.stringify([connectionKnown,connectionReadError,rows]);
+ const stateBefore=JSON.stringify(rows.map(r=>[r.id,r.estado,r.habilitada,r.recepcion_prueba]));
+ const current=()=>mine===generation&&!destroyed&&epoch===connectionEpoch&&!connectionBusy;
+ request.promise=(async()=>{try{
+  const value=await rpc('wai_conexiones',{p_sucursal:id});
+  if(!current())return false;
+  if(!Array.isArray(value))throw Error('Estado de vinculación inválido');
+  rows=value;connectionKnown=true;connectionReadError=false;return true;
+ }catch{
+  if(current()){rows=[];connectionKnown=false;connectionReadError=true;}return false;
+ }finally{
+  if(connectionPoll===request)connectionPoll=null;
+  if(current()){
+   if(previous!==JSON.stringify([connectionKnown,connectionReadError,rows])){
+    if(drawerKind==='conexion')renderConnection();
+    showNotice(connectionReadError||!connectionKnown||boardError);
+   }
+   if(stateBefore!==JSON.stringify(rows.map(r=>[r.id,r.estado,r.habilitada,r.recepcion_prueba]))){
+    renderOrderBoard();if(!boardOpen&&selected)renderThread();
+   }
+   updateComposer();
+  }
+ }})();return request.promise;
 }
 function refresh(){
- if(destroyed||!sessionLocal)return Promise.resolve(false);if(running)return refreshPromise||Promise.resolve(false);running=true;const mine=generation,id=sessionLocal.id;
+ if(destroyed||!sessionLocal)return Promise.resolve(false);
+ const connection=refreshConnection();
+ if(running)return refreshPromise||Promise.resolve(false);running=true;const mine=generation,id=sessionLocal.id;
  refreshPromise=(async()=>{try{
-  const [r,b]=await Promise.all([rpc('wai_conexiones',{p_sucursal:id}).then(value=>{
-   // Don't make the QR wait for a potentially large inbox response.
-   if(mine===generation&&!destroyed&&drawerKind==='conexion'&&!connectionBusy){rows=Array.isArray(value)?value:[];renderConnection();}
-   return value;
-  }),rpc('wai_bandeja',{p_sucursal:id})]);
+  const b=await rpc('wai_bandeja',{p_sucursal:id});
   if(mine!==generation||destroyed)return false;
-  rows=Array.isArray(r)?r:[];chats=Array.isArray(b?.chats)?b.chats:[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
+  chats=Array.isArray(b?.chats)?b.chats:[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastSignature=sig;renderList();}
-  if(!boardOpen){renderThread();void markVisibleRead();}showNotice(false);if(drawerKind==='conexion')renderConnection();return true;
- }catch{if(mine===generation&&!destroyed){rows=[];chats=[];boardLoaded=false;boardError=true;if(orderAlertHost)orderAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderOrderBoard(true);if(!boardOpen)renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}return false;}
+  if(!boardOpen){renderThread();void markVisibleRead();}showNotice(connectionReadError||!connectionKnown);if(drawerKind==='conexion')renderConnection();
+  const connected=await connection;return connected&&mine===generation&&!destroyed;
+ }catch{if(mine===generation&&!destroyed){chats=[];boardLoaded=false;boardError=true;if(orderAlertHost)orderAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderOrderBoard(true);if(!boardOpen)renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}return false;}
  finally{if(mine===generation){running=false;refreshPromise=null;}}})();return refreshPromise;
 }
 function openDrawer(kind,section=''){
@@ -1113,7 +1143,7 @@ function openDrawer(kind,section=''){
   drawerBody.append(tabs,slot);
   (section==='sincronizacion'?sync:section==='cuenta'&&account?account:attention).click();
  }
- else{renderConnection();void refresh();}
+ else{renderConnection();void refreshConnection();}
 }
 /* Disponibilidad WAI. La base autoriza cada acción por empresa y sucursal.
  * El catálogo se comparte; los interruptores nunca afectan otro local. */
@@ -1523,15 +1553,15 @@ async function renderAttentionSettings(host){
 function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;drawerBody.replaceChildren();overlay.hidden=true;void markVisibleRead();}
 let connectionBusy=false;
 async function connectionAction(action,id){
- if(connectionBusy)return;connectionBusy=true;
- try{const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r))rows=r;drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
+ if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
+ try{const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
- finally{connectionBusy=false;if(drawerKind==='conexion'){renderConnection();void refresh();}}
+ finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
 async function prepareTrial(row,rotate=false){
  if(!trialEnvironment()||!portal?.administradora||connectionBusy||!row.habilitada)return;
  if(!confirm(rotate?'¿Rotar la clave? El dispositivo anterior dejará de funcionar y deberás importar la nueva configuración.':'¿Preparar esta línea de ensayo? El archivo privado se descarga una sola vez. Solo el contacto que autorices podrá recibir avisos de ensayo.'))return;
- connectionBusy=true;const current=generation;
+ connectionBusy=true;connectionEpoch++;const current=generation;
  try{
   const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:rotate?'rotar_clave':'preparar',p_id:row.id});
   if(current!==generation||r?.id!==row.id||typeof r?.clave!=='string'||!/^[a-f0-9]{64}$/.test(r.clave||''))throw Error('No se recibió una configuración válida.');
@@ -1540,18 +1570,17 @@ async function prepareTrial(row,rotate=false){
   const href=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:'application/json'}));
   const a=node('a',{href,download:'gestlok-wai-config.json'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
   drawerStatus.textContent='Configuración privada descargada. Importala en la computadora que ejecutará Node.js. No la compartas.';
-  await refresh();
  }catch(e){if(current===generation)drawerStatus.textContent=e.message;}
- finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();}
+ finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
 async function toggleInbound(row){
  if(!trialEnvironment()||!portal?.administradora||connectionBusy||!row.centralizada)return;
  const enable=!row.recepcion_prueba;
  if(!confirm(enable?'¿Activar la recepción automática en esta línea de ensayo? Usá únicamente un WhatsApp de pruebas autorizado; las personas que escriban podrán recibir respuestas del bot. No se iniciarán mensajes a contactos desconocidos.':'¿Pausar la recepción automática en esta línea? Se conservará el historial.'))return;
- connectionBusy=true;
- try{await rpc('wai_recepcion_admin',{p_id:row.id,p_activo:enable});await refresh();drawerStatus.textContent=enable?'Recepción entrante activa en Prueba.':'Recepción automática pausada.';}
+ connectionBusy=true;connectionEpoch++;
+ try{await rpc('wai_recepcion_admin',{p_id:row.id,p_activo:enable});drawerStatus.textContent=enable?'Recepción entrante activa en Prueba.':'Recepción automática pausada.';}
  catch(e){drawerStatus.textContent=e.message;}
- finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();}
+ finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
 function renderConnection(){
  if(drawerKind!=='conexion')return;
@@ -1560,18 +1589,22 @@ function renderConnection(){
    authorizationHost=node('div',{class:'authorization-host'});
    connectionList=node('div',{class:'connection-cards'});
    riskHost=node('div',{class:'wai-riesgo'});
-   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada local habilitado puede quitar o cambiar su WhatsApp y vincularlo por QR sin pedir otra alta. Solo un número activo por local. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo. Los cortes de internet se intentan recuperar automáticamente.'),!trialEnvironment()?button('Cargar o cambiar mi número de WhatsApp',()=>openDrawer('config','cuenta'),'btn primary'):null,riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refresh()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
+   drawerBody.replaceChildren(node('div',{class:'connection-grid'},node('p',{class:'hint'},'Cada local habilitado puede quitar o cambiar su WhatsApp y vincularlo por QR sin pedir otra alta. Solo un número activo por local. Si WhatsApp revoca la sesión, el titular deberá escanear un QR nuevo. Los cortes de internet se intentan recuperar automáticamente.'),!trialEnvironment()?button('Cargar o cambiar mi número de WhatsApp',()=>openDrawer('config','cuenta'),'btn primary'):null,riskHost,drawerStatus,authorizationHost,connectionList,button('Actualizar señal',()=>void refreshConnection()),button('Sincronización y descarga',()=>openDrawer('config','sincronizacion'),'btn')));
    void loadRisk();
  }
  paintRisk();
  const visibleRows=trialEnvironment()?rows:rows.filter(r=>r.habilitada);
  const cards=visibleRows.map(r=>{
-  const box=node('article',{class:'connection-card'},node('h3',{},r.numero),node('strong',{},labels[r.estado]||'Sin estado comprobado'),node('p',{class:'hint'},'Última señal de Node.js: '+(r.senal_at?time(r.senal_at):'Nunca')));
-  if(r.estado==='conectado'&&r.wa_verificada_at)box.append(node('p',{class:'hint'},'Última respuesta de WhatsApp: '+time(r.wa_verificada_at)));
-  if(r.estado==='verificando')box.append(node('p',{class:'hint'},'El servicio informa conexión, pero WhatsApp todavía no la confirmó. Actualizá el conector y escaneá un QR nuevo.'));
+  const linked=r.estado==='conectado'&&!!r.wa_verificada_at;
+  const box=node('article',{class:'connection-card'},node('h3',{},r.numero),node('strong',{class:linked?'wai-health-ok':''},labels[r.estado]||'Sin estado comprobado'),node('p',{class:'hint'},'Última señal de Node.js: '+(r.senal_at?time(r.senal_at):'Nunca')));
+  if(linked){
+   box.append(node('p',{class:'wai-health-ok',role:'status'},'WhatsApp vinculado. '+(r.habilitada&&portal.piloto_disponible&&r.recepcion_prueba?'Tu local ya está habilitado para recibir mensajes.':'La conexión está confirmada.')),node('p',{class:'hint'},'Última respuesta de WhatsApp: '+time(r.wa_verificada_at)));
+   if(['Solicitud registrada. Esperando señal real.','Listo. En unos segundos aparece el QR para vincular el WhatsApp del local.'].includes(drawerStatus.textContent))drawerStatus.textContent='';
+  }
+  if(r.estado==='verificando')box.append(node('p',{class:'hint'},'WhatsApp todavía está confirmando la vinculación. Esperá la confirmación automática sin volver a escanear.'));
   if(trialEnvironment()&&r.habilitada&&r.preparada&&['conectado','verificando','desconectado','qr_vencido'].includes(r.estado))box.append(button('Volver a vincular (nuevo QR)',()=>openRelink(r.id),'btn primary',{disabled:connectionBusy}));
   if(r.estado==='qr'&&typeof r.qr==='string'&&r.qr.length<=2048&&Date.parse(r.qr_vence)>Date.now()){
-   try{const q=window.qrcode(0,'M');q.addData(r.qr);q.make();box.append(node('img',{src:q.createDataURL(5,4),alt:'QR privado de WhatsApp', 'data-expira':r.qr_vence}),node('p',{},'Desde el WhatsApp del local: Dispositivos vinculados → Vincular un dispositivo. Escaneá este código, válido hasta '+time(r.qr_vence)+'.'));}catch{/* No QR simulado */}
+   try{const q=window.qrcode(0,'M');q.addData(r.qr);q.make();box.append(node('img',{src:q.createDataURL(5,4),alt:'QR privado de WhatsApp', 'data-expira':r.qr_vence}),node('p',{},'Desde el WhatsApp del local: Dispositivos vinculados → Vincular un dispositivo. Escaneá este código, válido hasta '+time(r.qr_vence)+'. Después de escanear, esperá la confirmación automática en esta pantalla.'));}catch{/* No QR simulado */}
   }
   if(r.habilitada&&r.preparada&&['qr','qr_vencido','desconectado'].includes(r.estado))box.append(node('div',{class:'actions'},button('Restablecer señal',()=>void connectionAction('reconectar',r.id),'btn',{disabled:connectionBusy}),button('Generar nuevo QR',()=>void connectionAction('qr',r.id),'btn primary',{disabled:connectionBusy})));
   if(r.estado==='pendiente_aceptacion')box.append(node('p',{class:'hint'},'El titular debe aceptar la vinculación no oficial desde su cuenta. No hace falta reinstalar el servidor.'));
@@ -1593,7 +1626,7 @@ function renderConnection(){
   }
   return box;
  });
- connectionList.replaceChildren(...(cards.length?cards:[node('p',{},trialEnvironment()?'No hay números disponibles.':'El local continúa habilitado. Cargá y guardá un número para vincularlo por QR.')]));
+ connectionList.replaceChildren(...(connectionReadError?[node('p',{class:'error',role:'status'},'No pudimos comprobar la vinculación. Reintentando automáticamente…')]:!connectionKnown?[node('p',{class:'hint',role:'status'},'Consultando estado de WhatsApp…')]:cards.length?cards:[node('p',{},trialEnvironment()?'No hay números disponibles.':'El local continúa habilitado. Cargá y guardá un número para vincularlo por QR.')]));
  if(authorizationDraft){
    const online=rows.some(r=>r.id===authorizationDraft.id&&r.estado==='conectado'&&r.habilitada);
    authorizationDraft.submit.disabled=connectionBusy||!online;
@@ -1658,15 +1691,15 @@ async function authorize(id,cancel=false,tester=null){
  if(!portal?.administradora||!portal.piloto_disponible||connectionBusy)return;
  if(!cancel&&(!authorizationDraft||authorizationDraft.id!==id||!/^\+[1-9]\d{7,14}$/.test(tester||'')||!rows.some(r=>r.id===id&&r.estado==='conectado'&&r.habilitada)))return;
  const mine=generation;
- connectionBusy=true;
+ connectionBusy=true;connectionEpoch++;
  if(authorizationDraft)authorizationDraft.submit.disabled=true;
  try{
    await rpc('wai_piloto_autorizar',{p_sucursal:sessionLocal.id,p_id:id,p_tester:tester,p_accion:cancel?'cancelar':'autorizar'});
    if(mine!==generation)return;
    drawerStatus.textContent=cancel?'Ensayo cancelado.':'Ensayo autorizado. Esperá unos segundos y pedile al contacto que envíe un Hola al WhatsApp vinculado.';
-   authorizationDraft=null;authorizationHost?.replaceChildren();await refresh();
+   authorizationDraft=null;authorizationHost?.replaceChildren();void refresh();
  }catch(e){if(mine===generation){if(authorizationDraft)authorizationDraft.status.textContent=e.message;else drawerStatus.textContent=e.message;}}
- finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();}
+ finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});

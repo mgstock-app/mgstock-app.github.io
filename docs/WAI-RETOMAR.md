@@ -14,6 +14,11 @@ Reglas que se mantienen: los cambios aplican a los dos locales (Munro y Torcuato
 - #675: ya publicado y verificado por #678. #686 en pausa por decisión de arquitectura sin coste.
 - Las secciones históricas de abajo conservan el procedimiento original; en caso de contradicción prevalece esta actualización.
 
+### Vinculación QR (29/11)
+
+- El panel consulta la conexión con WhatsApp por separado de la bandeja: sondeo cada segundo mientras Vincular está visible y cada cuatro segundos fuera del cajón. La apertura directa del QR no espera los pedidos. Se conserva la confirmación real del conector y no se solicita otra alta al local ya habilitado.
+- En Chromium, con datos ficticios a 375 y 1280 px, la confirmación apareció en 0,8 s desde el estado verificado, con la bandeja pendiente y luego fallida. Un fallo de la consulta de conexión retira la confirmación y reintenta. Regresión: `qa/cypress/e2e/wai-vinculacion-qr.cy.js`. No se escanearon líneas comerciales; el tiempo del enlace real lo confirma WhatsApp. No se modificó SQL ni instaladores.
+
 ## 1. Publicado en producción (main)
 
 | Qué | PR | Commit en main | Verificación |

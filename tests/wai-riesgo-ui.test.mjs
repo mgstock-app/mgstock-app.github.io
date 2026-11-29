@@ -13,7 +13,7 @@ function harness(estado){
   const node=(...a)=>new Element(...a),button=(t,f,c,attrs={})=>node('button',{onclick:f,class:c,...attrs},t);
   const calls=[];
   const context={node,button,drawerKind:'conexion',connectionList:null,authorizationHost:null,authorizationDraft:null,riskHost:null,riesgo:null,riesgoBusy:false,
-    drawerBody:node('main'),drawerStatus:node('p'),rows:[],chats:[],labels:{},portal:{administradora:false},connectionBusy:false,sessionLocal:{id:'local-1'},generation:1,
+    drawerBody:node('main'),drawerStatus:node('p'),rows:[],chats:[],labels:{},portal:{administradora:false},connectionBusy:false,connectionKnown:true,connectionReadError:false,connectionEpoch:0,refreshConnection:async()=>{},sessionLocal:{id:'local-1'},generation:1,
     trialEnvironment:()=>false,time:()=>'',openDrawer:(...args)=>{context.drawerTarget=args},refresh:async()=>{},rpc:async(name,args)=>{calls.push({name,args});if(args?.p_accion==='aceptar')return {...estado,aceptado:true,aceptado_at:'2026-11-28T00:00:00Z'};return estado;}};
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf('function renderConnection(){'),source.indexOf("document.addEventListener('keydown'")),context);
