@@ -145,8 +145,33 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
        el('p',{class:'hint nota'},'El local sigue habilitado si cambiás el número. Vinculá el nuevo WhatsApp por QR.'),status);
      return;
    }
-   host.replaceChildren(el('h2',{},'Mi cuenta y contacto'),
-     account?el('p',{},'Usuario: '+account.username+' · '+account.local):null,
+   let session=null;try{session=(await sb.auth.getUser())?.data?.user||null;}catch{session=null;}
+   if(!host.isConnected)return;
+   const pass=el('input',{type:'password',minlength:10,maxlength:72,autocomplete:'new-password','aria-label':'Nueva contraseña'});
+   const pass2=el('input',{type:'password',minlength:10,maxlength:72,autocomplete:'new-password','aria-label':'Repetir nueva contraseña'});
+   const eye=btn('Ver',()=>{const show=pass.type==='password';pass.type=pass2.type=show?'text':'password';eye.textContent=show?'Ocultar':'Ver';eye.setAttribute('aria-pressed',String(show));},'btn');
+   eye.setAttribute('aria-pressed','false');eye.setAttribute('aria-label','Mostrar u ocultar la contraseña');
+   const passStatus=el('p',{role:'status',class:'hint nota'});
+   const changePass=btn('Cambiar contraseña',async()=>{
+     if(changePass.disabled)return;
+     if(pass.value.length<10){passStatus.textContent='Usá al menos 10 caracteres.';return;}
+     if(pass.value!==pass2.value){passStatus.textContent='Las dos contraseñas no coinciden.';return;}
+     changePass.disabled=true;passStatus.textContent='Guardando…';
+     try{const r=await sb.auth.updateUser({password:pass.value});if(r.error)throw r.error;pass.value=pass2.value='';pass.type=pass2.type='password';eye.textContent='Ver';passStatus.textContent='Contraseña cambiada. Usala la próxima vez que ingreses.';}
+     catch(e){passStatus.textContent=/reauth|recent|nonce/i.test(e?.message||'')?'Por seguridad, cerrá sesión, volvé a ingresar y cambiala enseguida.':'No se pudo cambiar la contraseña. Probá con otra distinta a la anterior.';}
+     finally{changePass.disabled=false;}
+   },'btn primary');
+   const who=account?.username||session?.email||'';
+   host.replaceChildren(el('h2',{},'Mi cuenta'),
+     el('div',{class:'wai-account-summary'},
+       el('p',{},el('strong',{},'Usuario: '),who||'Sin usuario asignado'),
+       account?el('p',{},el('strong',{},'Local: '),account.local):null,
+       el('p',{},el('strong',{},'WhatsApp vinculado a WAI: '),contact?.numero||'Sin número vinculado'),
+       el('p',{},el('strong',{},'Contraseña: '),'•••••••• (por seguridad no se puede ver; podés cambiarla abajo)')),
+     el('h3',{},'Cambiar mi contraseña'),
+     label('Nueva contraseña (mínimo 10 caracteres)',pass),label('Repetir nueva contraseña',pass2),
+     el('div',{class:'actions'},eye,changePass),passStatus,
+     el('h3',{},'Contacto y WhatsApp'),
      el('p',{class:'hint nota'},'El número y email son opcionales. No cambian tu usuario ni tus permisos.'),
      label('Email de contacto (opcional)',mail),saveMail,
      label('WhatsApp (opcional · un número)',phone),savePhone,removePhone,connect,
