@@ -528,7 +528,25 @@ async function toggleOrderAlerts(){
   try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=orderAudio||new Audio();await orderAudio.resume();}}catch{}
   if(typeof Notification!=='undefined'&&Notification.permission==='default'){try{await Notification.requestPermission();}catch{}}
  }
+ void syncWaiPush(enable);
  if(mine===generation&&scope===orderAlertScope&&orderAlertButton){orderAlertButton.textContent=enable?'🔔 Avisos ON':'🔔 Activar avisos';orderAlertButton.setAttribute('aria-pressed',String(enable));orderAlertButton.title=enable&&typeof Notification!=='undefined'&&Notification.permission!=='granted'?'Avisos en WAI; habilitá notificaciones en el navegador para el escritorio.':'Avisos de pedidos en esta computadora';}
+}
+/* Avisos con WAI cerrado: registra este equipo en el servidor de avisos de GESTLOK (gestlok-push).
+ * Solo producción e instalación /wai/; el aviso no muestra datos del cliente. */
+function waiPushKey(b64){const s=(b64+'='.repeat((4-b64.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+async function syncWaiPush(enable){
+ try{
+  const C=window.GESTLOK_CHAT_CONFIG,base=String(C?.url||'');
+  if(trialEnvironment()||!appRoute||!('serviceWorker' in navigator)||!('PushManager' in window)||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base))return false;
+  const reg=await navigator.serviceWorker.getRegistration('/wai/');if(!reg?.pushManager)return false;
+  const token=(await sb.auth.getSession())?.data?.session?.access_token;if(!token)return false;
+  const fn=base+'/functions/v1/gestlok-push',head={'content-type':'application/json',apikey:C.key,authorization:'Bearer '+token};
+  let sub=await reg.pushManager.getSubscription();
+  if(!enable){if(sub)await fetch(fn,{method:'POST',headers:head,body:JSON.stringify({op:'unsubscribe',subscription:sub.toJSON()})});return true;}
+  if(typeof Notification==='undefined'||Notification.permission!=='granted')return false;
+  if(!sub){const cfg=await (await fetch(fn+'?op=config',{headers:{apikey:C.key}})).json();if(!cfg?.publicKey)return false;sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:waiPushKey(cfg.publicKey)});}
+  return (await fetch(fn,{method:'POST',headers:head,body:JSON.stringify({op:'subscribe',subscription:sub.toJSON()})})).ok;
+ }catch{return false;}
 }
 function ringOrderAlert(){
  if(orderAudio?.state!=='running')return;
