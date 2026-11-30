@@ -23,8 +23,9 @@ describe('WAI · medios de pago por local y modalidad',()=>{
   editor('retiro').contains('button','+ Agregar medio').click();
   editor('retiro').find('input[type="text"]').last().type('Tarjeta regalo');
   editor('delivery').find('input[aria-label="Nombre del medio 1 · delivery"]').should('have.value','Efectivo');
-  // A 375 px el panel embebido tiene su propio desplazamiento: se lleva el botón a la vista y se toca ahí.
-  cy.contains('button','Guardar ajustes',{includeShadowDom:true}).scrollIntoView({offset:{top:-200,left:0}}).should('be.visible').click({scrollBehavior:false});
+  // A 375 px la barra de pestañas queda fija arriba: el botón se centra en pantalla (como al desplazarse a mano) y se toca ahí.
+  cy.contains('button','Guardar ajustes',{includeShadowDom:true}).then($b=>$b[0].scrollIntoView({block:'center'}));
+  cy.contains('button','Guardar ajustes',{includeShadowDom:true}).should('be.visible').click({scrollBehavior:false});
   cy.window().its('payCalls').should('have.length',1).then(calls=>{
    const c=calls[0];expect(c.p_sucursal).to.eq('local-uno');expect(c.p_config).not.to.have.property('medios_pago');
    expect(c.p_config.wai_medios_pago.retiro).to.deep.include({id:'efectivo',nombre:'Contado',activo:true});
