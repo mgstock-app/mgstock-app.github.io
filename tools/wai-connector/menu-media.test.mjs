@@ -49,8 +49,17 @@ test('foto fallida no se repite y despierta inmediatamente el menú de continuac
   if(a.p_accion==='control')return {id:'pilot',tester:'+5491100000003',vence_at:new Date(now+60000).toISOString(),siguiente_v2:true};
   if(a.p_accion==='tomar_accion')assert.fail('Separate RPC');
   if(a.p_accion==='tomar'){assert.equal(a.p_texto,'siguiente_v2');return jobs.shift()||null;}
-  if(a.p_accion==='resultado'){if(a.p_mensaje==='photo'){assert.equal(a.p_estado,'incierto');jobs.push({id:'next',jid:target,texto:'Continuar con el menú'});}else{assert.equal(a.p_estado,'aceptado');done();}return {ok:true};}
+  if(a.p_accion==='resultado'){if(a.p_mensaje==='photo'){assert.equal(a.p_estado,'incierto');assert.equal(a.p_texto,'foto_descarga_fallida');jobs.push({id:'next',jid:target,texto:'Continuar con el menú'});}else{assert.equal(a.p_estado,'aceptado');done();}return {ok:true};}
  }});
  await p.tick('rev');await Promise.race([complete,new Promise((_,reject)=>setTimeout(()=>reject(Error('No continuó tras la foto')),500))]);
  assert.deepEqual(calls,[{text:'Continuar con el menú'}]);
+});
+
+
+test('si WhatsApp no confirma una foto preparada, no se repite y se distingue del fallo de descarga',async()=>{
+ const target='5491100000003@s.whatsapp.net',now=Date.now(),jobs=[{id:'photo',jid:target,texto:'',imagen_url:url}],results=[];let sends=0;
+ const p=pilotTransport({active:()=>true,now:()=>now,menuImage:async()=>({image:bytes,mimetype:'image/jpeg'}),
+ socket:{sendMessage:async(j,m)=>{assert.equal(j,target);assert.ok(Buffer.isBuffer(m.image));sends++;throw Error('upload timeout');}},
+ rpc:async(_n,a)=>{if(a.p_accion==='control')return {id:'pilot',tester:'+5491100000003',vence_at:new Date(now+60000).toISOString(),siguiente_v2:true};if(a.p_accion==='tomar')return jobs.shift()||null;if(a.p_accion==='resultado'){results.push(a);return {ok:true};}}});
+ await p.tick('rev');await p.tick('rev');assert.equal(sends,1);assert.equal(results.length,1);assert.equal(results[0].p_estado,'incierto');assert.equal(results[0].p_texto,'foto_transporte_incierto');assert.equal(results[0].p_evento,undefined);
 });
