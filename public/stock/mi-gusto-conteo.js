@@ -814,8 +814,7 @@ function decompColumn(p,canWrite){
 function categorySidebar(names,products){
  const links=names.map((name,index)=>'<button type="button" data-gcm-nav-section="'+esc(name)+'"'+(index===0?' class="is-active" aria-current="true"':'')+
  '><span>'+esc(name)+'</span><small>'+products.filter(p=>p.section===name).length+'</small></button>').join('');
- return '<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button>'+
- '<aside class="gcm-category-nav" id="gcm-category-nav" aria-label="Navegar por categorías del conteo">'+
+ return '<aside class="gcm-category-nav" id="gcm-category-nav" aria-label="Navegar por categorías del conteo">'+
  '<div class="gcm-category-nav-head"><strong>Categorías</strong><button type="button" data-gcm-category-close aria-label="Plegar categorías" title="Plegar categorías" aria-controls="gcm-category-nav" aria-expanded="true"><span aria-hidden="true">▾</span></button></div>'+
  '<div class="gcm-category-nav-items">'+links+
  (isEntry(shift)?'':'<button type="button" data-gcm-nav-extras="consumption">Consumo de Staff</button>')+
@@ -827,7 +826,8 @@ function expiryRuler(showDecomiso){
  // Es el turno real abierto por el servidor; esta etiqueta no permite cambiar de planilla.
  const turno=shiftsFor(day).find(([id])=>id===shift)?.[1]||'Turno sin identificar';
  return '<div class="gcm-expiry-ruler" aria-label="Vencimientos y fechas fijos durante el conteo">'+
- '<div class="gcm-expiry-shift" aria-hidden="true"><span>Planilla activa</span><strong>'+esc(turno)+'</strong></div>'+
+ '<div class="gcm-expiry-shift"><div class="gcm-expiry-shift-info"><span>Planilla activa</span><strong>'+esc(turno)+'</strong></div>'+
+ '<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button></div>'+
  '<div class="gcm-expiry-ruler-scroll" role="region" aria-label="Fechas y vencimientos, desplazamiento horizontal" tabindex="0">'+
  '<div class="gcm-expiry-ruler-grid'+(showDecomiso?' has-decomiso':'')+'">'+
  (showDecomiso?'<span class="gcm-expiry-ruler-decomiso">Decomiso</span>':'')+
