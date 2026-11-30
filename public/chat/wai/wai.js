@@ -561,13 +561,27 @@ async function syncWaiPush(enable){
 }
 function ringOrderAlert(){
  if(orderAudio?.state!=='running')return;
- try{for(const [i,hz] of [660,880,990].entries()){const oscillator=orderAudio.createOscillator(),gain=orderAudio.createGain(),start=orderAudio.currentTime+i*.18;oscillator.frequency.value=hz;gain.gain.setValueAtTime(.12,start);gain.gain.exponentialRampToValueAtTime(.001,start+.17);oscillator.connect(gain);gain.connect(orderAudio.destination);oscillator.start(start);oscillator.stop(start+.18);}}catch{}
+ // Timbre «ding-dong» doble, fuerte y distinto a WhatsApp, pensado para oírse en la PC del local (≈1,6 s).
+ try{const t0=orderAudio.currentTime,master=orderAudio.createGain();master.gain.value=.6;master.connect(orderAudio.destination);
+  for(const [at,hz] of [[0,988],[.24,784],[.82,988],[1.06,784]]){const o=orderAudio.createOscillator(),g=orderAudio.createGain(),s=t0+at;o.type='triangle';o.frequency.value=hz;g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.9,s+.02);g.gain.exponentialRampToValueAtTime(.001,s+.5);o.connect(g);g.connect(master);o.start(s);o.stop(s+.52);}
+ }catch{}
+}
+/* Mientras haya pedidos sin confirmar, el timbre se repite cada 25 s durante 5 min desde el último pedido nuevo. */
+let orderRepeatTimer=null,orderRepeatUntil=0;
+function scheduleOrderRepeat(active,fresh){
+ if(typeof setInterval!=='function')return;
+ if(fresh)orderRepeatUntil=Date.now()+5*60*1000;
+ if(!active||!orderAlertsEnabled()){if(orderRepeatTimer){clearInterval(orderRepeatTimer);orderRepeatTimer=null;}return;}
+ if(orderRepeatTimer)return;
+ orderRepeatTimer=setInterval(()=>{if(Date.now()>orderRepeatUntil||!orderAlertsEnabled()||!lastOrderAlerts.size){clearInterval(orderRepeatTimer);orderRepeatTimer=null;return;}ringOrderAlert();},25000);
 }
 function desktopOrderAlert(count,kind='pending'){
  if(typeof Notification==='undefined'||Notification.permission!=='granted')return;
  const ready=kind==='ready',title=ready?'GESTLOK WAI · Pedido listo para retirar':'GESTLOK WAI · Pedido para confirmar',body=ready?(count===1?'Hay un pedido listo para retirar. Abrí WAI para verlo.':'Hay '+count+' pedidos listos para retirar. Abrí WAI para verlos.'):(count===1?'Hay un pedido nuevo. Abrí WAI para revisarlo.':'Hay '+count+' pedidos nuevos. Abrí WAI para revisarlos.'),tag='gestlok-wai-order:'+slug+(ready?':ready':'');
- try{const n=new Notification(title,{body,tag,icon:'/chat/gestlok-monograma.svg'});n.onclick=()=>{window.focus();n.close();};}catch{
-  if(appRoute&&navigator.serviceWorker?.controller)void navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,tag,icon:'/chat/gestlok-monograma.svg',data:{local:slug}})).catch(()=>{});
+ // En la PC el aviso queda en pantalla hasta que alguien lo toca.
+ const keep=typeof matchMedia==='function'&&matchMedia('(pointer:fine)').matches;
+ try{const n=new Notification(title,{body,tag,icon:'/chat/gestlok-monograma.svg',requireInteraction:keep,renotify:true});n.onclick=()=>{window.focus();n.close();};}catch{
+  if(appRoute&&navigator.serviceWorker?.controller)void navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,tag,icon:'/chat/gestlok-monograma.svg',requireInteraction:keep,renotify:true,data:{local:slug}})).catch(()=>{});
  }
 }
 function updateOrderAlerts(){
@@ -582,6 +596,7 @@ function updateOrderAlerts(){
  orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>openOrderBoard('pending'),'btn primary')]:[]));
  readyOrderAlertHost.hidden=ready.length===0;
  readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'Estado registrado en este local. Revisá en el chat el aviso al cliente.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>openOrderBoard('ready'),'btn primary')]:[]));
+ scheduleOrderRepeat(pending.length>0,fresh.length>0);
  if((fresh.length||freshlyReady.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');}
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}

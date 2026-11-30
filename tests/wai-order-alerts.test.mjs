@@ -24,3 +24,11 @@ test('el cartel funciona aunque sonido y escritorio estén desactivados',()=>{
  ctx.chats=[{id:'a',pedido_pendiente:true,modalidad_detectada:'delivery'}];ctx.updateOrderAlerts();assert.equal(ctx.orderAlertHost.hidden,false);assert.equal(rings(),0);
  assert.match(s,/!document.hidden\|\|orderAlertsEnabled\(\)/);
 });
+test('timbre de PC: fuerte, repetido mientras haya pedidos sin confirmar y aviso que queda en pantalla',()=>{
+ assert.match(s,/scheduleOrderRepeat\(pending\.length>0,fresh\.length>0\)/);
+ assert.match(s,/orderRepeatUntil=Date\.now\(\)\+5\*60\*1000/);
+ assert.match(s,/requireInteraction:keep/);
+ const sw=readFileSync('public/wai/sw.js','utf8');assert.match(sw,/requireInteraction:true/);
+ const {ctx,rings}=context();ctx.chats=[{id:'a',ciclo_activo:'c1',pedido_pendiente:true,modalidad_detectada:'retiro',ficha:{estado:'pendiente'}}];
+ ctx.updateOrderAlerts();assert.equal(rings(),1); // sin temporizador en la prueba: no falla y suena una vez
+});
