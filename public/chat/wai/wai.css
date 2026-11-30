@@ -424,6 +424,8 @@ a{color:#087a98}
 .wai-autog-option .actions,.wai-autog-dates .actions{margin-top:0}
 .wai-autog-preview{display:grid;gap:7px;background:#eaf5ef;border:1px solid #c9e6d4;border-radius:12px;padding:12px}
 .wai-autog-preview .btn{text-align:left;white-space:normal}
+.wai-autog-answer{display:grid;gap:8px}.wai-autog-answer .wai-setting-card{margin:0}
+.wai-autog-save{position:sticky;bottom:0;background:#f5f9fb;padding:10px 0;z-index:2}
 .wai-autog-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:12px 0}
 .wai-autog-metrics strong{font-size:21px}.wai-autog-metrics p{margin:3px 0}
 

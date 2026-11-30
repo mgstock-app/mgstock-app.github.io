@@ -1224,7 +1224,7 @@ function openDrawer(kind,section=''){
    tab('Precios y carta',h=>void renderPriceSettings(h));
    tab('Bot y mensajes',panel('mensajes'));
    tab('Botones y respuestas',h=>void renderCartaEditor(h));
-   tab('Personalizar asistente',h=>void renderWaiAutogestion(h));
+   tab('Editor del bot',h=>void renderWaiAutogestion(h));
    tab('Estadísticas',h=>void renderWaiStatistics(h));
   }
   tab('Números excluidos',h=>void renderWaiExclusions(h));
@@ -1235,13 +1235,15 @@ function openDrawer(kind,section=''){
  }
  else{renderConnection();void refreshConnection();}
 }
-/* Personalización exclusiva de administración. The preview never sends WhatsApp. */
+/* Editor del bot: exclusivo de administración. Cada local controla todos sus menús;
+ * cada botón ejecuta una acción del sistema o responde con un texto y/o foto propios.
+ * The preview never sends WhatsApp. */
 async function renderWaiAutogestion(host){
  if(!puedeEditarLocal())return;
  const local=sessionLocal.id,mine=generation;
  const alive=()=>host.isConnected&&mine===generation&&puedeEditarLocal();
- const status=node('p',{role:'status',class:'hint'},'Cargando personalización…');
- host.replaceChildren(node('h2',{},'Personalizar asistente'),status);
+ const status=node('p',{role:'status',class:'hint'},'Cargando el editor del bot…');
+ host.replaceChildren(node('h2',{},'Editor del bot'),status);
  try{
   let data=await rpc('wai_autogestion',{p_sucursal:local});
   if(!alive())return;
@@ -1250,38 +1252,74 @@ async function renderWaiAutogestion(host){
   const label=(text,input,hint)=>node('label',{},node('strong',{},text),input,hint?node('small',{class:'hint'},hint):null);
   const toggle=(text,checked,change)=>{const x=node('input',{type:'checkbox',checked,onchange:()=>change(x.checked)});return {input:x,view:node('label',{class:'wai-autog-toggle'},x,text)};};
   function card(title,...items){return node('section',{class:'connection-card wai-autog-card'},node('h3',{},title),...items);}
-  const actions=[['catalogo','Mostrar carta / catálogo'],['horario','Horarios y ubicación'],['pedido','Tomar pedido'],['humano','Derivar a una persona'],...(data.paginas||[]).map(p=>[p.id,'Mostrar: '+(p.label||p.titulo||p.nombre||p.id)]),['respuesta','Enviar texto personalizado']];
-  const actionName=id=>actions.find(([k])=>k===id)?.[1]||(id.startsWith('resp_')?'Enviar texto personalizado':'Acción no vigente');
+  const pages=(data.paginas||[]).map(p=>[p.id,'Mostrar: '+(p.label||p.titulo||p.nombre||p.id)]);
+  const names={catalogo:'Mostrar la carta (elegir una parte)',menu_mas:'Mostrar otras partes de la carta',horario:'Horarios y ubicación',pedido:'Tomar pedido',humano:'Pasar a una persona',inicio:'Volver al menú de inicio',reciente_humano:'Atención al cliente (pasa a una persona)',reciente_problema:'Reclamo por un pedido',programar_carta:'Ver la carta',programar_si:'Programar un pedido para cuando abran',programar_no:'Despedirse («No, gracias»)',respuesta:'Responder con mi mensaje o foto'};
   const idForText=()=> 'resp_'+crypto.randomUUID().replace(/-/g,'');
-  let inicio=structuredClone(draft.inicio||data.inicio_default);
-  const opts=node('div',{class:'wai-autog-options'}),preview=node('div',{class:'wai-autog-preview'}),question=node('input',{type:'text',maxlength:120,'aria-label':'Texto de bienvenida'});
-  question.value=inicio.pregunta;
-  const custom=toggle('Usar bienvenida y botones personalizados',!!draft.inicio,()=>{draw();});
-  question.addEventListener('input',()=>{inicio.pregunta=question.value;paintPreview();});
-  function paintPreview(){
-   const cfg=custom.input.checked?inicio:data.inicio_default;
-   const answer=node('p',{class:'hint',role:'status'},'Seleccioná una opción de ejemplo.');
-   preview.replaceChildren(node('strong',{},cfg.pregunta),...cfg.opciones.map(o=>button(o.label||'Sin nombre',()=>{answer.textContent=o.respuesta||'Acción: '+actionName(o.id);},'btn')),answer);
+  const editors=[];
+  // One editor per bot menu; system actions keep their IDs, custom answers use resp_ IDs.
+  function menuEditor(key,{titulo,ayuda,acciones,base,obligatoria}){
+   const actions=[...acciones.map(k=>[k,names[k]]),...(key==='cerrado'?[]:pages),['respuesta',names.respuesta]];
+   const actionName=id=>actions.find(([k])=>k===id)?.[1]||(id.startsWith('resp_')?names.respuesta:'Acción no vigente');
+   const own=draft[key]&&typeof draft[key]==='object';
+   const menu=structuredClone(own?draft[key]:base||{pregunta:'',opciones:[]});
+   if(!menu.pregunta)menu.pregunta=base?.pregunta||'';
+   const opts=node('div',{class:'wai-autog-options'}),preview=node('div',{class:'wai-autog-preview'});
+   const question=node('input',{type:'text',maxlength:120,'aria-label':'Título del menú: '+titulo,placeholder:base?.pregunta||''});
+   question.value=menu.pregunta;
+   let photos=[];
+   const sync=()=>{for(const {o,field} of photos){const u=field.value();if(u)o.imagen_url=u;else delete o.imagen_url;}};
+   const custom=toggle(obligatoria?'Usar bienvenida y botones personalizados':'Personalizar este menú',own,()=>draw());
+   question.addEventListener('input',()=>{menu.pregunta=question.value;paintPreview();});
+   function paintPreview(){
+    const cfg=custom.input.checked?menu:base;
+    const answer=node('p',{class:'hint',role:'status'},'Seleccioná una opción de ejemplo.');
+    preview.replaceChildren(node('strong',{},cfg?.pregunta||''),...(cfg?.opciones||[]).map(o=>button(o.label||'Sin nombre',()=>{answer.textContent=(o.id.startsWith('resp_')?(o.respuesta||'')+(o.imagen_url?' 📷 Envía también la foto.':''):'Acción: '+actionName(o.id))||'Sin respuesta';},'btn')),answer);
+   }
+   function draw(){
+    sync();
+    question.disabled=!custom.input.checked;photos=[];
+    opts.replaceChildren(...menu.opciones.map((o,i)=>{
+     const name=node('input',{type:'text',maxlength:60,placeholder:'Nombre del botón','aria-label':'Nombre del botón '+(i+1)});
+     name.value=o.label||'';name.oninput=()=>{o.label=name.value;paintPreview();};
+     const selected=o.id.startsWith('resp_')?'respuesta':o.id;
+     const select=node('select',{'aria-label':'Qué hace el botón '+(i+1)},...actions.map(([k,v])=>node('option',{value:k},v)));
+     if(!actions.some(([k])=>k===selected))select.append(node('option',{value:selected},'Acción no vigente: '+selected));
+     select.value=selected;
+     select.onchange=()=>{sync();o.id=select.value==='respuesta'?idForText():select.value;if(!o.id.startsWith('resp_')){delete o.respuesta;delete o.imagen_url;}draw();};
+     let extra=null;
+     if(selected==='respuesta'){
+      const response=node('textarea',{rows:4,maxlength:1000,placeholder:'Escribí lo que responde el bot (podés dejarlo vacío si solo envía una foto)','aria-label':'Respuesta del botón '+(i+1)});
+      response.value=o.respuesta||'';response.oninput=()=>{o.respuesta=response.value;paintPreview();};
+      const field=waiPhotoField(local,o.imagen_url,alive);photos.push({o,field});
+      extra=node('div',{class:'wai-autog-answer'},label('Texto que responde',response),node('strong',{},'Foto (opcional)'),field.view);
+     }
+     return node('div',{class:'wai-autog-option'},label('Nombre del botón',name),label('Qué hace el botón',select),extra,
+      node('div',{class:'actions'},button('↑',()=>{sync();[menu.opciones[i-1],menu.opciones[i]]=[menu.opciones[i],menu.opciones[i-1]];draw();},'btn',{disabled:i===0,'aria-label':'Subir botón'}),button('↓',()=>{sync();[menu.opciones[i+1],menu.opciones[i]]=[menu.opciones[i],menu.opciones[i+1]];draw();},'btn',{disabled:i===menu.opciones.length-1,'aria-label':'Bajar botón'}),button('Quitar',()=>{sync();menu.opciones.splice(i,1);draw();},'btn',{disabled:menu.opciones.length<=2})));
+    }),button('+ Agregar botón',()=>{sync();menu.opciones.push({id:idForText(),label:'',respuesta:''});draw();},'btn',{disabled:menu.opciones.length>=6}));
+    opts.hidden=!custom.input.checked;paintPreview();
+   }
+   draw();
+   const ed={key,titulo,
+    value(){sync();return custom.input.checked?{pregunta:question.value.trim(),opciones:menu.opciones}:null;},
+    busy:()=>photos.some(x=>x.field.busy()),
+    error(){
+     if(!custom.input.checked)return '';
+     if(obligatoria&&!question.value.trim())return 'Completá el título de «'+titulo+'».';
+     const bad=menu.opciones.find(o=>!o.label?.trim()||(o.id.startsWith('resp_')&&!o.respuesta?.trim()&&!o.imagen_url));
+     return bad?'En «'+titulo+'», cada botón necesita nombre y, si responde con tu mensaje, un texto o una foto.':'';
+    },
+    view:card(titulo,node('p',{class:'hint'},ayuda),custom.view,label(obligatoria?'Mensaje de bienvenida':'Título del menú',question,obligatoria?null:'Vacío = '+(base?.pregunta||'el predeterminado')),opts,node('h4',{},'Vista previa · no envía mensajes'),preview)};
+   editors.push(ed);return ed;
   }
-  function draw(){
-   question.disabled=!custom.input.checked;
-   opts.replaceChildren(...inicio.opciones.map((o,i)=>{
-    const name=node('input',{type:'text',maxlength:60,placeholder:'Nombre del botón','aria-label':'Nombre del botón '+(i+1)});
-    name.value=o.label||'';
-    name.oninput=()=>{o.label=name.value;paintPreview();};
-    const selected=o.id.startsWith('resp_')?'respuesta':o.id;
-    const select=node('select',{'aria-label':'Acción del botón '+(i+1)},...actions.map(([k,v])=>node('option',{value:k},v)));
-    if(!actions.some(([k])=>k===selected))select.append(node('option',{value:selected},'Acción no vigente: '+selected));
-    select.value=selected;
-    select.onchange=()=>{o.id=select.value==='respuesta'?idForText():select.value;delete o.respuesta;draw();};
-    const response=node('textarea',{rows:3,maxlength:400,placeholder:'Escribí la respuesta del bot','aria-label':'Respuesta personalizada'});
-    response.value=o.respuesta||'';response.oninput=()=>{o.respuesta=response.value;paintPreview();};
-    return node('div',{class:'wai-autog-option'},label('Nombre del botón',name),label('Qué hace el botón',select),selected==='respuesta'?label('Texto que responde',response):null,
-    node('div',{class:'actions'},button('↑',()=>{[inicio.opciones[i-1],inicio.opciones[i]]=[inicio.opciones[i],inicio.opciones[i-1]];draw();},'btn',{disabled:i===0,'aria-label':'Subir botón'}),button('↓',()=>{[inicio.opciones[i+1],inicio.opciones[i]]=[inicio.opciones[i],inicio.opciones[i+1]];draw();},'btn',{disabled:i===inicio.opciones.length-1,'aria-label':'Bajar botón'}),button('Quitar',()=>{inicio.opciones.splice(i,1);draw();},'btn',{disabled:inicio.opciones.length<=2})));
-   }),button('+ Agregar botón',()=>{inicio.opciones.push({id:idForText(),label:'',respuesta:''});draw();},'btn',{disabled:inicio.opciones.length>=6}));
-   opts.hidden=!custom.input.checked;paintPreview();
-  }
-  draw();
+  const md=data.menus_default||{};
+  const menus=[
+   menuEditor('inicio',{titulo:'Bienvenida',ayuda:'Lo primero que recibe el cliente cuando saluda o escribe «volver».',acciones:['catalogo','horario','pedido','humano'],base:data.inicio_default,obligatoria:true}),
+   menuEditor('continuar',{titulo:'Después de cada foto de la carta',ayuda:'Se envía debajo de cada foto de la carta.',acciones:['menu_mas','catalogo','horario','pedido','humano','inicio'],base:md.continuar}),
+   menuEditor('regreso',{titulo:'Cliente que vuelve',ayuda:'Para quien ya hizo un pedido y vuelve a saludar.',acciones:['pedido','reciente_humano','reciente_problema','catalogo','horario','humano'],base:md.regreso}),
+   menuEditor('cerrado',{titulo:'Local cerrado',ayuda:'Se envía con el aviso de cerrado. «Ver la carta» aparece solo si hay carta con productos.',acciones:['programar_carta','programar_si','programar_no','humano'],base:md.cerrado})];
+  const td=data.titulos_default||{},titles={};
+  const titleFields=[['producto','Elegir producto o promoción'],['algo_mas','¿Agregar algo más?'],['entrega','Forma de entrega'],['pago','Forma de pago'],['confirmar','Confirmar el pedido']].map(([k,t])=>{
+   const x=node('input',{type:'text',maxlength:120,placeholder:td[k]||'','aria-label':'Título: '+t});x.value=draft.titulos?.[k]||'';titles[k]=x;return label(t,x);});
   const dates=node('div',{class:'wai-autog-dates'}),date=node('input',{type:'date','aria-label':'Fecha de cierre excepcional'});
   const closures=new Set(draft.cierres||[]);
   function dateList(){dates.replaceChildren(...[...closures].sort().map(d=>node('div',{class:'actions'},node('span',{},d.split('-').reverse().join('/')),button('Quitar',()=>{closures.delete(d);dateList();}))));}
@@ -1296,13 +1334,15 @@ async function renderWaiAutogestion(host){
   let revision=node('select',{'aria-label':'Versión anterior'},node('option',{value:''},'Elegí una versión anterior'),...(data.historial||[]).map(h=>node('option',{value:h.version},'Versión '+h.version+' · '+new Date(h.fecha).toLocaleString('es-AR'))));
   async function save(action){
    if(busy||!alive())return;
-   if(action==='restaurar'&&(!revision.value||!confirm('¿Restaurar esta versión de personalización? El menú, los pedidos y los datos del local no se borran.')))return;
+   if(action==='restaurar'&&(!revision.value||!confirm('¿Restaurar esta versión del bot? El menú, los pedidos y los datos del local no se borran.')))return;
    if(action==='guardar'){
-    draft.inicio=custom.input.checked?{pregunta:question.value.trim(),opciones:inicio.opciones}:null;
+    if(editors.some(e=>e.busy())){status.textContent='Esperá a que termine de subir la foto.';return;}
+    const problem=editors.map(e=>e.error()).find(Boolean);if(problem){status.textContent=problem;return;}
+    for(const e of editors)draft[e.key]=e.value();
+    draft.titulos=Object.fromEntries(Object.entries(titles).map(([k,x])=>[k,x.value.trim()]));
     draft.cierres=[...closures].sort();draft.resena=review.value;
     draft.mensajes=Object.fromEntries(Object.entries(messages).map(([k,x])=>[k,x.value.trim()]));
     draft.promos=promos.input.checked;draft.descuento=discounts.input.checked;
-    if(custom.input.checked&&(question.value.trim()===''||inicio.opciones.some(o=>!o.label.trim()||(o.id.startsWith('resp_')&&!o.respuesta?.trim())))){status.textContent='Completá el texto de bienvenida y de cada botón.';return;}
    }
    busy=true;form.inert=true;status.textContent='Guardando…';
    try{
@@ -1311,16 +1351,17 @@ async function renderWaiAutogestion(host){
    }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar.';}
    finally{busy=false;form.inert=false;}
   }
-  form.append(node('p',{class:'hint'},'Tenés permiso para modificar estas opciones del local seleccionado. No requieren reinstalar el conector.'),
-   card('Bienvenida y botones',custom.view,label('Mensaje de bienvenida',question),opts,node('h4',{},'Vista previa · no envía mensajes'),preview),
+  form.append(node('p',{class:'hint'},'Controlás todos los menús del bot de este local. En cada botón elegís qué hace: una acción del sistema o tu propio mensaje, con foto si querés. Los productos, salsas y precios del pedido salen de la carta. No requiere reinstalar el conector.'),
+   ...menus.map(m=>m.view),
+   card('Títulos de los pasos del pedido',node('p',{class:'hint'},'Los botones de estos pasos salen de la carta y de los medios de pago. Podés cambiar el texto que acompaña a cada paso; vacío = el predeterminado.'),...titleFields),
    card('Horarios especiales',node('p',{class:'hint'},'Agregá cierres de día completo. Los horarios regulares se editan en Datos del local.'),node('div',{class:'actions'},date,button('Agregar fecha',()=>{if(date.value&&closures.size<60){closures.add(date.value);date.value='';dateList();}})),dates),
    card('Promociones y descuentos',promos.view,discounts.view,node('p',{class:'hint'},'Activá únicamente las reglas que hayas revisado en Catálogo y promociones y Datos del local.')),
    card('Mensajes y reseñas',...inputs,label('Cuándo pedir la reseña',review,'Conserva el enlace de Google configurado en Datos del local.')),
-   node('div',{class:'actions'},button('Guardar personalización',()=>void save('guardar'),'btn primary'),button('Descartar cambios',()=>{if(confirm('¿Descartar los cambios sin guardar?'))void renderWaiAutogestion(host);},'btn')),
-   card('Historial de personalización',node('p',{class:'hint'},'Recuperá una configuración anterior de este editor.'),revision,button('Restaurar versión',()=>void save('restaurar'),'btn',{disabled:!data.historial?.length})));
+   node('div',{class:'actions wai-autog-save'},button('Guardar el bot',()=>void save('guardar'),'btn primary'),button('Descartar cambios',()=>{if(confirm('¿Descartar los cambios sin guardar?'))void renderWaiAutogestion(host);},'btn')),
+   card('Historial del bot',node('p',{class:'hint'},'Recuperá una configuración anterior de este editor.'),revision,button('Restaurar versión',()=>void save('restaurar'),'btn',{disabled:!data.historial?.length})));
   status.textContent='Versión '+data.version+' · cambios guardados';
   host.append(form);
- }catch(e){if(alive())status.textContent=e.message||'No se pudo cargar la personalización.';}
+ }catch(e){if(alive())status.textContent=e.message||'No se pudo cargar el editor del bot.';}
 }
 async function renderWaiStatistics(host){
  if(!puedeEditarLocal())return;
