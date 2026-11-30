@@ -439,3 +439,8 @@ a{color:#087a98}
 .wai-subtabs .btn{padding:7px 13px;font-size:14px;border-radius:999px}
 .wai-account-title{margin-top:28px;padding-top:18px;border-top:1px solid #dde7ed}
 @media(max-width:640px){.wai-subtabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch}.wai-subtabs>*{flex:0 0 auto;white-space:nowrap}}
+
+/* La actualización de señal está disponible en el aviso y en Vincular, sin reiniciar el panel. */
+.wai-connection-refresh{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:100%}
+.wai-connection-refresh .btn{font-size:13px;padding:6px 12px;white-space:normal}
+.wai-connection-refresh small{font-weight:400}
