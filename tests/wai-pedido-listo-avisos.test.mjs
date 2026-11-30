@@ -7,8 +7,8 @@ const definitions=src.slice(src.indexOf('function pendingOrderAlerts('),src.inde
 function fixture(){
  const host=()=>({hidden:true,children:[],replaceChildren(...nodes){this.children=nodes;}});
  const selection=[],messages=[];
- const ctx={chats:[],orderAlertHost:host(),readyOrderAlertHost:host(),
-  lastOrderAlerts:new Set(),lastReadyAlerts:new Set(),orderAlertInitialized:false,
+ const ctx={chats:[],orderAlertHost:host(),readyOrderAlertHost:host(),humanAlertHost:host(),
+  lastOrderAlerts:new Set(),lastReadyAlerts:new Set(),lastHumanAlerts:new Set(),orderAlertInitialized:false,
   orderAlertScope:'fake-local',localStorage:{getItem(){return '1';}},
   orderAudio:null,drawerKind:null,slug:'fake',appRoute:false,
   node:(tag,attrs,...children)=>({tag,attrs,children}),
