@@ -21,7 +21,7 @@ describe("GestLok · actualización de marca sin reinstalar la PWA",()=>{
     });
   });
   it("sirve el ícono versionado sin cambiar el nombre del archivo físico",()=>{
-    cy.request({url:"/icons/gestlok-app-v2-192.png?rev=gestlok-installed-brand-20261024-r3",failOnStatusCode:true})
+    cy.request({url:"/icons/gestlok-app-v2-192.png?rev=gestlok-monograma-20261130",failOnStatusCode:true})
       .its("status").should("eq",200);
   });
 });

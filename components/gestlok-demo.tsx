@@ -101,7 +101,7 @@ export function GestlokDemo() {
           <Link className="glh-marca" href="/" aria-label="GESTLOK, ir al inicio">
             {/* eslint-disable-next-line @next/next/no-img-element -- ícono SVG chico de la marca */}
             <img src="/icons/gestlok.svg" alt="" width={36} height={36} />
-            <span>Gest<em>Lok</em></span>
+            <span>GESTLOK</span>
           </Link>
         </div>
       </header>

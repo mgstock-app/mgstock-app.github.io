@@ -22,6 +22,8 @@
   min-width: 0;
 }
 .gestlok-module-brand img { width: 30px; height: 30px; flex: 0 0 auto; }
+/* La barra es oscura: el símbolo de GESTLOK (azul, igual que en WAI) va en blanco. */
+.gestlok-module-brand img { filter: brightness(0) invert(1); }
 .gestlok-module-brand span { display: grid; line-height: 1.1; min-width: 0; }
 .gestlok-module-brand b { font-size: 19px; font-weight: 800; letter-spacing: 0.03em; }
 .gestlok-module-brand em { font-style: normal; color: #22b6b9; }
