@@ -9,7 +9,7 @@ test('El Editor del bot cubre todos los menús, con texto y foto por botón',()=
  assert.match(ed,/waiPhotoField\(local,o\.imagen_url,alive\)/);
  assert.match(ed,/maxlength:1000/);
  assert.match(ed,/Títulos de los pasos del pedido/);
- assert.match(js,/tab\('Editor del bot',h=>void renderWaiAutogestion\(h\)\)/);
+ assert.match(js,/\['Bienvenida y menús',h=>void renderWaiAutogestion\(h\)\]/);
  assert.doesNotMatch(ed,/catalogo_texto/);
 });
 test('La base valida cada menú, guarda la foto solo del local y no ofrece «Ver productos y precios»',()=>{

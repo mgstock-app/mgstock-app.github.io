@@ -16,7 +16,7 @@ describe('WAI · medios de pago por local y modalidad',()=>{
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
   cy.visit('/wai/?local=local-uno');
   cy.get('button[aria-label="Configuración del local"]').click();
-  cy.contains('button','Datos del local').click();
+  cy.contains('.wai-config-tabs button','Local').click();
   const editor=modo=>cy.get('.wai-pagos-editor[data-modalidad="'+modo+'"]',{includeShadowDom:true});
   editor('retiro').find('input[aria-label="Nombre del medio 1 · retiro"]').clear().type('Contado');
   editor('retiro').find('button[aria-label="Quitar medio 4 · retiro"]').click();
@@ -33,7 +33,7 @@ describe('WAI · medios de pago por local y modalidad',()=>{
    expect(c.p_config.wai_medios_pago.retiro.find(x=>x.nombre==='Tarjeta regalo')).to.include({activo:true});
    expect(c.p_config.datos_transferencia).to.eq('Alias ficticio');expect(c.p_config.descuento_efectivo_pct).to.eq(10);
   });
-  cy.contains('button','Atención WAI').click();cy.contains('button','Datos del local').click();
+  cy.contains('.wai-config-tabs button','Bot').click();cy.contains('.wai-config-tabs button','Local').click();
   editor('retiro').find('input[aria-label="Nombre del medio 1 · retiro"]').should('have.value','Contado');
   editor('retiro').find('input[type="text"]').last().should('have.value','Tarjeta regalo');
   cy.window().then(win=>{expect(win.payConfigs['local-dos'].wai_medios_pago).to.eq(undefined);expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);});

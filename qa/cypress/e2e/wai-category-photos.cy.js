@@ -38,7 +38,7 @@ const openPhotos = width => {
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
   cy.visit('/wai/?local=mi-gusto-munro');
   cy.contains('button','Ajustes',{timeout:12000}).click();
-  cy.contains('button','Botones y respuestas').click();
+  cy.contains('.wai-config-tabs button','Carta').click();cy.contains('.wai-subtabs button','Fotos de la carta').click();
   cy.get('.wai-category-photos',{timeout:12000}).should('be.visible');
 };
 const card = name => cy.contains('.wai-category-photo strong',name).parent();

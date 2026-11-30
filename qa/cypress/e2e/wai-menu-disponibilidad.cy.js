@@ -25,7 +25,7 @@ function openMenu(admin=false){
  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:setup(admin)});
  cy.visit('/wai/?local=mi-gusto-munro');
  cy.get(admin?'button[aria-label="Configuración del local"]':'button[aria-label="Herramientas del local"]').click();
- cy.contains('button','Menú').click();
+ if(admin){cy.contains('.wai-config-tabs button','Carta').click();cy.contains('.wai-subtabs button','Disponibilidad').click();}else cy.contains('button','Menú').click();
  cy.get('.menu-category').should('have.length',2);
 }
 describe('WAI · Menú y disponibilidad',()=>{
@@ -55,7 +55,7 @@ describe('WAI · Menú y disponibilidad',()=>{
  it('usuario sin edición (#698): Herramientas con Menú, excluidos y descarga separada',()=>{
   cy.viewport(375,850);openMenu();
   cy.contains('button','Configuración del local').should('not.exist');
-  for(const label of ['Precios y carta','Datos del local','Bot y mensajes','Atención WAI','Botones y respuestas','Editor del bot','Personalizar asistente'])cy.contains('.wai-config-tabs button',label).should('not.exist');
+  for(const label of ['Local','Bot','Carta','Estadísticas','Precios y carta','Datos del local','Bot y mensajes','Atención WAI','Botones y respuestas','Editor del bot','Personalizar asistente'])cy.contains('.wai-config-tabs button',label).should('not.exist');
   cy.contains('.wai-config-tabs button','Números excluidos').should('be.visible');
   cy.contains('button','Sincronización').click();
   cy.contains('a','Acceso directo (.html)').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
@@ -66,20 +66,22 @@ describe('WAI · Menú y disponibilidad',()=>{
  });
  it('administradora: una sola configuración y ninguna pestaña queda en blanco',()=>{
   cy.viewport(375,850);openMenu(true);
-  cy.contains('button','Datos del local').click();
+  cy.get('.wai-config-tabs button').should('have.length',6);
+  cy.contains('.wai-config-tabs button','Local').click();
   cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
-  cy.contains('button','Bot y mensajes').click();
-  cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
-  // Regresión 28/11: tras «Datos del local» las demás pestañas quedaban en blanco.
-  for(const label of ['Atención WAI','Botones y respuestas','Números excluidos']){
-   cy.contains('button','Datos del local').click();
-   cy.contains('.wai-config-tabs button',label).click();
-   cy.get('.wai-config-tabs').next().children().first().should($host=>{expect($host[0].shadowRoot,label).to.equal(null);expect($host[0].textContent.trim().length,label).to.be.greaterThan(0);});
+  cy.contains('.wai-config-tabs button','Bot').click();cy.contains('.wai-subtabs button','Reseña y textos').click();
+  cy.get('.wai-subtab-body').children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
+  // Regresión 28/11: tras «Datos del local» (ahora «Local») las demás secciones quedaban en blanco.
+  for(const [tab,sub] of [['Bot','Asistente y pedidos'],['Bot','Bienvenida y menús'],['Carta','Fotos de la carta'],['Números excluidos',null]]){
+   cy.contains('.wai-config-tabs button','Local').click();
+   cy.contains('.wai-config-tabs button',tab).click();
+   if(sub)cy.contains('.wai-subtabs button',sub).click();
+   (sub?cy.get('.wai-subtab-body').children().first():cy.get('.wai-config-tabs').next().children().first()).should($host=>{expect($host[0].shadowRoot,tab).to.equal(null);expect($host[0].textContent.trim().length,tab).to.be.greaterThan(0);});
   }
  });
  it('creadora: prepara todas las fotos antes de guardar el precio de empresa',()=>{
   cy.viewport(1280,850);openMenu(true);
-  cy.contains('button','Precios y carta').click();
+  cy.contains('.wai-subtabs button','Precios').click();
   cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Editar precio').click());
   cy.get('[aria-label="Nuevo precio"]').clear().type('5900');
   cy.get('[aria-label="Aplicar precio"]').select('empresa');
@@ -93,7 +95,7 @@ describe('WAI · Menú y disponibilidad',()=>{
   });
  });
  it('también edita productos de catálogos normales con el mismo alcance',()=>{
-  openMenu(true);cy.contains('button','Precios y carta').click();
+  openMenu(true);cy.contains('.wai-subtabs button','Precios').click();
   cy.contains('.menu-product','Producto especial').within(()=>cy.contains('button','Editar precio').click());
   cy.get('[aria-label="Nuevo precio"]').clear().type('1100');
   cy.get('[aria-label="Aplicar precio"]').select('local');cy.contains('button','Guardar precio').click();

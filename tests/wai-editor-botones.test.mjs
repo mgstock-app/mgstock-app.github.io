@@ -44,4 +44,4 @@ const offerings=(await db.query("select count(*)::int as n from gestlok_chat_pri
 
 }finally{await db.close();}
 });
-test('interfaz permite configurar imágenes y botones sin tocar la carta general',()=>{const ui=readFileSync('public/chat/wai/wai.js','utf8');assert.ok(ui.includes("rpc('wai_carta_editor'"));assert.ok(ui.includes("tab('Botones y respuestas'"));assert.ok(ui.includes("sb.storage.from('gestlok-chat-cartas')"));assert.ok(ui.includes('imagen_url:f.person.checked'));});
+test('interfaz permite configurar imágenes y botones sin tocar la carta general',()=>{const ui=readFileSync('public/chat/wai/wai.js','utf8');assert.ok(ui.includes("rpc('wai_carta_editor'"));assert.ok(ui.includes("['Fotos de la carta',h=>void renderCartaEditor(h)]"));assert.ok(ui.includes("sb.storage.from('gestlok-chat-cartas')"));assert.ok(ui.includes('imagen_url:f.person.checked'));});
