@@ -453,6 +453,7 @@ for(const local of ['munro','torcuato']){
   let entries=[
    {day,shift:'manana_entrada',status:'finalizado',data:{}},
    {day,shift:'manana_salida',status:'finalizado',data:{},consumption:initialFive},
+   ...(local==='torcuato'&&day>='2026-11-30'?[{day,shift:'noche_entrada',status:'finalizado',data:{}}]:[]),
    {day,shift:'noche_salida',status:'borrador',data:{},consumption:[]}
   ];
   window.GestLokSupabase={rpc:async()=>({error:null,data:{products:[{id:'a',name:'AC',section:'EMPANADAS',active:true,units_per_chapa:30}],counts:entries,history:[]}})};
