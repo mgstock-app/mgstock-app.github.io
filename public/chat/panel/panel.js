@@ -204,7 +204,7 @@
         const r=await rpc('wai_portal_inicio',{p_slug:WAI_SLUG});
         const a=(r?.locales||[]).find(s=>s.slug===WAI_SLUG);
         if(!a||!['gestionar','configurar'].includes(a.nivel))throw Error('Tu cuenta no tiene acceso a este local.');
-        if(r?.administradora!==true)throw Error('Configuración exclusiva de la administradora.');
+        if(r?.administradora!==true&&a.edicion_local!==true)throw Error('Configuración exclusiva de administración.');
         S.suc=a; S.sucursales=[a]; S.pestana=WAI_SECTION||'ajustes';
         $('empresa').textContent=[a.empresa,a.nombre].filter(Boolean).join(' · ');
         $('panel').setAttribute('aria-busy','false'); $('navegacion-panel').hidden=!!WAI_SECTION; if(WAI_SECTION)marco.querySelector('.tope').hidden=true; mostrar();return;
@@ -1082,7 +1082,7 @@
     let a;
     try { a = await rpc('panel_config', {p_sucursal: sucAjustes}); } catch (e) { if(S.suc.id===sucAjustes&&S.pestana==='ajustes')contenido.replaceChildren(el('p', {class: 'error', text: e.message})); return; }
     const editable = a.nivel === 'configurar';
-    const adminNumero = a.administradora_chat === true;
+    const adminNumero = a.administradora_chat === true || (WAI_SLUG && a.edicion_local === true);
     if(S.suc.id!==sucAjustes||S.pestana!=='ajustes')return;
     const enlace = 'https://gestlok.com.ar/chat/?s=' + encodeURIComponent(a.slug);
     const final = 'https://chat.gestlok.com.ar/' + a.slug;
