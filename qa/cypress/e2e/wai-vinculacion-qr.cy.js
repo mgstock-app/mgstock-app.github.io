@@ -4,6 +4,7 @@ window.inboxReads=0;
 window.connectionReads=0;
 window.linkState='qr';
 window.failConnection=false;
+window.delayConnection=false;
 window.supabase={createClient(){return{
  auth:{getUser:async()=>({data:{user:{id:'usuario-ficticio'}}}),onAuthStateChange(){}},
  rpc:async(name,args)=>{
@@ -13,8 +14,10 @@ window.supabase={createClient(){return{
    if(args.p_sucursal!=='local-ficticio'||args.p_accion)throw Error('Solo lectura del local de ensayo');
    window.connectionReads++;
    if(window.failConnection)return {error:{message:'control no disponible'}};
-   return {data:[{id:'linea-ficticia',numero:'+5491100000001',habilitada:true,preparada:true,recepcion_prueba:true,estado:window.linkState,
+   const snapshot={data:[{id:'linea-ficticia',numero:'+5491100000001',habilitada:true,preparada:true,recepcion_prueba:true,estado:window.linkState,
     qr:window.linkState==='qr'?'qr-ficticio-no-es-whatsapp':null,qr_vence:new Date(Date.now()+40000).toISOString(),wa_verificada_at:window.linkState==='conectado'?new Date().toISOString():null}]};
+   if(window.delayConnection)return new Promise(resolve=>{window.finishDelayedConnection=()=>resolve(snapshot);});
+   return snapshot;
   }
   if(name==='gestlok_chat_wai_bandeja'){window.inboxReads++;return new Promise(resolve=>{window.failInbox=()=>resolve({error:{message:'bandeja no disponible'}});});}
   return {data:null};
@@ -40,5 +43,24 @@ describe('WAI · vinculación rápida e independiente de la bandeja',()=>{
   cy.contains('Tu local ya está habilitado para recibir mensajes.').should('not.exist');
   cy.window().then(win=>{win.failConnection=false;});
   cy.contains('Tu local ya está habilitado para recibir mensajes.',{timeout:2500}).should('be.visible');
+ });
+ it('actualiza la conexión desde Listado de pedidos aunque una lectura previa esté pendiente',()=>{
+  cy.viewport(1280,850);
+  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
+  cy.visit('/wai/?local=local-ficticio');
+  cy.get('.notice').should('contain','WhatsApp sin señal verificada');
+  cy.contains('button','Listado de pedidos').click();
+  cy.get('.notice [data-refresh-wai-connection]').should('be.visible');
+  cy.window().then(win=>{win.delayConnection=true;});
+  cy.window().its('finishDelayedConnection',{timeout:3000}).should('be.a','function');
+  cy.window().then(win=>{win.delayConnection=false;win.linkState='conectado';});
+  cy.get('.notice [data-refresh-wai-connection]').click();
+  cy.get('.notice').should('contain','señal de WhatsApp comprobada').and('contain','Estado consultado');
+  cy.window().then(win=>{win.finishDelayedConnection();expect(win.inboxReads).to.eq(1);});
+  cy.get('.notice').should('contain','señal de WhatsApp comprobada');
+  cy.get('button[aria-label="Vincular WhatsApp"]').click();
+  cy.get('.connection-grid [data-refresh-wai-connection]').should('be.visible').click();
+  cy.contains('Tu local ya está habilitado para recibir mensajes.').should('be.visible');
+  cy.get('img[alt="QR privado de WhatsApp"]').should('not.exist');
  });
 });

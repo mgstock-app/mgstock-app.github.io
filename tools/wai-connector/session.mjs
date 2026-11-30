@@ -80,10 +80,14 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
           mark('conectado');wasConnected=true;actual=event.number;attempt=0;retryAt=0;publishSoon();
         }else if(event.type==='close'){
           if(state==='conectado'&&!paused)monitor('whatsapp_disconnected');
-          mark('desconectado');
+          // WhatsApp can require a new socket immediately after a successful QR scan.
+          // Preserve credentials, await their save and open automatically (no new QR order).
+          const paired=event.restartRequired===true&&event.retryable===true&&(state==='qr'||state==='reconectando');
+          mark(paired?'reconectando':'desconectado');
           // Auth revoked / account mismatch / replacement: never silently force a new QR.
-          retryAt=event.retryable?now()+Math.min(60000,2000*2**Math.min(attempt++,5)):Infinity;
+          retryAt=event.retryable?now()+(paired&&attempt===0?(attempt++,0):Math.min(60000,2000*2**Math.min(attempt++,5))):Infinity;
           void end().catch(()=>{});
+          if(paired)publishSoon();
         }
       }});
       if(closed||current!==epoch){await nextSocket?.close();return;}
@@ -118,7 +122,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         const reset=forced||(result.orden==='qr'&&revision!==null&&state!=='conectado');
         revision=result.revision;
         if(forced||state!=='conectado'){await end();await connect(reset);}
-      }else if(state==='desconectado'&&now()>=retryAt){
+      }else if((state==='desconectado'||state==='reconectando'&&!socket&&!connecting)&&now()>=retryAt){
         await end();await connect(false);
       }
       if(state==='conectado'&&report.p_estado==='conectado'&&report.p_revision===revision){

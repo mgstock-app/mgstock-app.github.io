@@ -6,17 +6,17 @@ const source=readFileSync('public/chat/wai/wai.js','utf8');
 // Harness mínimo: el cajón Vincular con la tarjeta de aceptación del riesgo.
 function harness(estado){
   class Element{
-    constructor(tag,attrs={},...children){this.tag=tag;Object.assign(this,attrs);this.children=children;this.isConnected=true;this.checked=false;this.textContent='';this.disabled=!!attrs.disabled;}
+    constructor(tag,attrs={},...children){this.tag=tag;Object.assign(this,attrs);this.children=children;this.dataset={};this.isConnected=true;this.checked=false;this.textContent='';this.disabled=!!attrs.disabled;}
     append(...c){this.children.push(...c);}
     replaceChildren(...c){this.children=c;}
   }
   const node=(...a)=>new Element(...a),button=(t,f,c,attrs={})=>node('button',{onclick:f,class:c,...attrs},t);
   const calls=[];
-  const context={node,button,drawerKind:'conexion',connectionList:null,authorizationHost:null,authorizationDraft:null,riskHost:null,riesgo:null,riesgoBusy:false,
+  const context={node,button,drawerKind:'conexion',connectionList:null,connectionRefreshHost:null,connectionManualBusy:false,connectionFeedback:'',authorizationHost:null,authorizationDraft:null,riskHost:null,riesgo:null,riesgoBusy:false,
     drawerBody:node('main'),drawerStatus:node('p'),rows:[],chats:[],labels:{},portal:{administradora:false},connectionBusy:false,connectionKnown:true,connectionReadError:false,connectionEpoch:0,refreshConnection:async()=>{},sessionLocal:{id:'local-1'},generation:1,
     trialEnvironment:()=>false,time:()=>'',openDrawer:(...args)=>{context.drawerTarget=args},refresh:async()=>{},rpc:async(name,args)=>{calls.push({name,args});if(args?.p_accion==='aceptar')return {...estado,aceptado:true,aceptado_at:'2026-11-28T00:00:00Z'};return estado;}};
   vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('function renderConnection(){'),source.indexOf("document.addEventListener('keydown'")),context);
+  vm.runInContext(source.slice(source.indexOf('function connectionRefreshTools(){'),source.indexOf('async function manualConnectionRefresh(){'))+source.slice(source.indexOf('function renderConnection(){'),source.indexOf("document.addEventListener('keydown'")),context);
   const find=(e,p)=>{if(!e||typeof e!=='object')return null;if(p(e))return e;for(const c of e.children||[]){const f=find(c,p);if(f)return f;}return null;};
   const text=e=>!e||typeof e!=='object'?String(e??''):(e.children||[]).map(text).join(' ');
   return {context,calls,find,text,tick:()=>new Promise(r=>setTimeout(r,0))};
