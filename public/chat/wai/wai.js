@@ -81,11 +81,17 @@ async function init(){
   if(!sessionLocal){access('Sin acceso a este local','Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
   renderShell();void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
-  clearInterval(navigatorTimer);let nextPoll=Date.now()+4000;
+  // Keep the lightweight connection check separate from live chat refreshes.
+  // The single-flight guards prevent overlapping requests on slower networks.
+  clearInterval(navigatorTimer);let nextPoll=Date.now()+1500,nextConn=Date.now()+4000;
   navigatorTimer=setInterval(()=>{
-   if(!document.hidden&&drawerKind==='conexion')void refreshConnection();
-   if((!document.hidden||orderAlertsEnabled())&&Date.now()>=nextPoll){nextPoll=Date.now()+4000;void refresh();}
-  },1000);
+   const t=Date.now(),visible=!document.hidden,enabled=!document.hidden||orderAlertsEnabled();
+   if(enabled&&t>=nextConn){nextConn=t+4000;void refreshConnection();}
+   if(visible&&drawerKind==='conexion')void refreshConnection();
+   if(enabled&&t>=nextPoll&&!running){
+    nextPoll=t+(visible?1500:4000);void refresh(false);
+   }
+  },500);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
 // El archivo queda disponible en la tarjeta: si el navegador no lo descarga solo
@@ -1135,9 +1141,9 @@ function refreshConnection(){
   }
  }})();return request.promise;
 }
-function refresh(){
+function refresh(withConnection=true){
  if(destroyed||!sessionLocal)return Promise.resolve(false);
- const connection=refreshConnection();
+ const connection=withConnection||!connectionKnown?refreshConnection():Promise.resolve(!connectionReadError);
  if(running)return refreshPromise||Promise.resolve(false);running=true;const mine=generation,id=sessionLocal.id;
  refreshPromise=(async()=>{try{
   const b=await rpc('wai_bandeja',{p_sucursal:id});
