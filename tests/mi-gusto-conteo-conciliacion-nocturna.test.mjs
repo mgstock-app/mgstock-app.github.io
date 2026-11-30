@@ -41,11 +41,11 @@ test('Excepción 14/11 Munro: no altera el turno real, pero sirve como noche ant
  assert.match(sql,/p_day-1/);
  assert.doesNotMatch(sql,/update .*shifts set shift=/);
 });
-test('Mañana entrada no tiene Consumos pero los otros turnos siguen intactos',()=>{
- assert.match(main,/shift==='manana_entrada'\?'':extraTable\('consumption'/);
- assert.match(main,/shift==='manana_entrada'\?'':'<button type="button" data-gcm-nav-extras="consumption"/);
- assert.match(main,/if\(kind==='consumption'&&shift==='manana_entrada'\)return/);
- assert.match(main,/rec.shift==='manana_entrada'\?'':/);
+test('Los turnos de entrada no tienen Consumos pero las salidas siguen intactas',()=>{
+ assert.match(main,/isEntry\(shift\)\?'':extraTable\('consumption'/);
+ assert.match(main,/isEntry\(shift\)\?'':'<button type="button" data-gcm-nav-extras="consumption"/);
+ assert.match(main,/if\(kind==='consumption'&&isEntry\(shift\)\)return/);
+ assert.match(main,/isEntry\(rec.shift\)\?'':/);
  assert.match(main,/if\(hasConsumption\)write\('10 ESPACIOS DE CONSUMO'/);
 });
 test('Se resaltan productos en rojo y se priorizan empanadas y pizzas',()=>{

@@ -12,11 +12,15 @@ const activeLocal=()=>LOCALES.includes(api?.S?.local)?api.S.local:'munro';
 const localLabel=()=>activeLocal()==='torcuato'?'Don Torcuato':'Munro';
 const onlyMunroHistoricalCorrection=rec=>activeLocal()==='munro'&&rec?.day==='2026-11-14'&&rec?.shift==='manana_entrada';
 const SHIFTS=[['manana_entrada','Mañana · entrada'],['manana_salida','Mañana · salida'],['noche_salida','Noche · salida']];
+const TORCUATO_SHIFTS=[...SHIFTS.slice(0,2),['noche_entrada','Noche · entrada'],SHIFTS[2]];
+const shiftsFor=(date,local=activeLocal())=>local==='torcuato'&&date>='2026-11-30'?TORCUATO_SHIFTS:SHIFTS;
+const isEntry=turn=>turn==='manana_entrada'||turn==='noche_entrada';
 const RESPONSABLES=['Cami','Shuli','Tizi'];
 const RESPONSABLES_TORCUATO=['Cami','Caro','Gabi'];
 const responsables=()=>activeLocal()==='torcuato'?RESPONSABLES_TORCUATO:RESPONSABLES;
 /** Orden único del turno. El último cierre abre mañana entrada del siguiente día. */
-function nextTurn(date,turn){
+function nextTurn(date,turn,local=activeLocal()){
+ const SHIFTS=shiftsFor(date,local);
  const idx=SHIFTS.findIndex(x=>x[0]===turn);
  if(idx<0)throw Error('Turno de Conteo no válido');
  return idx===SHIFTS.length-1?{day:plusDays(date,1),shift:SHIFTS[0][0]}:
@@ -78,7 +82,7 @@ function readDrafts(){
   const today=arDay();
   if(Array.isArray(items))for(const item of items){
    if(!item||typeof item.key!=='string'||typeof item.day!=='string'||item.day>plusDays(today,1)||item.day<plusDays(today,-7))continue;
-   if(!SHIFTS.some(x=>x[0]===item.shift)||!item.pid||!['cell','decomiso'].includes(item.kind))continue;
+   if(!shiftsFor(item.day).some(x=>x[0]===item.shift)||!item.pid||!['cell','decomiso'].includes(item.kind))continue;
    pendingDrafts.set(item.key,item);
   }
  }catch(_){/* No interrumpir el conteo por un borrador local inválido. */}
@@ -151,10 +155,10 @@ async function refresh(){
   snapshot=value;overlayDrafts();error='';
   if(autoResumeTurn&&d===arDay()&&!ownerHistoryOnly()){
    autoResumeTurn=false;
-   const firstOpen=SHIFTS.find(([id])=>value.counts.find(row=>row.shift===id)?.status!=='finalizado');
+   const firstOpen=shiftsFor(d).find(([id])=>value.counts.find(row=>row.shift===id)?.status!=='finalizado');
    if(firstOpen)shift=firstOpen[0];
    else{
-    // Ya cerraron los 3 turnos del día: continuar con la entrada del día siguiente.
+    // Ya cerraron todos los turnos del día: continuar con la entrada del día siguiente.
     day=plusDays(d,1);shift=SHIFTS[0][0];snapshot=null;
    }
   }
@@ -172,7 +176,7 @@ async function loadHistory(){
   if(token!==historyToken||!historyMode||month!==historyMonth)return;
   if(!Array.isArray(rows))throw Error('No se pudo leer el historial.');
   // La dueña debe ver también los turnos abiertos: los permisos de edición se validan aparte.
-  historyRows=rows.filter(r=>r&&typeof r.day==='string'&&SHIFTS.some(s=>s[0]===r.shift)&&['borrador','finalizado'].includes(r.status));
+  historyRows=rows.filter(r=>r&&typeof r.day==='string'&&shiftsFor(r.day).some(s=>s[0]===r.shift)&&['borrador','finalizado'].includes(r.status));
   historyError='';
  }catch(e){
   if(token===historyToken)historyError=e.message||'No se pudo cargar el historial';
@@ -189,7 +193,7 @@ function dateTitle(iso){
  // Solo el texto visible en el historial y su PNG se identifica como Noche salida.
  function historyShiftLabel(rec){
   if(onlyMunroHistoricalCorrection(rec))return 'Noche · salida';
-  return SHIFTS.find(s=>s[0]===rec?.shift)?.[1]||rec?.shift||'';
+  return shiftsFor(rec?.day).find(s=>s[0]===rec?.shift)?.[1]||rec?.shift||'';
  }
  function groupedHistory(){
  const groups=new Map();
@@ -219,7 +223,7 @@ function historyListView(){
    '<span class="gcm-history-arrow" aria-hidden="true">'+(expanded?'⌃':'⌄')+'</span></button>'+
    (expanded?'<div class="gcm-history-shifts">'+(activeLocal()==='munro'&&date==='2026-11-14'
   ?[['manana_entrada','Noche · salida']]
-  :SHIFTS).map(([key,title])=>{
+  :shiftsFor(date)).map(([key,title])=>{
     const rec=records.get(key);
     return '<div class="gcm-history-shift"><span class="gcm-history-shift-name">Turno '+esc(title.replace(' · ',' '))+'</span>'+
     (rec?'<span class="gcm-history-status'+(rec.status==='finalizado'?' is-done':'')+'">'+(rec.status==='finalizado'?'Finalizado':ownerHistoryOnly()?'Turno abierto':'En curso')+'</span>'+
@@ -360,7 +364,7 @@ function historyA4Image(rec){
  const wasteCols=waste.length>27?4:waste.length>18?3:waste.length>9?2:1;
  const wasteRows=Math.ceil(waste.length/wasteCols);
  const wasteH=waste.length?55+wasteRows*27:0;
- const hasConsumption=rec.shift!=='manana_entrada';
+ const hasConsumption=!isEntry(rec.shift);
  const consH=hasConsumption?385:0,consY=H-93-consH-wasteH;
  rect(0,0,W,H,'#fff');rect(0,0,W,13,navy);
  write('MI GUSTO  ·  '+localLabel().toUpperCase(),M,70,22,navy,'700');
@@ -533,7 +537,7 @@ function historyCorrectionPanel(rec){
   const p=baseProduct?historicProduct(rec,baseProduct):null;
  // Las cantidades de un turno cerrado se corrigen por total del producto (sin vencimientos).
  const kinds=[['total','Cantidad total del producto'],['sin_stock','Sin stock (manual)'],['decomiso','Decomiso'],['responsable','Responsable'],
-  ...(rec.shift==='manana_entrada'?[]:[['consumption','Consumos']]),['waste','Desperdicios']];
+  ...(isEntry(rec.shift)?[]:[['consumption','Consumos']]),['waste','Desperdicios']];
  if(!kinds.some(([id])=>id===historyEditKind))historyEditKind='total';
  const kind=historyEditKind;
  const prev=kind==='decomiso'?rec.decomiso?.[p?.id]:null;
@@ -638,7 +642,7 @@ function historyDetailView(){
   // fila completa y distribuye sus numerosos productos en columnas legibles.
   historySummaryTable(rec)+
   historyCorrectionPanel(rec)+
-  (rec.shift==='manana_entrada'?'':'<details class="gcm-hd-consumption"><summary>Consumos <span>10 colaboradores</span></summary>'+
+  (isEntry(rec.shift)?'':'<details class="gcm-hd-consumption"><summary>Consumos <span>10 colaboradores</span></summary>'+
   '<div class="gcm-hd-consumption-body">'+historyExtraBlock('consumption','Consumos',rec)+'</div></details>')+
   (rec.waste_visible?'<details class="gcm-hd-consumption"><summary>Desperdicios</summary>'+
    '<div class="gcm-hd-consumption-body">'+historyExtraBlock('waste','Desperdicios',rec)+'</div></details>':'')+
@@ -814,14 +818,14 @@ function categorySidebar(names,products){
  '<aside class="gcm-category-nav" id="gcm-category-nav" aria-label="Navegar por categorías del conteo">'+
  '<div class="gcm-category-nav-head"><strong>Categorías</strong><button type="button" data-gcm-category-close aria-label="Plegar categorías" title="Plegar categorías" aria-controls="gcm-category-nav" aria-expanded="true"><span aria-hidden="true">▾</span></button></div>'+
  '<div class="gcm-category-nav-items">'+links+
- (shift==='manana_entrada'?'':'<button type="button" data-gcm-nav-extras="consumption">Consumo de Staff</button>')+
+ (isEntry(shift)?'':'<button type="button" data-gcm-nav-extras="consumption">Consumo de Staff</button>')+
  '<button type="button" data-gcm-nav-extras="waste">Desperdicios</button></div></aside>';
 }
 function expiryRuler(showDecomiso){
  const base=historyRecord?.day||day;
  const dates=Array.from({length:4},(_,i)=>'<span class="gcm-expiry-ruler-date"><b>Vto '+(i+1)+'</b><strong>'+esc(labelDay(plusDays(base,i)).slice(0,5))+'</strong></span>').join('');
  // Es el turno real abierto por el servidor; esta etiqueta no permite cambiar de planilla.
- const turno=SHIFTS.find(([id])=>id===shift)?.[1]||'Turno sin identificar';
+ const turno=shiftsFor(day).find(([id])=>id===shift)?.[1]||'Turno sin identificar';
  return '<div class="gcm-expiry-ruler" aria-label="Vencimientos y fechas fijos durante el conteo">'+
  '<div class="gcm-expiry-shift" aria-hidden="true"><span>Planilla activa</span><strong>'+esc(turno)+'</strong></div>'+
  '<div class="gcm-expiry-ruler-scroll" role="region" aria-label="Fechas y vencimientos, desplazamiento horizontal" tabindex="0">'+
@@ -958,7 +962,7 @@ function sectionTable(name,items,canWrite,canCatalog,canConfig,showDecomiso,canM
  '</dialog>':'')+
  (canConfig?'<div class="gcm-product-add-bar">'+
  '<button type="button" class="gcm-add-product-trigger" data-gcm-add-product-open="'+esc(name)+'" aria-haspopup="dialog">+ Agregar producto</button>'+
- '<span>El producto aparecerá en los tres turnos.</span></div>'+
+ '<span>El producto aparecerá en todos los turnos.</span></div>'+
  '<dialog class="gcm-add-product-dialog" aria-label="Agregar producto en '+esc(name)+'">'+
  '<div class="gcm-product-dialog-heading"><strong>Agregar producto</strong><span>Categoría: '+esc(name)+'</span></div>'+
  '<label class="gcm-add-product-field">Nombre del producto'+
@@ -970,7 +974,7 @@ function sectionTable(name,items,canWrite,canCatalog,canConfig,showDecomiso,canM
  '</select></label>'+
  '<label class="gcm-add-product-field" data-gcm-new-product-pack-wrap'+(!/EMPANADA/i.test(name)?' hidden':'')+'>Unidades por caja/pack cerrado'+
  '<input data-gcm-new-product-pack-units type="number" inputmode="numeric" step="1" min="1" max="1000" value="'+(/EMPANADA/i.test(name)?'30':'12')+'"></label>'+
- '<p class="gcm-add-product-help">Se agregará en esta categoría, para los tres turnos. No modifica conteos anteriores.</p>'+
+ '<p class="gcm-add-product-help">Se agregará en esta categoría, para todos los turnos. No modifica conteos anteriores.</p>'+
  '<p class="gcm-add-product-error" role="alert" aria-live="polite" data-gcm-add-product-error></p>'+
  '<div class="gcm-add-product-actions"><button type="button" data-gcm-add-product-save>Guardar producto</button>'+
  '<button type="button" data-gcm-add-product-cancel>Cancelar</button></div></dialog>':'')+
@@ -1012,7 +1016,7 @@ function extrasList(kind){
  return {rec,vals};
 }
 function saveExtraList(kind,vals){
- if(!['consumption','waste'].includes(kind)||!Array.isArray(vals)||vals.length>60||kind==='consumption'&&shift==='manana_entrada')return;
+ if(!['consumption','waste'].includes(kind)||!Array.isArray(vals)||vals.length>60||kind==='consumption'&&isEntry(shift))return;
  const rec=draftRecord();if(!rec)return;
  if(kind==='waste'&&!rec.waste_visible)return;
  const safe=vals.map(x=>({name:String(x?.name||'').slice(0,90),value:String(x?.value||'').slice(0,90)}));
@@ -1106,7 +1110,7 @@ function view(){
   list.some(p=>p.section===name&&morning()?.row(p.id)?.different));
  const showWaste=!!rec.waste_visible;
  // El turno depende del estado real, nunca de la hora del dispositivo.
- const turnoVisible=snapshot?(SHIFTS.find(([id])=>id===shift)?.[1]||'Turno no identificado'):'Verificando turno…';
+ const turnoVisible=snapshot?(shiftsFor(day).find(([id])=>id===shift)?.[1]||'Turno no identificado'):'Verificando turno…';
  return '<div class="gcm-page gcm-count-screen'+(categoriasPlegadas?' is-category-nav-collapsed':'')+'">'+conteoHistorialNav('conteo')+
  '<header class="gcm-header gcm-header-compact"><div class="gcm-header-title"><span class="gcm-eyebrow">MI GUSTO · '+esc(localLabel().toUpperCase())+'</span><h2>Conteo</h2></div>'+
  '<div class="gcm-header-fields gcm-header-fields-compact" aria-label="Datos del conteo"><div class="gcm-field-local"><span>Local</span><strong>'+esc(localLabel())+'</strong></div>'+
@@ -1132,7 +1136,7 @@ function view(){
  '<span>Las categorías son propias de '+esc(localLabel())+'.</span></div>'+
  '<dialog class="gcm-category-editor-dialog" aria-label="Crear o cambiar nombre de categoría">'+
  '<h3 data-gcm-category-editor-title>Agregar categoría</h3>'+
- '<p data-gcm-category-editor-note>La categoría aparecerá en los tres turnos, sin productos cargados.</p>'+
+ '<p data-gcm-category-editor-note>La categoría aparecerá en todos los turnos, sin productos cargados.</p>'+
  '<label>Nombre de la categoría<input type="text" maxlength="70" minlength="3" autocomplete="off" data-gcm-category-editor-name placeholder="Ej.: POSTRES" required></label>'+
  '<p class="gcm-category-editor-error" role="alert" data-gcm-category-editor-error aria-live="polite"></p>'+
  '<div class="gcm-category-editor-actions"><button type="button" data-gcm-category-editor-save>Guardar</button>'+
@@ -1152,7 +1156,7 @@ function view(){
  (!canWrite?' disabled':'')+'><span>Mostrar Desperdicios</span></label>'+
  (showWaste?'<span>Habilitado para este turno</span>':'<span>Opcional · se muestra solo al activarlo</span>')+'</div>'+
  '<div class="gcm-bottom'+(showWaste?'':' gcm-bottom-single')+'">'+
- (shift==='manana_entrada'?'':extraTable('consumption','CONSUMO','Colaborador','Consumo',rec,canWrite))+
+ (isEntry(shift)?'':extraTable('consumption','CONSUMO','Colaborador','Consumo',rec,canWrite))+
  (showWaste?extraTable('waste','DESPERDICIOS','Producto','Cantidad',rec,canWrite):'')+'</div>'+
  (!historyRecord?'<div class="gcm-actions" id="gcm-cierre"><button type="button" data-gcm-manual-save>Guardar conteo</button><button type="button" data-gcm-refresh>Actualizar</button>'+
  (!closed()?'<div class="gcm-finalize-controls"><label class="gcm-finalize-responsable" for="gcm-responsable"><span>Gerente responsable</span><select id="gcm-responsable"'+(!canWrite?' disabled':'')+' required><option value="">Seleccionar gerente</option>'+
@@ -1204,7 +1208,7 @@ function saveCell(p,i,newCell){
 const productById=id=>snapshot?.products?.find(p=>p.id===id&&p.active);
 function updateExtra(input){
  const kind=input.dataset.gcmExtra,idx=Number(input.dataset.row),field=input.dataset.field;
- if(kind==='consumption'&&shift==='manana_entrada')return;
+ if(kind==='consumption'&&isEntry(shift))return;
  if(!['consumption','waste'].includes(kind)||!['name','value'].includes(field)||idx<0||idx>=60)return;
  const data=extrasList(kind);if(!data||kind==='waste'&&!data.rec.waste_visible)return;
  const vals=data.vals;
@@ -1361,7 +1365,7 @@ document.addEventListener('click',async e=>{
   if(title)title.textContent=oldName?'Cambiar nombre de categoría':'Agregar categoría';
   if(note)note.textContent=oldName?
    'Se actualizará el nombre para todos los productos de esta categoría en '+localLabel()+'. Las cantidades e historiales se conservan.':
-   'La nueva categoría aparecerá vacía en los tres turnos de '+localLabel()+'.';
+   'La nueva categoría aparecerá vacía en todos los turnos de '+localLabel()+'.';
   if(input)input.value=oldName;
   if(status)status.textContent='';
   dialog.showModal();
@@ -1854,8 +1858,8 @@ document.addEventListener('click',async e=>{
  if(el.hasAttribute('data-gcm-finalize')){
   if(!editable()||closed()||!snapshot||finishing)return;
   const currentDay=day,currentShift=shift,following=nextTurn(currentDay,currentShift);
-  const currentName=SHIFTS.find(x=>x[0]===currentShift)?.[1]||currentShift;
-  const nextName=SHIFTS.find(x=>x[0]===following.shift)?.[1]||following.shift;
+  const currentName=shiftsFor(currentDay).find(x=>x[0]===currentShift)?.[1]||currentShift;
+  const nextName=shiftsFor(following.day).find(x=>x[0]===following.shift)?.[1]||following.shift;
   if(currentShift==='manana_entrada'){
    el.disabled=true;el.textContent='Comparando con la noche…';
    try{
@@ -2077,5 +2081,5 @@ document.addEventListener('change',async e=>{
  if(isDecomp)void saveDecomiso(p,cell);else void saveCell(p,i,cell);
  api.render();
 });
-window.GestLokMunroConteo=Object.freeze({attach,view,subscribe,reset,permitido:allowed,_test:{marks,plusDays,labelDay,nextTurn,historyShiftLabel}});
+window.GestLokMunroConteo=Object.freeze({attach,view,subscribe,reset,permitido:allowed,_test:{marks,plusDays,labelDay,nextTurn,historyShiftLabel,shiftsFor}});
 })();
