@@ -163,3 +163,28 @@ test('la actualización espera QR y operaciones en curso, pausa nuevas consultas
  assert.equal(paused,true);assert.equal(calls,1);
  await s.close();assert.equal(closed,true);
 });
+
+test('después del QR y restartRequired abre otro socket con credenciales guardadas y confirma sin otra orden',async()=>{
+ const reports=[],starts=[];
+ let event,finishSave;
+ const saved=new Promise(resolve=>{finishSave=resolve;});
+ const number='+5491100000001';
+ const s=createSession({id:'qr-pair',number,immediate:true,exchange:async p=>{reports.push(p);return {habilitada:true,numero:number,revision:'r',orden:'reconectar'};},transport:async({reset,onEvent})=>{
+  const first=starts.length===0;starts.push(reset);event=onEvent;
+  return {close:async()=>{if(first)await saved;},verify:async()=>true};
+ }});
+ await s.tick();
+ event({type:'qr',qr:'fake-transport-qr-1234567890'});
+ await new Promise(resolve=>setImmediate(resolve));
+ event({type:'close',retryable:true,restartRequired:true});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(s.state(),'reconectando');assert.equal(reports.at(-1).p_estado,'reconectando');
+ assert.deepEqual(starts,[false],'esperar persistencia antes de abrir otro socket');
+ finishSave();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(starts,[false,false],'reabre sin forzar nuevo QR ni resetear credenciales');
+ event({type:'open',number});await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(reports.at(-1).p_estado,'conectado');
+ assert.equal(reports.at(-1).p_numero,number);
+ await s.close();
+});
