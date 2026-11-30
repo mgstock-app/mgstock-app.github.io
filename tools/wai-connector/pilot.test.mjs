@@ -235,3 +235,24 @@ test('un voto directo de carta no espera un mapeo remoto LID; el fallback aún f
  await engine.tick('rev');await engine.receive(vote('vote1'));await engine.tick('rev');assert.equal(lookups,0);assert.deepEqual(votes,['menu_mas']);
  fallback=true;await engine.receive(vote('vote2'));await engine.tick('rev');assert.ok(lookups>0);assert.deepEqual(votes,['menu_mas','menu_mas']);
 });
+
+test('refleja un mensaje del teléfono y la confirmación de entrega sin esperar otro heartbeat',async()=>{
+ const t=Date.now(),seen=[];let pendingJob=null,phoneReceived,receiptReceived;
+ const phoneDone=new Promise(r=>{phoneReceived=r}),receiptDone=new Promise(r=>{receiptReceived=r});
+ const engine=pilotTransport({immediate:true,now:()=>t,active:()=>true,socket:{sendMessage:async()=>({key:{id:'WA-FAST'}})},rpc:async(_name,a)=>{
+  if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',creado_at:new Date(t-60000).toISOString(),vence_at:new Date(t+60000).toISOString()};
+  if(a.p_accion==='recibir_salida'){seen.push(a.p_evento);phoneReceived();return {ok:true};}
+  if(a.p_accion==='tomar'){const j=pendingJob;pendingJob=null;return j;}
+  if(a.p_accion==='resultado')return {ok:true};
+  if(a.p_accion==='entrega'){seen.push(a.p_evento);receiptReceived();return {ok:true};}
+ }});
+ await engine.tick('rev');
+ await engine.receive({type:'notify',messages:[{key:{remoteJid:jid,id:'PHONE-FAST',fromMe:true},message:{conversation:'Texto desde el teléfono'},messageTimestamp:Math.floor(t/1000)}]});
+ await Promise.race([phoneDone,new Promise((_,rej)=>setTimeout(()=>rej(Error('El teléfono esperó el heartbeat')),500))]);
+ while(!engine.idle())await new Promise(r=>setImmediate(r));
+ pendingJob={id:'m',jid,texto:'Manual'};await engine.tick('rev');
+ while(!engine.idle())await new Promise(r=>setImmediate(r));
+ await engine.receipt([{key:{id:'WA-FAST',remoteJid:jid,fromMe:true},update:{status:3}}]);
+ await Promise.race([receiptDone,new Promise((_,rej)=>setTimeout(()=>rej(Error('La confirmación esperó el heartbeat')),500))]);
+ assert.deepEqual(seen,['PHONE-FAST','WA-FAST']);
+});

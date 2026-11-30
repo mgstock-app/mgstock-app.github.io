@@ -84,9 +84,12 @@ function transportFor(s){
   const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
   const pilot=config.enableTestMessages===true?multiPilotTransport({rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:asset=>loadMenuImage(asset,{environment:config.entorno}),receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   if(pilot){sock.ev.on('messages.upsert',pilot.receive);sock.ev.on('messages.update',pilot.receipt);sock.ev.on('contacts.upsert',pilot.contacts);sock.ev.on('contacts.update',pilot.contacts);}
+  // Manual outbox wake is separate from verified connection/lease heartbeats.
+  const pendingTimer=pilot?setInterval(()=>void pilot.checkPending(),1250):null;
+  pendingTimer?.unref?.();
   const close=()=>{
    if(closing)return closing;
-   ended=true;verified=false;pilot?.reset();
+   ended=true;verified=false;if(pendingTimer)clearInterval(pendingTimer);pilot?.reset();
    closing=Promise.resolve().then(async()=>{
     try{sock.end(undefined);}finally{await save.catch(()=>{});}
    });
