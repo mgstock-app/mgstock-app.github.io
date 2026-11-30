@@ -1232,10 +1232,11 @@ function openDrawer(kind,section=''){
   const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
   if(admin)tab('Estadísticas',h=>void renderWaiStatistics(h));
-  const withAccount=admin&&!trialEnvironment();
-  const sync=tab('Sincronización y descarga',h=>{const a=node('div'),b=node('div');h.append(a,b);void renderBackupSettings(a,sessionLocal.id);if(withAccount){b.append(node('h2',{class:'wai-account-title'},'Mi cuenta'));const c=node('div');b.append(c);void window.GestlokLocalAccess.renderContact(c,sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')});}});
+  const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
+  // Mi cuenta: la ven la administradora y cada usuario del local (usuario, WhatsApp vinculado y cambio de contraseña).
+  const account=!trialEnvironment()?tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact((h.classList.add('wai-account-host'),h),sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')})):null;
   drawerBody.append(tabs,slot);
-  (section==='sincronizacion'||section==='cuenta'&&withAccount?sync:bot||menu).click();
+  (section==='sincronizacion'?sync:section==='cuenta'&&account?account:bot||menu).click();
  }
  else{renderConnection();void refreshConnection();}
 }

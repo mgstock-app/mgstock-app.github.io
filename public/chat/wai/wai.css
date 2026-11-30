@@ -439,3 +439,5 @@ a{color:#087a98}
 .wai-subtabs .btn{padding:7px 13px;font-size:14px;border-radius:999px}
 .wai-account-title{margin-top:28px;padding-top:18px;border-top:1px solid #dde7ed}
 @media(max-width:640px){.wai-subtabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch}.wai-subtabs>*{flex:0 0 auto;white-space:nowrap}}
+.wai-account-summary{display:grid;gap:6px;background:#f5f9fb;border:1px solid #dde7ed;border-radius:12px;padding:12px 14px;margin:6px 0 14px}.wai-account-summary p{margin:0}
+.wai-account-host{padding:4px 0 16px}.wai-account-host label{display:grid;gap:5px;margin:10px 0;font-weight:600}.wai-account-host input{width:100%;min-width:0;border:1px solid #ccdae4;border-radius:10px;padding:11px;background:#fff;font-weight:400}.wai-account-host .btn{margin:4px 6px 4px 0}.wai-account-host h3{margin:22px 0 4px}
