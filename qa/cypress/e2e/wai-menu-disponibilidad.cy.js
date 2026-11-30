@@ -55,7 +55,7 @@ describe('WAI · Menú y disponibilidad',()=>{
  it('usuario sin edición (#698): Herramientas con Menú, excluidos y descarga separada',()=>{
   cy.viewport(375,850);openMenu();
   cy.contains('button','Configuración del local').should('not.exist');
-  for(const label of ['Precios y carta','Datos del local','Bot y mensajes','Atención WAI','Botones y respuestas','Personalizar asistente'])cy.contains('.wai-config-tabs button',label).should('not.exist');
+  for(const label of ['Precios y carta','Datos del local','Bot y mensajes','Atención WAI','Botones y respuestas','Editor del bot','Personalizar asistente'])cy.contains('.wai-config-tabs button',label).should('not.exist');
   cy.contains('.wai-config-tabs button','Números excluidos').should('be.visible');
   cy.contains('button','Sincronización').click();
   cy.contains('a','Acceso directo (.html)').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
