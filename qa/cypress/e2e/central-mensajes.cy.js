@@ -1,9 +1,9 @@
 /* global Cypress, describe, it, cy */
-// Central de mensajes (GESTLOK Chat) dentro de GESTLOK, en lugar de Pedidos WhatsApp. Solo datos ficticios.
+// Solo datos ficticios: los escenarios de Central activa usan otra empresa con locales homónimos.
 const setup=(email,width=390,opciones={})=>{
  cy.viewport(width,844);
  cy.task('mockSupabase').then(fake=>{
-   cy.intercept('GET','**/vendor/supabase.js',{statusCode:200,headers:{'content-type':'application/javascript'},body:fake}).as('mock');
+   cy.intercept('GET','**/vendor/supabase.js',{statusCode:200,headers:{'content-type':'application/javascript'},body:opciones.miGusto||opciones.panel?fake:fake.replaceAll('cb0dc04a-9a13-434f-a3d0-47f1d8f39670','a1111111-1111-4111-8111-111111111111')}).as('mock');
  });
  cy.intercept('**/*.supabase.co/**',{forceNetworkError:true});
  cy.visit('/login/');cy.wait('@mock');
@@ -127,9 +127,23 @@ describe('GESTLOK · Central de mensajes de cada local',()=>{
   cy.get('#snav button[data-go="pedidos-clientes"]').should('not.exist');
  });
 
- it('en el celular la Central está en Más para Munro',()=>{
+ it('en el celular la Central está en Más para un Munro de otra empresa',()=>{
   setup('gerente.munro@example.com',390);
   cy.get('#gestlok-mobile-dock [data-dock="more"]',{timeout:15000}).click();
   cy.get('#gestlok-mobile-sheet').should('contain.text','Central de mensajes').and('not.contain.text','WhatsApp');
  });
+ for(const [local,email] of [['Munro','gerente.munro@example.com'],['Torcuato','gerente.torcuato@example.com']]){
+  for(const width of [390,1280])it('Mi Gusto '+local+' sin Central de mensajes a '+width+'px',()=>{
+   setup(email,width,{miGusto:true});
+   cy.get('#snav button[data-go="inicio"]',{timeout:15000}).should('exist');
+   cy.get('#snav button[data-go="cierre-online"]').should('exist');
+   cy.get('[data-go="pedidos-clientes"], [data-gcc-quick-count], .gcc-panel, #mgp-global-alert').should('not.exist');
+   cy.get('#view').should('not.contain.text','Central de mensajes');
+   if(width===390){
+    cy.get('#gestlok-mobile-dock [data-dock="pedidos"]').should('not.exist');
+    cy.get('#gestlok-mobile-dock [data-dock="more"]').click();
+    cy.get('#gestlok-mobile-sheet').should('not.contain.text','Central de mensajes');
+   }
+  });
+ }
 });
