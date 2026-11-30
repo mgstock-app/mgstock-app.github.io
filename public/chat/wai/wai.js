@@ -1220,22 +1220,22 @@ function openDrawer(kind,section=''){
    show(h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id,{soloVinculacion:true,onConnect:()=>openDrawer('conexion')}));
    return;
   }
-  if(admin)tab('Datos del local',panel('ajustes'));
-  const attention=admin?tab('Atención WAI',h=>void renderAttentionSettings(h)):null;
-  const menu=tab('Menú',h=>void renderMenuSettings(h));
-  if(admin){
-   tab('Catálogo y promociones',panel('carta'));
-   tab('Precios y carta',h=>void renderPriceSettings(h));
-   tab('Bot y mensajes',panel('mensajes'));
-   tab('Botones y respuestas',h=>void renderCartaEditor(h));
-   tab('Editor del bot',h=>void renderWaiAutogestion(h));
-   tab('Estadísticas',h=>void renderWaiStatistics(h));
-  }
+  // Panel ordenado (30/11): 6 pestañas; cada tema en un solo lugar, con secciones internas.
+  const group=items=>h=>{
+   const nav=node('div',{class:'wai-subtabs',role:'group','aria-label':'Secciones'}),body=node('div',{class:'wai-subtab-body'});
+   const open=i=>{settingsPanel?.destruir();settingsPanel=null;const sub=node('div');body.replaceChildren(sub);[...nav.children].forEach((b,j)=>{b.classList.toggle('primary',j===i);b.setAttribute('aria-pressed',String(j===i));});items[i][1](sub);};
+   nav.append(...items.map(([label],i)=>button(label,()=>open(i),'btn wai-subtab',{'aria-pressed':'false'})));
+   h.append(nav,body);open(0);
+  };
+  if(admin)tab('Local',panel('ajustes'));
+  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')]])):null;
+  const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
-  const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
-  const account=admin&&!trialEnvironment()?tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact(h,sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')})):null;
+  if(admin)tab('Estadísticas',h=>void renderWaiStatistics(h));
+  const withAccount=admin&&!trialEnvironment();
+  const sync=tab('Sincronización y descarga',h=>{const a=node('div'),b=node('div');h.append(a,b);void renderBackupSettings(a,sessionLocal.id);if(withAccount){b.append(node('h2',{class:'wai-account-title'},'Mi cuenta'));const c=node('div');b.append(c);void window.GestlokLocalAccess.renderContact(c,sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')});}});
   drawerBody.append(tabs,slot);
-  (section==='sincronizacion'?sync:section==='cuenta'&&account?account:attention||menu).click();
+  (section==='sincronizacion'||section==='cuenta'&&withAccount?sync:bot||menu).click();
  }
  else{renderConnection();void refreshConnection();}
 }
@@ -1784,14 +1784,14 @@ async function renderAttentionSettings(host){
    box.append(node('label',{},'Texto de opción',label),node('label',{class:'wai-check'},person,'Derivar a una persona'),node('label',{},'Respuesta automática',answer),photo.view,button('Subir orden',()=>{const i=fields.indexOf(f);if(i>0){[fields[i-1],fields[i]]=[fields[i],fields[i-1]];items.replaceChildren(...fields.map(x=>x.box));}},'btn'),button('Bajar orden',()=>{const i=fields.indexOf(f);if(i<fields.length-1){[fields[i+1],fields[i]]=[fields[i],fields[i+1]];items.replaceChildren(...fields.map(x=>x.box));}},'btn'),remove);items.append(box);
   };
   for(const o of data.opciones||[])row(o);
-  const submit=node('button',{class:'btn primary',type:'submit'},'Guardar atención');
+  const submit=node('button',{class:'btn primary',type:'submit'},'Guardar asistente y pedidos');
   const form=node('form',{class:'wai-settings',onsubmit:async e=>{
    e.preventDefault();if(fields.some(f=>f.photo.busy())){status.textContent='Esperá a que termine la carga de fotos.';return;}submit.disabled=true;status.textContent='Guardando…';
    try{
     const config={pregunta:title.value.trim(),bienvenida_auto:auto.checked,pedidos:orders.checked,agente_activo:agent.checked,seguimiento_min:Number(follow.value),cierre_auto:closeAuto.checked,cierre_min:Number(closeMinutes.value),opciones:fields.map(f=>({label:f.label.value.trim(),respuesta:f.answer.value.trim(),humano:f.person.checked,imagen_url:f.person.checked?'':f.photo.value()}))};
     await rpc('wai_atencion_config',{p_sucursal:local,p_config:config});if(me===generation&&host.waiSettings===identity){status.textContent='Configuración guardada para este local.';void refresh();}
    }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
-  }},node('h2',{},'Atención del comercio'),node('p',{class:'hint'},'Estas opciones sirven para productos, servicios, reservas o consultas. Cada local define su propia atención.'),node('label',{},'Pregunta o bienvenida',title),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Envía opciones seleccionables dentro de WhatsApp.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'La invitación opcional a reseñar se envía según el momento elegido en Personalizar asistente. La conversación queda abierta para reclamos y consultas durante 4 horas. El cliente puede hacer otro pedido o reportar un problema. Los reclamos pendientes no se cierran automáticamente. No se envían encuestas de entrega y el historial se conserva.'),node('h3',{},'Opciones personalizadas de WhatsApp'),node('label',{class:'wai-check'},auto,'Enviar menú personalizado al inicio si el asistente está desactivado'),node('p',{class:'hint'},'Prueba con selección nativa por encuesta. Elegí respuesta automática configurada o atención humana. No requiere IA paga.'),items,button('+ Agregar opción',add,'btn'),submit,status);
+  }},node('h2',{},'Asistente y pedidos'),node('p',{class:'hint'},'La bienvenida, los menús, los botones y sus respuestas se editan en Bot → Bienvenida y menús.'),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Si lo apagás, el bot solo envía la bienvenida y sus botones; el resto lo atiende una persona.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'El chat del cliente termina con el aviso de Listo para retirar o En camino (con la invitación a la reseña, si está activa). Después tiene 4 horas para volver con Tuve un problema, otro pedido o hablar con una persona. Ustedes cierran el pedido con «Finalizar pedido», sin aviso al cliente. Los reclamos pendientes no se cierran solos y el historial se conserva.'),submit,status);
   host.replaceChildren(form);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
