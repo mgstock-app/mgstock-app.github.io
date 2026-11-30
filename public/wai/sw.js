@@ -13,7 +13,7 @@ self.addEventListener('push',e=>{
  let d={};try{d=e.data?e.data.json():{};}catch{}
  const slug=typeof d.view==='string'&&(/^[a-z0-9]+(-[a-z0-9]+)*$/).test(d.view)&&d.view.length<=60?d.view:null;
  const title=String(d.title||'GESTLOK WAI · Pedido para confirmar').slice(0,90),body=String(d.body||'Abrí WAI para revisarlo.').slice(0,180);
- e.waitUntil(self.registration.showNotification(title,{body,tag:String(d.tag||'gestlok-wai-pedido').slice(0,80),icon:'/chat/gestlok-monograma.svg',badge:'/icons/gestlok-favicon-v2-32.png',renotify:true,data:{local:slug}}));
+ e.waitUntil(self.registration.showNotification(title,{body,tag:String(d.tag||'gestlok-wai-pedido').slice(0,80),icon:'/chat/gestlok-monograma.svg',badge:'/icons/gestlok-favicon-v2-32.png',renotify:true,requireInteraction:true,data:{local:slug}}));
 });
 
 self.addEventListener('notificationclick',e=>{
