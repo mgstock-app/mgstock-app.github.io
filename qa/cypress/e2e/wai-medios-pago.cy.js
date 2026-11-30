@@ -7,7 +7,7 @@ window.supabase={createClient(){return {auth:{getUser:async()=>({data:{user:{id:
  const id=a?.p_sucursal||current();
  if(n==='gestlok_chat_panel_config')return {data:structuredClone(window.payConfigs[id])};
  if(n==='gestlok_chat_panel_config_guardar'){window.payCalls.push(structuredClone(a));Object.assign(window.payConfigs[id],a.p_config,{version:a.p_version+1});return {data:{ok:true,version:a.p_version+1}};}
- return {data:({gestlok_chat_wai_portal_inicio:{administradora:false,locales:[{id:current(),slug:current(),nombre:'Local ficticio',empresa:'Empresa ficticia',nivel:'configurar'}],piloto_disponible:true},gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:[]},gestlok_chat_panel_catalogo:{categorias:[],productos:[]}})[n]};
+ return {data:({gestlok_chat_wai_portal_inicio:{administradora:true,locales:[{id:current(),slug:current(),nombre:'Local ficticio',empresa:'Empresa ficticia',nivel:'configurar'}],piloto_disponible:true},gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:[]},gestlok_chat_panel_catalogo:{categorias:[],productos:[]}})[n]};
 }}}};
 `;
 describe('WAI · medios de pago por local y modalidad',()=>{
@@ -15,7 +15,7 @@ describe('WAI · medios de pago por local y modalidad',()=>{
   cy.viewport(width,850);
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
   cy.visit('/wai/?local=local-uno');
-  cy.get('[aria-label="Configuración del local"]').click();
+  cy.get('button[aria-label="Configuración del local"]').click();
   cy.contains('button','Datos del local').click();
   const editor=modo=>cy.get('.wai-pagos-editor[data-modalidad="'+modo+'"]',{includeShadowDom:true});
   editor('retiro').find('input[aria-label="Nombre del medio 1 · retiro"]').clear().type('Contado');

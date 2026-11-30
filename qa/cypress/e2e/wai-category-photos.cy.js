@@ -29,7 +29,7 @@ rpc:async(name,args)=>{
   return {data:JSON.parse(JSON.stringify(window.mockCarta))};
  }
  return {data:({
-  gestlok_chat_wai_portal_inicio:{locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa de ensayo',nivel:'configurar'}],piloto_disponible:true},
+  gestlok_chat_wai_portal_inicio:{administradora:true,locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa de ensayo',nivel:'configurar'}],piloto_disponible:true},
   gestlok_chat_wai_conexiones:[{id:'linea',estado:'conectado'}],gestlok_chat_wai_bandeja:{chats:[]}
  })[name]};
 }}}};`;

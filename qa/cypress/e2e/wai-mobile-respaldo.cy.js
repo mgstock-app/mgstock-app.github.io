@@ -17,7 +17,7 @@ describe('WAI · respaldo de Windows y Android y gestión iOS',()=>{
   cy.viewport(375,850);
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
   cy.visit('/wai/?local=mi-gusto-munro');
-  cy.get('[aria-label="Configuración del local"]').click();
+  cy.get('button[aria-label="Herramientas del local"]').click();
   cy.contains('button','Sincronización y descarga').click();
   cy.contains('iPhone / iPad · App de gestión').should('be.visible');
   cy.contains('iOS no permite un servidor continuo').should('be.visible');
