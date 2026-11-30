@@ -12,7 +12,13 @@ const node=(tag,attrs={},...children)=>{
  n.append(...children.filter(x=>x!==null));return n;
 };
 const btn=(text,fn,cls='outline')=>node('button',{type:'button',class:cls,text,click:fn});
-const errorPage=msg=>$('app').replaceChildren(node('div',{class:'empty'},node('h2',{text:'Carta no disponible'}),node('p',{text:msg})));
+const errorPage=(msg,numero)=>{
+ // QA U6: si la carta venció, un toque vuelve a WhatsApp con el pedido de otra carta ya escrito.
+ const tel=String(numero||'').replace(/\D/g,''),movil=/android|iphone|ipad|ipod/i.test(navigator.userAgent);
+ const href=/^[1-9]\d{7,14}$/.test(tel)?'https://wa.me/'+tel+'?text='+encodeURIComponent('Hola, quiero ver la carta'):movil?'whatsapp://':null;
+ $('app').replaceChildren(node('div',{class:'empty'},node('h2',{text:'Carta no disponible'}),node('p',{text:msg}),
+  href?node('a',{class:'primary wa-volver',href,rel:'noopener noreferrer',text:/^[1-9]/.test(tel)?'Pedir otra carta por WhatsApp':'Volver a WhatsApp'}):null));
+};
 const rpc=async(name,data)=>{
  const res=await fetch(cfg.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:cfg.key,Authorization:'Bearer '+cfg.key,'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',referrerPolicy:'no-referrer'});
  if(!res.ok) throw Error('No pudimos conectar. Reintentá.');
@@ -128,5 +134,5 @@ function showPrepared(){
  const isTrial=cfg?.url==='https://irqeitzbfyerxcrogkyh.supabase.co'&&['prueba','testing'].includes(cfg.entorno);
  const isProduction=cfg?.url==='https://vgsepaaewbctjsjcpeta.supabase.co'&&(!cfg.entorno||cfg.entorno==='produccion');
  if((!isTrial&&!isProduction)||!/^[-a-f0-9]{36}$/i.test(token)){errorPage('Abrí el acceso que te envió el comercio por WhatsApp.');return;}
- try{menu=await rpc('gestlok_chat_wai_menu',{p_token:token});if(!menu.ok){errorPage(menu.error);return;}if(!menu.productos?.length){errorPage('No hay productos disponibles. Consultá al local.');return;}$('local').textContent=menu.local||'Carta interactiva';render();}catch(e){errorPage(e.message||'Revisá la conexión y recargá.');}
+ try{menu=await rpc('gestlok_chat_wai_menu',{p_token:token});if(!menu.ok){errorPage(menu.error,menu.whatsapp);return;}if(!menu.productos?.length){errorPage('No hay productos disponibles. Consultá al local.');return;}$('local').textContent=menu.local||'Carta interactiva';render();}catch(e){errorPage(e.message||'Revisá la conexión y recargá.');}
 })();

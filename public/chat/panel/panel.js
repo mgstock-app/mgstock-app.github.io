@@ -9,8 +9,8 @@
   const CFG = window.GESTLOK_CHAT_CONFIG || {
     url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
     key: (window.SPM_CONFIG && window.SPM_CONFIG.key) || ''};
-  const VERSION_CSS = '20261128accesos2';
-  const WAI_VERSION_CSS = '20261129pagos1';
+  const VERSION_CSS = '20261130qa1';
+  const WAI_VERSION_CSS = '20261130qa1';
   const el = (tag, props = {}, ...hijos) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -909,7 +909,8 @@
     const area = (valor, max, filas, ph) => { const t = el('textarea', {rows: String(filas), maxlength: String(max), placeholder: ph || '', disabled: !editable}); t.value = valor || ''; return t; };
     const activa = el('input', {type: 'checkbox', checked: a.ia_activa !== false, disabled: !editable});
     const nombre = el('input', {type: 'text', maxlength: '40', placeholder: 'Ej.: Sofi', disabled: !editable}); nombre.value = a.ia_nombre || '';
-    const bienvenida = area(a.bienvenida, 500, 3, 'Le damos la bienvenida a ' + a.empresa + ' ' + a.nombre + '.');
+    const nombreLocal = String(a.nombre || '').toLowerCase().startsWith(String(a.empresa || '').toLowerCase()) ? a.nombre : [a.empresa, a.nombre].filter(Boolean).join(' ');
+    const bienvenida = area(a.bienvenida, 500, 3, 'Le damos la bienvenida a ' + nombreLocal + '.');
     const instrucciones = area(a.ia_instrucciones, 2000, 5, 'Ej.: Tratá de vos. Ofrecé un complemento cuando pidan el producto principal. Si preguntan por algo especial, deciles que llamen al local.');
     const info = area(a.ia_info, 4000, 6, 'Ej.: Tiempo de preparación: 30 a 40 minutos. Hay opciones sin TACC: … Promos de la semana: … Formas de retiro y garantía: …');
     const campos = {};
@@ -974,6 +975,8 @@
         aviso('Mensajes guardados'); if(vigente())verMensajes();
       } catch (err) { aviso(err.message, true); }
     }},
+    WAI_SLUG ? el('section', {class: 'bloque'}, el('h3', {text: 'Bienvenida y asistente'}),
+      el('p', {class: 'nota', text: 'En GESTLOK WAI la bienvenida, los menús y sus botones se editan solo en Bot → Bienvenida y menús. El asistente de WhatsApp es el de Bot → Asistente y pedidos: responde sin IA paga, así que no genera costos por mensaje.'})) :
     el('section', {class: 'bloque'}, el('h3', {text: 'Asistente con inteligencia artificial'}),
       el('label', {class: 'check'}, activa, ' Responder con IA (si se apaga, responde el asistente guiado)'),
       campo('Nombre del asistente (opcional)', nombre),
@@ -1158,7 +1161,8 @@
       if(!editable||S.suc.id!==sucAjustes)return;
       const diasElegidos=seleccion(dias).map(Number),horas=turnos.filter(t=>t.inicio.value||t.fin.value).map(t=>({inicio:t.inicio.value,fin:t.fin.value}));
       if(!diasElegidos.length)return aviso('Elegí al menos un día de apertura.',true);
-      if(horas.some(t=>!t.inicio||!t.fin||t.inicio>=t.fin))return aviso('Completá cada turno: desde y hasta, dentro del mismo día.',true);
+      if(horas.some(t=>!t.inicio||!t.fin))return aviso('Completá cada turno: «Desde» y «Hasta».',true);
+      if(horas.some(t=>t.inicio>=t.fin))return aviso('En cada turno, el horario «Hasta» debe ser posterior a «Desde» (dentro del mismo día).',true);
       horas.sort((a,b)=>a.inicio.localeCompare(b.inicio));
       if(horas.some((t,i)=>i&&horas[i-1].fin>t.inicio))return aviso('Los turnos se superponen.',true);
       const pagosRetiro=seleccion(retiro),pagosEnvio=seleccion(envio);
@@ -1206,7 +1210,8 @@
       qr, el('p', {class: 'nota', text: 'Cuando esté listo el subdominio, el enlace será ' + final + '.'})),
     el('section', {class: 'bloque'}, el('h3', {text: 'Estado'}), chk('activa', 'Chat abierto: los clientes pueden escribir y pedir')),
     el('section', {class: 'bloque'}, el('h3', {text: 'Lo que ve el cliente'}),
-      campo('Horario descriptivo (si no usás turnos)', inp('horario', {type: 'text', maxlength: '300', placeholder: 'Ej.: Todos los días de 11 a 15 y de 19 a 23'})),
+      campo('Horario que ve el cliente', inp('horario', {type: 'text', maxlength: '300', placeholder: 'Ej.: Todos los días de 11 a 15 y de 19 a 23'})),
+      (f.horarioAyuda = el('small', {class: 'ayuda'})),
       campo('Dirección del local', inp('direccion', {type: 'text', maxlength: '200'})),
       campo('Ubicación · enlace de Maps',inp('ubicacion_url',{type:'url',maxlength:1500,placeholder:'https://maps.app.goo.gl/…'})),
       campo('Reservas · instrucciones del local',inp('reservas_info',{tag:'textarea',rows:3,maxlength:500,placeholder:'Si acepta reservas, indicá cómo solicitarlas. No se confirman automáticamente.'}))),
@@ -1286,8 +1291,10 @@
         '<h1>' + esc([a.empresa, a.nombre].filter(Boolean).join(' · ')) + '</h1><h2>Hacé tu pedido desde el celular</h2>' +
         '<img alt="QR del chat de pedidos" src="' + img + '">' +
         '<p>Escaneá el código, mirá la carta con precios y armá tu pedido.</p><small>' + esc(enlace) + '</small>' +
-        '<div class="pie">GESTLOK Chat</div></div><script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>');
+        '<div class="pie">GESTLOK Chat</div></div></body></html>');
       w.document.close();
+      // Sin <script> dentro del cartel: la impresión la pide esta página (compatible con la política de seguridad).
+      setTimeout(() => { try { w.focus(); w.print(); } catch { /* el usuario puede imprimir con Ctrl+P */ } }, 400);
     };
     const llevar = el('section', {class: 'bloque'}, el('h3', {text: 'Cómo llegan tus clientes al chat'}),
       el('p', {class: 'nota', text: 'Pegá este texto en WhatsApp Business → Herramientas para la empresa → «Mensaje de bienvenida» y «Mensaje de ausencia». Así, cada cliente que escribe recibe el link del chat automáticamente.'}),
@@ -1385,6 +1392,16 @@
       el('p',{class:'nota',text:'Máximo una campaña cada 24 horas. No se envía nada a clientes sin permiso explícito.'}));
     const suscripcion = editable && !ADMIN_CONFIG && !WAI_SLUG ? bloqueSuscripcion() : null;
     const gerentes = editable && !ADMIN_CONFIG && !WAI_SLUG ? bloqueGerentes() : null;
+    // QA B1/U3: con turnos cargados, el horario que ve el cliente sale solo de los turnos (una sola fuente).
+    const textoTurnos=()=>{const d=seleccion(dias).map(Number),h=turnos.filter(t=>t.inicio.value&&t.fin.value).map(t=>({inicio:t.inicio.value,fin:t.fin.value})).sort((x,y)=>x.inicio.localeCompare(y.inicio));
+      return h.length&&d.length?(d.length===7?'Todos los días':d.map(n=>diasNombres[n-1]).join(', '))+' · '+h.map(t=>t.inicio+' a '+t.fin).join(' y '):'';};
+    const libre={valor:f.horario.value};
+    const syncHorario=()=>{const t=textoTurnos();
+      if(t){if(!f.horario.readOnly)libre.valor=f.horario.value;f.horario.value=t;f.horario.readOnly=true;f.horarioAyuda.textContent='Se arma solo con los días y turnos de abajo. Es el mismo horario que usa el bot para decir si está abierto.';}
+      else{if(f.horario.readOnly)f.horario.value=libre.valor;f.horario.readOnly=false;f.horarioAyuda.textContent='Solo se usa si no cargás turnos. Con turnos, se reemplaza por ellos.';}};
+    for(const t of turnos){t.inicio.addEventListener('input',syncHorario);t.fin.addEventListener('input',syncHorario);}
+    for(const l of dias)l.querySelector('input').addEventListener('change',syncHorario);
+    syncHorario();
     contenido.replaceChildren(...[suscripcion, form, gerentes, resenaForm, WAI_SLUG?null:llevar, WAI_SLUG?null:contactoWhatsApp, ADMIN_CONFIG||WAI_SLUG?null:canalWhatsApp, ADMIN_CONFIG||WAI_SLUG?null:pushCampanas].filter(Boolean));
     if(ADMIN_CONFIG||WAI_SLUG)return;
     try{

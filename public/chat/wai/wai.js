@@ -65,6 +65,8 @@ async function init(){
   const {data,error}=await sb.auth.getUser();
   if(mine!==generation)return;
   if(error||!data?.user)return login();
+  // QA U2: si entró con Google y esa identidad no está vinculada, se lo explica en lugar de dejarlo trabado.
+  const viaGoogle=data.user.app_metadata?.provider==='google'&&!(data.user.identities||[]).some(i=>i.provider==='email');
   if(!trialEnvironment()&&await window.GestlokLocalAccess.redirectManaged(sb,'wai'))return;
   const result=await rpc('wai_portal_inicio',{p_slug:slug});
   if(mine!==generation)return;
@@ -79,13 +81,13 @@ async function init(){
    const central=result.administradora===true?node('section',{class:'connection-card'}):null;
    const health=result.administradora===true?node('section',{class:'wai-admin-health connection-card'}):null;
    const backups=trialEnvironment()&&result.administradora===true?node('section',{class:'connection-card'}):null;
-   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,backups,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
+   access(trialPanel?'GESTLOK WAI · Prueba':'Elegí tu local',trialPanel?'Laboratorio privado · Gastronomía · Mi Gusto (Prueba). Los números, chats y pedidos no pertenecen a producción. Activá o pausá líneas de ensayo desde aquí.':links.length?'Tus espacios WAI autorizados.':viaGoogle?'Esta cuenta de Google no está vinculada a un usuario de GESTLOK WAI. Cerrá sesión e ingresá con tu usuario y contraseña; después podés vincular Google desde Configuración → Mi cuenta.':'No tenés un espacio WAI habilitado en la empresa activa.',trialPanel?node('a',{class:'btn',href:'/wai/'},'Volver al panel WAI de producción'):null,...links,central,health,backups,setupBox,button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
    if(health){startAdminHealth(health,mine,central);}
    if(backups)void renderBackupSettings(backups,null);
    return;
   }
   sessionLocal=locals.find(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
-  if(!sessionLocal){access('Sin acceso a este local','Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
+  if(!sessionLocal){access('Sin acceso a este local',viaGoogle&&!locals.length?'Esta cuenta de Google no está vinculada a un usuario de GESTLOK WAI. Cerrá sesión e ingresá con tu usuario y contraseña; después podés vincular Google desde Configuración → Mi cuenta.':'Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
   renderShell();void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
   // Keep the lightweight connection check separate from live chat refreshes.
@@ -623,7 +625,10 @@ function renderList(){
  const total=visible.reduce((n,c)=>n+unreadIds(c).length,0);
  if(unreadSummary){unreadSummary.hidden=!total;unreadSummary.textContent=total?total+' sin leer':'';}
  if(archivedToggle){archivedToggle.hidden=!showArchived&&!archived.length;archivedToggle.textContent=showArchived?'Volver a conversaciones':'Archivadas ('+archived.length+')';archivedToggle.setAttribute('aria-pressed',String(showArchived));}
- const value=search.value.trim().toLowerCase();const matching=(showArchived?archived:visible).filter(c=>[c.cliente,c.alias,c.nombre_agenda].some(n=>String(n||'').toLowerCase().includes(value))||c.mensajes?.some(m=>String(m.texto).toLowerCase().includes(value)));
+ const fold=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ // QA B4: «+54 9 11 6526» o «11-6526» encuentran el chat: se comparan solo los dígitos.
+ const value=fold(search.value.trim()),digits=/^[\d\s()+.\-]+$/.test(value)?value.replace(/\D/g,''):'';
+ const matching=(showArchived?archived:visible).filter(c=>(digits.length>=3&&[c.cliente,c.numero,c.jid].some(n=>{const d=String(n||'').replace(/\D/g,'');return d.includes(digits)||(digits.startsWith('549')&&d.includes('54'+digits.slice(3)))||(d.startsWith('549')&&('54'+d.slice(3)).includes(digits));}))||[c.cliente,c.alias,c.nombre_agenda].some(n=>fold(n).includes(value))||c.mensajes?.some(m=>fold(m.texto).includes(value)));
  list.replaceChildren(...(matching.length?matching.slice().sort((a,b)=>Number(!!b.reclamo_pendiente)-Number(!!a.reclamo_pendiente)||Number(!!b.pedido_pendiente)-Number(!!a.pedido_pendiente)||Number(!!b.atencion_pendiente)-Number(!!a.atencion_pendiente)).map(c=>{
   const count=unreadIds(c).length;
   let suppressClick=false,hold=null,startX=0,startY=0;
@@ -827,7 +832,7 @@ function openMessageAction(chat,m,kind){
 }
 function openAlias(c){
  if(actionBusy||selected!==c.id||!messageActionHost)return;
- const input=node('input',{type:'text',maxlength:100,placeholder:'Ej.: Cliente frecuente','aria-label':'Alias del contacto',autocomplete:'off'});
+ const input=node('input',{type:'text',maxlength:40,placeholder:'Ej.: Cliente frecuente','aria-label':'Alias del contacto (hasta 40 caracteres)',autocomplete:'off'});
  input.value=c.alias||'';
  const status=node('p',{class:'hint',role:'status'});
  const submit=node('button',{type:'submit',class:'btn primary'},'Guardar alias');
@@ -1288,6 +1293,7 @@ function openDrawer(kind,section=''){
  * cada botón ejecuta una acción del sistema o responde con un texto y/o foto propios.
  * The preview never sends WhatsApp. */
 async function renderWaiAutogestion(host){
+ host.classList.add('wai-tab-pad');
  if(!puedeEditarLocal())return;
  const local=sessionLocal.id,mine=generation;
  const alive=()=>host.isConnected&&mine===generation&&puedeEditarLocal();
@@ -1413,6 +1419,7 @@ async function renderWaiAutogestion(host){
  }catch(e){if(alive())status.textContent=e.message||'No se pudo cargar el editor del bot.';}
 }
 async function renderWaiStatistics(host){
+ host.classList.add('wai-tab-pad');
  if(!puedeEditarLocal())return;
  const local=sessionLocal.id,mine=generation,period=node('select',{'aria-label':'Período'},...[[7,'7 días'],[30,'30 días'],[90,'90 días']].map(([n,l])=>node('option',{value:n},'Últimos '+l))),out=node('div',{role:'status'});
  period.value='30';let seq=0;
@@ -1433,7 +1440,7 @@ async function renderMenuSettings(host){
  const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
  const status=node('p',{class:'menu-status',role:'status','aria-live':'polite'}),list=node('div',{class:'menu-categories'}),formHost=node('div',{class:'menu-editor'});
  const toolbar=node('div',{class:'menu-toolbar'});
- let data=null,busy=false;
+ let data=null,busy=false,bulkAsk=null;
  const names={azul:'Azul',celeste:'Celeste',naranja:'Naranja',brillante:'Azul brillante',rojo:'Rojo',verde:'Verde',violeta:'Violeta'};
  const ctrl=(label,fn,kind='')=>button(label,fn,'menu-control '+kind);
  const search=node('input',{type:'search',placeholder:'Buscar producto…','aria-label':'Buscar en Menú'});
@@ -1454,10 +1461,34 @@ async function renderMenuSettings(host){
    if(!Array.isArray(result?.categorias))throw Error('No se pudo comprobar el catálogo.');
    data={...result,administradora:puedeEditarLocal()&&result.administradora===true};
    if(name!=='ver')formHost.replaceChildren();
+   bulkAsk=null;
    status.textContent=name==='ver'?'':name.startsWith('stock')?'Disponibilidad guardada.':'Catálogo actualizado.';
    paint();
   }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar. Volvé a intentar.';}
   finally{if(alive())setBusy(false);}
+ }
+ /* QA B3: «Encender/Apagar todo» con una búsqueda activa actúa solo sobre
+  * los productos visibles, y siempre pide confirmar con la cantidad real. */
+ async function bulk(category,products,on){
+  if(busy||!alive())return;
+  const ids=products.filter(p=>p.disponible!==on).map(p=>p.id);
+  bulkAsk=null;
+  if(!ids.length){status.textContent=on?'Ya están todos encendidos.':'Ya están todos apagados.';paint();return;}
+  if(products.length===category.productos.length){await action('stock_categoria',{categoria_id:category.id,disponible:on});return;}
+  setBusy(true);let done=0,result=null;
+  try{
+   for(const id of ids){
+    if(!alive())return;
+    status.textContent='Guardando '+(done+1)+' de '+ids.length+'…';
+    result=await rpc('wai_menu_ajustes',{p_sucursal:local,p_accion:'stock',p_datos:{id,disponible:on}});
+    done++;
+   }
+   if(!alive())return;
+   if(Array.isArray(result?.categorias))data={...result,administradora:puedeEditarLocal()&&result.administradora===true};
+   status.textContent='Disponibilidad guardada: '+done+' producto'+(done===1?'':'s')+(on?' encendido':' apagado')+(done===1?'.':'s.');
+  }catch(e){if(alive())status.textContent=(done?'Se guardaron '+done+' de '+ids.length+'. ':'')+(e.message||'No se pudo guardar. Volvé a intentar.');}
+  finally{if(alive()){setBusy(false);paint();}}
+  if(done&&done<ids.length)void action('ver');
  }
  function edit(category,item=null){
   if(!puedeEditarLocal()||!data?.administradora||busy)return;
@@ -1492,12 +1523,17 @@ async function renderMenuSettings(host){
   const cards=data.categorias.map(c=>{
    const products=c.productos.filter(p=>!q||norm(p.nombre+' '+p.nota+' '+c.nombre).includes(q));
    if(q&&!products.length)return null;
-   const count=c.productos.filter(p=>p.disponible).length;
+   const count=c.productos.filter(p=>p.disponible).length,filtered=!!q&&products.length<c.productos.length;
    const header=node('div',{class:'menu-category-head','data-color':names[c.color]?c.color:'azul'},
-     node('h3',{},c.nombre),node('span',{class:'menu-count'},count+'/'+c.productos.length));
-   const actions=node('div',{class:'menu-category-actions'},
-    ctrl('Encender todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:true}),'on'),
-    ctrl('Apagar todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:false}),'off'),
+     node('h3',{},c.nombre),node('span',{class:'menu-count'},count+'/'+c.productos.length+(filtered?' · viendo '+products.length:'')));
+   const ask=bulkAsk&&bulkAsk.id===c.id?bulkAsk:null;
+   const scope=n=>filtered?(n===1?'el producto que estás viendo':'los '+n+' productos que estás viendo')+' de '+c.nombre:(n===1?'el único producto':'los '+n+' productos')+' de '+c.nombre;
+   const actions=ask?node('div',{class:'menu-category-actions menu-confirm',role:'group','aria-label':'Confirmar cambio'},
+     node('span',{class:'menu-confirm-text'},'¿'+(ask.on?'Encender ':'Apagar ')+scope(products.length)+'?'),
+     ctrl(ask.on?'Sí, encender':'Sí, apagar',()=>void bulk(c,products,ask.on),ask.on?'on':'off'),
+     ctrl('Cancelar',()=>{bulkAsk=null;paint();})):node('div',{class:'menu-category-actions'},
+    products.length?ctrl(filtered?'Encender '+(products.length===1?'este':'estos '+products.length):'Encender todo',()=>{bulkAsk={id:c.id,on:true};paint();},'on'):null,
+    products.length?ctrl(filtered?'Apagar '+(products.length===1?'este':'estos '+products.length):'Apagar todo',()=>{bulkAsk={id:c.id,on:false};paint();},'off'):null,
     data.administradora?ctrl('+ Producto',()=>edit(c,null),'admin'):null,
     data.administradora?ctrl('Editar categoría',()=>edit(null,c),'admin'):null,
     data.administradora?ctrl('Quitar categoría',()=>{if(confirm(portal?.administradora===true?'¿Quitar esta categoría y sus productos del menú de toda la empresa? No se borrarán pedidos ni precios históricos.':'¿Quitar esta categoría y sus productos del menú de este local? No se borrarán pedidos ni precios históricos.'))void action('quitar_categoria',{id:c.id});},'admin'):null);
@@ -1556,6 +1592,7 @@ async function renderPricePhoto(page){
  return blob;
 }
 async function renderPriceSettings(host){
+ host.classList.add('wai-tab-pad');
  if(!puedeEditarLocal())return;
  const local=sessionLocal?.id,mine=generation,identity=Symbol();host.waiSettings=identity;
  const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
@@ -1602,6 +1639,7 @@ async function renderPriceSettings(host){
 }
 
 async function renderBackupSettings(host,local){
+ if(local)host.classList.add('wai-tab-pad');
  const mine=generation,identity=Symbol();host.waiSettings=identity;
  const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
  const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
@@ -1674,6 +1712,7 @@ async function renderBackupSettings(host,local){
 }
 
 async function renderWaiExclusions(host){
+ host.classList.add('wai-tab-pad');
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
  const alive=()=>generation===me&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
  const number=node('input',{type:'tel',required:true,placeholder:'+54911…',autocomplete:'off','aria-label':'Número excluido'});
@@ -1693,7 +1732,7 @@ async function renderWaiExclusions(host){
   }catch(e){if(alive())status.textContent=e.message;}
   finally{busy=false;if(alive())submit.disabled=false;}
  }
- const form=node('form',{class:'wai-settings',onsubmit:e=>{e.preventDefault();const n=number.value.trim().replace(/[\s()-]/g,'');if(!/^\+[1-9]\d{7,14}$/.test(n)){status.textContent='Ingresá el número con + y código de país.';return;}void change('agregar',n,name.value.trim());}},node('label',{},'Número internacional',number),node('label',{},'Referencia (opcional)',name),submit);
+ const form=node('form',{class:'wai-settings',onsubmit:e=>{e.preventDefault();const n=number.value.trim().replace(/[\s()-]/g,'');if(!/^\+[1-9]\d{7,14}$/.test(n)){const d=n.replace(/\D/g,'');status.textContent=!n.startsWith('+')?'Ingresá el número con + y código de país (ej.: +54 9 11 1234-5678).':/[^+\d]/.test(n)?'El número solo puede tener dígitos después del +.':d.length<8?'El número es demasiado corto: incluí código de país, área y número (ej.: +54 9 11 1234-5678).':'El número es demasiado largo: revisá que no tenga dígitos de más.';return;}void change('agregar',n,name.value.trim());}},node('label',{},'Número internacional',number),node('label',{},'Referencia (opcional)',name),submit);
  host.replaceChildren(node('h2',{},'Números excluidos del bot'),node('p',{class:'hint'},'Estos números no reciben respuestas automáticas. Podés atenderlos manualmente desde WhatsApp; no se bloquea el contacto. La administración y los usuarios autorizados comparten la lista de esta sucursal.'),form,status,list);
  void change('ver');
 }
@@ -1719,6 +1758,7 @@ function waiPhotoField(local,initial,alive){
  preview();return {view:node('div',{class:'wai-setting-card'},photo,file,node('div',{class:'actions'},upload,remove),message),value:()=>url,busy:()=>uploading};
 }
 async function renderCartaEditor(host){
+ host.classList.add('wai-tab-pad');
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
  const alive=()=>me===generation&&drawerKind==='config'&&host.isConnected&&host.waiSettings===identity;
  host.replaceChildren(node('p',{class:'hint'},'Cargando botones del local…'));
@@ -1801,6 +1841,7 @@ async function renderCartaEditor(host){
  }catch(err){if(alive())host.replaceChildren(node('p',{class:'error'},err.message));}
 }
 async function renderAttentionSettings(host){
+ host.classList.add('wai-tab-pad');
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
  host.replaceChildren(node('p',{class:'hint',style:'padding:18px'},'Cargando configuración de atención…'));
  try{
