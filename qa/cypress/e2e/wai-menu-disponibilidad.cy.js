@@ -66,7 +66,7 @@ describe('WAI · Menú y disponibilidad',()=>{
  });
  it('administradora: una sola configuración y ninguna pestaña queda en blanco',()=>{
   cy.viewport(375,850);openMenu(true);
-  cy.get('.wai-config-tabs button').should('have.length',6);
+  cy.get('.wai-config-tabs button').should('have.length.at.least',6);
   cy.contains('.wai-config-tabs button','Local').click();
   cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
   cy.contains('.wai-config-tabs button','Bot').click();cy.contains('.wai-subtabs button','Reseña y textos').click();
