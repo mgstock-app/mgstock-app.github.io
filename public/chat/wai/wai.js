@@ -1222,7 +1222,6 @@ function refreshConnection(fresh=false){
 }
 // Volver desde WhatsApp o reabrir la pestaña confirma sin esperar el próximo intervalo.
 window.addEventListener('focus',()=>{if(sessionLocal&&!destroyed)void refreshConnection();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sessionLocal&&!destroyed)void refreshConnection();});
 function refresh(withConnection=true){
  if(destroyed||!sessionLocal)return Promise.resolve(false);
  const connection=withConnection||!connectionKnown?refreshConnection():Promise.resolve(!connectionReadError);
