@@ -6,9 +6,11 @@ test('WAI separates daily tools from platform administrator configuration',()=>{
  const drawer=js.slice(js.indexOf('function openDrawer('),js.indexOf('async function renderWaiAutogestion('));
  assert.match(drawer,/const admin=puedeEditarLocal\(\)/);
  assert.match(js,/const puedeEditarLocal=\(\)=>portal\?\.administradora===true\|\|sessionLocal\?\.edicion_local===true/);
- assert.match(drawer,/if\(admin\)tab\('Datos del local'/);
- assert.match(drawer,/if\(admin\)\{\s*tab\('Catálogo y promociones'[\s\S]*tab\('Estadísticas'[\s\S]*?\}/);
- assert.match(drawer,/const menu=tab\('Menú'/);
+ assert.match(drawer,/if\(admin\)tab\('Local',panel\('ajustes'\)\)/);
+ assert.match(drawer,/const bot=admin\?tab\('Bot',group\(/);
+ assert.match(drawer,/admin\?tab\('Carta',group\(\[\['Disponibilidad'[\s\S]*'Catálogo y promociones'[\s\S]*'Precios'[\s\S]*'Fotos de la carta'/);
+ assert.match(drawer,/if\(admin\)tab\('Estadísticas'/);
+ assert.match(drawer,/:tab\('Menú',h=>void renderMenuSettings\(h\)\)/);
  assert.match(drawer,/tab\('Números excluidos'/);
  assert.match(drawer,/const sync=tab\('Sincronización y descarga'/);
  assert.match(drawer,/soloVinculacion:true/);
