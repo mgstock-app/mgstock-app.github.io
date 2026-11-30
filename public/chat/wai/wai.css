@@ -446,3 +446,4 @@ a{color:#087a98}
 .wai-connection-refresh{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:100%}
 .wai-connection-refresh .btn{font-size:13px;padding:6px 12px;white-space:normal}
 .wai-connection-refresh small{font-weight:400}
+.wai-human-notice{background:#fff4e5;border-color:#f0b35a;color:#6b3d00}.wai-human-notice strong{color:#8a4b00}
