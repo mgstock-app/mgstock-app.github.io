@@ -1,7 +1,7 @@
 /* GESTLOK Chat · Central de mensajes dentro de GESTLOK. Micro app GENERAL: aparece en cualquier empresa y local
  * que tenga GESTLOK Chat encendido en el servidor (gestlok_chat_private), cada local con su propio chat.
- * No hay empresas ni locales fijos en el código: los dice gestlok_chat_panel_inicio según la sesión.
- * En Mi Gusto reemplaza a «Pedidos WhatsApp». Mantiene la interfaz que usa app.js (window.GestLokMiGustoOrders):
+ * Los locales habilitados los dice gestlok_chat_panel_inicio según la sesión.
+ * Mi Gusto Munro y Don Torcuato operan en WAI: no mostrar la Central dentro de GESTLOK. Mantiene la interfaz que usa app.js (window.GestLokMiGustoOrders):
  * menú, atajo del Inicio, contador, aviso flotante de pedidos nuevos y la sección.
  * La sección monta el panel de GESTLOK Chat (/chat/panel/panel.js) dentro de un shadow DOM que se conserva entre
  * redibujos de GESTLOK: no se recarga ni pierde lo que se está escribiendo. Los permisos los decide la base.
@@ -85,19 +85,21 @@ document.addEventListener('click',e=>{
 
 const local=()=>api?.S?.local;
 const tenant=()=>String(api?.S?.me?.tenant_id||'');
+// Exclusión únicamente visual/operativa de la Central integrada. No altera el servicio Chat ni WAI.
+const exclusivaWai=(t,l)=>t==='cb0dc04a-9a13-434f-a3d0-47f1d8f39670'&&['munro','torcuato'].includes(String(l));
 const localName=()=>servidor.locales.get(local())||'';
 // Dueño, gerente de ese local o creadora con escritura (el servidor vuelve a validar cada acción).
 const rolOk=()=>!!api && !window.GestLokCreatorSupport?.previewRol?.() &&
   (api.miRol()==='dueno'||(api.miRol()==='gerente'&&api.misLocales().includes(local()))||
    (api.miRol()==='creadora'&&!api.S?.ro));
 const allowed=()=>{
- if(!rolOk()||!tenant()||!local())return false;
+ if(!rolOk()||!tenant()||!local()||exclusivaWai(tenant(),local()))return false;
  if(servidor.tenant!==tenant()){void descubrir();return false;}
  return servidor.locales.has(local());
 };
 const online=()=>!!api&&!api.S?.offline&&navigator.onLine!==false;
 const leer=(data,t)=>{
- const locales=new Map((data?.habilitado?data.sucursales||[]:[]).filter(x=>x?.nivel&&x.local_id).map(x=>[String(x.local_id),String(x.nombre||x.local_id)]));
+ const locales=new Map((data?.habilitado?data.sucursales||[]:[]).filter(x=>x?.nivel&&x.local_id&&!exclusivaWai(t,x.local_id)).map(x=>[String(x.local_id),String(x.nombre||x.local_id)]));
  servidor={tenant:t,locales};
   idsSucursal=new Map((data?.sucursales||[]).filter(x=>x?.local_id&&x?.id).map(x=>[String(x.local_id),x]));
 };
@@ -147,11 +149,14 @@ function actualizarInsignia(){
 }
 
 function quickAccess(){
- if(!allowed())return '';
+ const chat=allowed();
+ // Mantener el atajo de Pagos Online al retirar la Central de las dos sucursales.
+ if(!chat&&!(rolOk()&&exclusivaWai(tenant(),local())))return '';
  // «Pagos Online» solo donde esa micro app existe (hoy Mi Gusto).
  const pagos=window.GestLokMiGustoOnline?.permitido?.()?'<button type="button" data-go="cierre-online" class="mgp-shift-button"><span class="mgp-shift-symbol" aria-hidden="true">▤</span><span><strong>Pagos Online</strong><small>Movimientos y cierre</small></span></button>':'';
+ if(!chat&&!pagos)return '';
  return '<nav class="mgp-shift-quick" aria-label="Atajos del turno">'+pagos+
-  '<button type="button" data-go="pedidos-clientes" class="mgp-shift-button">'+chatIcon+'<span><strong>Central de mensajes</strong><small><span data-gcc-quick-count>'+(pendientes+enPreparacion+reclamos)+'</span> comandas activas y reclamos</small></span></button>'+
+  (chat?'<button type="button" data-go="pedidos-clientes" class="mgp-shift-button">'+chatIcon+'<span><strong>Central de mensajes</strong><small><span data-gcc-quick-count>'+(pendientes+enPreparacion+reclamos)+'</span> comandas activas y reclamos</small></span></button>':'')+
  '</nav>';
 }
 function navBadge(){
@@ -181,6 +186,7 @@ function indicadores(){
  window.GestLokMobileDock?.refresh?.();
 }
 function avisoNuevo(tipo='pedido',recordatorio=false){
+ if(!allowed())return ocultarAviso();
  // Aviso flotante en cualquier pantalla de GESTLOK (no se muestra si ya se está en la Central).
  // Mostrar aviso también en la propia Central para no perder pedidos.
  let a=document.getElementById('mgp-global-alert');
@@ -277,7 +283,7 @@ function actualizar(n,r=reclamos,preparando=enPreparacion,avisables=n){
 }
 
 async function consultar(){
- if(!rolOk()||!online()||!window.GestLokSupabase)return;
+ if(!rolOk()||!online()||!window.GestLokSupabase||exclusivaWai(tenant(),local()))return;
  // Empresas o locales sin GESTLOK Chat: no se consulta cada 15 segundos.
  if(servidor.tenant===tenant()&&!servidor.locales.has(local()))return;
  if(servidor.tenant!==tenant())return void descubrir();
@@ -313,7 +319,7 @@ function colocar(){
  if(panel)return;
  const loc=local();
  cargarPanel().then(()=>{
-  if(panel||loc!==local()||!anfitrion)return;
+  if(panel||loc!==local()||!anfitrion||!allowed())return;
   panelLocal=loc;
   panel=window.GestLokChatPanel.montar(anfitrion,{sb:window.GestLokSupabase,local:loc,embebido:true,
    alCambiarPendientes:(l)=>{if(l===local())void consultar();}});
@@ -334,6 +340,7 @@ function view(){
 }
 function subscribe(loc,push){
  if(!rolOk()||!loc)return;
+ if(exclusivaWai(tenant(),loc)){ocultarAviso();actualizarInsignia();return;}
  void consultar();
  const t=setInterval(()=>{if(!document.hidden)void consultar();},PAUSA_MS);
  const foco=()=>{void consultar();};

@@ -8,7 +8,9 @@ const TENANT='cb0dc04a-9a13-434f-a3d0-47f1d8f39670';
 function mount({tenant=TENANT,local='torcuato',authorized=true,creator=false,stock=false}={}){
  const clicks=[],events=[],frames=[];
  const button=(id,label=id)=>({dataset:{go:id},click(){clicks.push(id);},querySelector:()=>({textContent:label}),closest:()=>null});
- const buttons=new Map([['inicio',button('inicio','Inicio')],['cierre-online',button('cierre-online','Pagos Online')],['pedidos-clientes',button('pedidos-clientes','Central de mensajes')]]);
+ const buttons=new Map([['inicio',button('inicio','Inicio')],['cierre-online',button('cierre-online','Pagos Online')]]);
+ // El menú real excluye la Central de estas dos sucursales, no de otras empresas.
+ if(tenant!==TENANT||!['munro','torcuato'].includes(local))buttons.set('pedidos-clientes',button('pedidos-clientes','Central de mensajes'));
  if(authorized)buttons.set('conteo-munro',button('conteo-munro','Conteo'));
  if(stock)buttons.set('stock',button('stock','Stock Local'));
  const staff=button('staff','Colaboradores');
@@ -34,7 +36,7 @@ const keys=html=>[...html.matchAll(/data-dock="([^"]+)"/g)].map(m=>m[1]);
 test('Torcuato: el atajo reemplaza Colaboradores por Conteo y abre el botón real',()=>{
  for(const creator of [false,true]){
   const h=mount({creator});
-  assert.deepEqual(keys(h.dock.innerHTML),['home','pagos','pedidos','conteo','more']);
+  assert.deepEqual(keys(h.dock.innerHTML),['home','pagos','conteo','more']);
   assert.match(h.dock.innerHTML,/data-dock="conteo" aria-label="Conteo"/);
   h.press('conteo');
   assert.deepEqual(h.clicks,['conteo-munro']);
@@ -48,7 +50,7 @@ test('Torcuato: el atajo reemplaza Colaboradores por Conteo y abre el botón rea
  }
 });
 test('Torcuato: Stock Local se conserva cuando está disponible',()=>{
- assert.deepEqual(keys(mount({stock:true}).dock.innerHTML),['home','pagos','pedidos','stock','conteo','more']);
+ assert.deepEqual(keys(mount({stock:true}).dock.innerHTML),['home','pagos','stock','conteo','more']);
 });
 test('Sin permiso, o en otra empresa, no se habilita el nuevo atajo',()=>{
  for(const h of [mount({authorized:false}),mount({tenant:'otra-empresa'})]){

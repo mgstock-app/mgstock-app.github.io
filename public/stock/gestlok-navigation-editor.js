@@ -8,7 +8,7 @@ const permitted=['inicio','stock','stock-cajas','proveedores','chat','adm-local'
 const targets=['stock','proveedores','chat','vencimientos','avisos','pedido','conteo','historial'];
 const preferred=['inicio','cierre-online','pedidos-clientes','stock','stock-cajas','proveedores','chat','adm-local','vencimientos','avisos','ingreso'];
 const isMiGusto=c=>c?.tenant==='cb0dc04a-9a13-434f-a3d0-47f1d8f39670'&&['munro','torcuato'].includes(c?.local);
-const pinned=()=>isMiGusto(ctx())?['inicio','cierre-online','pedidos-clientes','stock','stock-cajas']:['inicio','stock']; // Siempre priorizar accesos diarios, sin alterar otros negocios.
+const pinned=()=>isMiGusto(ctx())?['inicio','cierre-online','stock','stock-cajas']:['inicio','stock']; // Siempre priorizar accesos diarios, sin alterar otros negocios.
 let current='',data=[],draft=[],overlay=null,busy=false,error='',sequence=0,tick=false;
 const ctx=()=>window.GestLokNavContext?.()||null;
 const idOf=el=>el.dataset?.navBuiltin||(el.matches?.('.snav-folder')?'adm-local':el.getAttribute?.('data-go')||'');
@@ -99,14 +99,13 @@ function draw(){
   if(last?.nextElementSibling!==n)nav.insertBefore(n,last?.nextElementSibling||null);
   last=n;
  }
- // Munro y Don Torcuato: Inicio → Pagos Online → Central de mensajes → Stock Local.
+ // Munro y Don Torcuato: Inicio → Pagos Online → Stock Local (la Central se usa desde WAI).
  // Respeta los permisos existentes y prevalece sobre órdenes antiguos guardados.
- const inicio=known.get('inicio'),whatsapp=known.get('pedidos-clientes'),stockLocal=known.get('stock'),stockCajas=known.get('stock-cajas');
+ const inicio=known.get('inicio'),stockLocal=known.get('stock'),stockCajas=known.get('stock-cajas');
  if(stockCajas)stockCajas.dataset.navBuiltin='stock-cajas';
  if(isMiGusto(c)&&inicio&&payment){
   if(inicio.nextElementSibling!==payment)nav.insertBefore(payment,inicio.nextElementSibling);
-  if(whatsapp&&payment.nextElementSibling!==whatsapp)nav.insertBefore(whatsapp,payment.nextElementSibling);
-  const afterPayment=whatsapp||payment;
+  const afterPayment=payment;
   if(stockLocal&&afterPayment.nextElementSibling!==stockLocal)nav.insertBefore(stockLocal,afterPayment.nextElementSibling);
  }else if(inicio&&stockLocal&&inicio.nextElementSibling!==stockLocal){
   nav.insertBefore(stockLocal,inicio.nextElementSibling);
