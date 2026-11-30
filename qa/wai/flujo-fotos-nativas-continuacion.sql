@@ -116,9 +116,19 @@ begin
  update gestlok_chat_private.wai_sesiones set imagenes_at=null where habilitacion_id=h;
  if not gestlok_chat_private.wai_encolar_foto(p,'qa-legacy-photo',selected) then raise exception 'Text fallback failed';end if;
  if not exists(select 1 from gestlok_chat_private.wai_mensajes where piloto_id=p.id and evento='qa-legacy-photo' and imagen_url is null and texto not like '%https://%' and continuar_carta @> '[{"id":"menu_mas"}]') then raise exception 'Fallback leaves WhatsApp';end if;
+ -- Manual outbox always takes the fast route, even with the old motor.
+ -- Only synthetic rows are touched; all changes are rolled back below.
+ update gestlok_chat_private.wai_mensajes set cancelada_at=clock_timestamp() where piloto_id=p.id and estado='pendiente';
+ perform public.gestlok_chat_wai_bandeja(s,'responder',p.id,'QA respuesta manual',gen_random_uuid()::text);
+ select id into photo from gestlok_chat_private.wai_mensajes where piloto_id=p.id and texto='QA respuesta manual';
+ if public.gestlok_chat_wai_trabajo_pendiente(h,key,rev) is distinct from jsonb_build_array(p.id) then raise exception 'Manual wake hint not isolated';end if;
+ if public.gestlok_chat_wai_trabajo_pendiente(h,repeat('c',64),rev) is not null or public.gestlok_chat_wai_trabajo_pendiente(h,key,gen_random_uuid()) is not null then raise exception 'Invalid credentials accepted';end if;
+ job:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'tomar',p.id,null,null,'espera_v1',null,'opciones_imagen_v2');
+ if job->>'id' is distinct from photo::text then raise exception 'Manual message waited: %',job;end if;
+ if public.gestlok_chat_wai_trabajo_pendiente(h,key,rev) is distinct from '[]'::jsonb then raise exception 'Manual work was claimed twice';end if;
  end loop;
  raise exception using errcode='ZX001',message='Two synthetic lines tested and rolled back';
  exception when sqlstate 'ZX001' then null;end;
 end
 $qa$;
-select 'QA: voto, foto nativa, fallo sin reenvío, navegación, pausa, aislamiento, compatibilidad anterior/actual y fallback sin enlaces; dos locales ficticios revertidos' resultado;
+select 'QA: fotos y bot conservados; toma manual sin espera incluso en motor anterior, señal aislada, no duplicados; dos locales ficticios revertidos' resultado;

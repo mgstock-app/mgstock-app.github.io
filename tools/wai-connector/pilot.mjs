@@ -184,7 +184,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
  // Direct receipts only: no group/status metadata and no identifiers from unrelated messages.
  async function receipt(updates){
   if(!active()||!valid()||!Array.isArray(updates))return;
-  const mine=epoch,p=pilot;
+  const mine=epoch,p=pilot;let added=false;
   for(const u of updates){
    const id=keyId(u?.key?.id),route=routeOf(u?.key?.remoteJid);
    if(!id||u.key.fromMe!==true||![3,4,5].includes(Number(u.update?.status))||!route||!known.has(id))continue;
@@ -192,8 +192,9 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
    let match=route===expected||phone(route)!==null&&phone(route)===phoneKey(p.tester);
    if(!match){const sender=await resolveSender(u.key,p.tester).catch(()=>null);match=!!sender&&phone(sender.pn)===phoneKey(p.tester);}
    if(!active()||mine!==epoch||!valid())return;
-   if(match)delivered.add(id);
+   if(match&&!delivered.has(id)){delivered.add(id);added=true;}
   }
+  if(added)wake();
  }
  async function transmit(target,content,requestedId=null){
   const proposed=keyId(requestedId||newMessageId());if(proposed)known.set(proposed,target);
@@ -268,6 +269,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     }
     await call('resultado_accion',{p_piloto:pilot.id,p_mensaje:action.id,p_estado:operation?'aceptado':'incierto',p_evento:operation});
     logger(operation?'Corrección de ensayo enviada a WhatsApp.':'Corrección no confirmada. No se reintenta.');
+    if(operation)wake();
     return;
    }
    if(!fast)job=await take();
@@ -303,5 +305,5 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
    if(id||job.imagen_url&&reported?.ok)wake();
   }catch{note('error','No se pudo consultar o entregar el ensayo al servidor. Se volverá a comprobar.');if(pilot&&valid()&&inbox.length)alerts.add('sincronizacion_pendiente');/* Preserve unsynced authorized input until the next heartbeat; server deduplicates. */}finally{working=false;if(rerun){rerun=false;wake();}}
  }
- return {receive,receipt,contacts,tick,reset,idle:()=>!working&&!inbox.length&&!pendingImages.size&&!scheduled&&!rerun&&!delivered.size&&!pendingName&&!alerts.size};
+ return {receive,receipt,contacts,tick,reset,wakeIfIdle:()=>{if(!working&&!scheduled)wake();},idle:()=>!working&&!inbox.length&&!pendingImages.size&&!scheduled&&!rerun&&!delivered.size&&!pendingName&&!alerts.size};
 }

@@ -72,3 +72,15 @@ test('un envío lento de un contacto nuevo no bloquea la atención de otro clien
  const pending=multi.receive({type:'notify',messages:[msg(1),msg(0)]});
  try{await began;assert.deepEqual(received.sort(),['p0','p1']);}finally{release();await pending;}
 });
+
+test('la señal rápida de trabajo manual despierta solo el contacto autorizado, incluso con 30 clientes',async()=>{
+ const t=Date.now(),grants=Array.from({length:30},(_,i)=>({id:'p'+i,tester:'+1202555'+String(1000+i),creado_at:new Date(t-60000).toISOString(),vence_at:new Date(t+60000).toISOString()}));
+ let online=true,ids=['p17','ajeno','p17'],calls=0;const wakes=[];
+ const m=multiPilotTransport({active:()=>online,initialOpen:true,initialRevision:'rev',initialGrants:grants,now:()=>t,socket:{},
+  rpc:async(name,args)=>{if(name==='gestlok_chat_wai_trabajo_pendiente'){assert.equal(args.p_revision,'rev');calls++;return ids;}return {ensayos:grants,recepcion_entrante:true};},
+  workerFactory:({initialGrant:g})=>({wakeIfIdle:()=>wakes.push(g.id),tick:async()=>{},reset(){},idle:()=>true})});
+ await m.checkPending();assert.deepEqual(wakes,['p17']);assert.equal(calls,1);
+ ids=Array(31).fill('p0');await m.checkPending();assert.deepEqual(wakes,['p17']);
+ online=false;await m.checkPending();assert.equal(calls,2);
+ online=true;m.reset();await m.checkPending();assert.equal(calls,2);
+});

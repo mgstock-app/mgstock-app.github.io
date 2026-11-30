@@ -8,7 +8,7 @@ const isLid=jid=>/^\d{1,20}(?::\d+)?@(?:lid|hosted\.lid)$/.test(jid||'');
 const usable=g=>g&&typeof g.id==='string'&&phoneKey(g.tester)&&Number.isFinite(Date.parse(g.vence_at))&&Number.isFinite(Date.parse(g.creado_at));
 export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
  const children=new Map(),admissions=new Map();
- let inFlight=0,epoch=0,working=false,open=initialOpen===true,lastRevision=initialRevision,sequence=0;
+ let inFlight=0,epoch=0,working=false,checkingPending=false,pendingRetryAt=0,open=initialOpen===true,lastRevision=initialRevision,sequence=0;
  function add(g,admitted=false){
   if(!usable(g))return null;
   const old=children.get(g.id);
@@ -119,9 +119,22 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   }catch{/* Workers revalidate every control call; never send on unverified control. */}
   finally{working=false;}
  }
+ // One bounded, inexpensive poll per connected line. Only wake workers with
+ // manual work, rather than running every customer's full control/take RPCs.
+ async function checkPending(){
+  if(!active()||!lastRevision||!children.size||checkingPending||now()<pendingRetryAt)return;
+  const mine=epoch,rev=lastRevision;checkingPending=true;
+  try{
+   const ids=await rpc('gestlok_chat_wai_trabajo_pendiente',{p_revision:rev});
+   if(!active()||mine!==epoch||rev!==lastRevision)return;
+   if(!Array.isArray(ids)||ids.length>30||ids.some(id=>typeof id!=='string'))return;
+   for(const id of new Set(ids))children.get(id)?.worker.wakeIfIdle?.();
+  }catch{pendingRetryAt=now()+10000;/* Older backend/network: normal verified tick remains. */}
+  finally{checkingPending=false;}
+ }
  function reset(){epoch++;open=false;lastRevision=null;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();}
  // Each event handler may await identity or admission before reaching the queue.
  const track=fn=>async event=>{inFlight++;try{await fn(event);}finally{inFlight--;}};
- return {receive:track(receive),receipt:track(receipt),contacts:track(contacts),tick,reset,
-  idle:()=>!working&&!inFlight&&!admissions.size&&[...children.values()].every(c=>c.worker.idle?.()===true)};
+ return {receive:track(receive),receipt:track(receipt),contacts:track(contacts),tick,checkPending,reset,
+  idle:()=>!working&&!checkingPending&&!inFlight&&!admissions.size&&[...children.values()].every(c=>c.worker.idle?.()===true)};
 }
