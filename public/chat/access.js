@@ -107,7 +107,7 @@ async function approveRequested(sb,host,{onDone=()=>location.replace('/wai/')}={
  card.append(el('p',{},account.empresa+' · '+account.local),el('p',{},'¿Generaste este QR en una computadora que reconocés? Solo autorizá dispositivos de confianza.'),confirm,btn('Cancelar',onDone),status);
  return true;
 }
-async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null,soloVinculacion=false}={}){
+async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null,soloVinculacion=false,puedeCambiarClave=false}={}){
  host.replaceChildren(el('h2',{},soloVinculacion?'WhatsApp del local':'Mi cuenta y contacto'),el('p',{role:'status'},'Consultando…'));
  try{
    const [contact,account]=await Promise.all([rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:'leer'}),soloVinculacion?Promise.resolve(null):me(sb)]);
@@ -167,10 +167,9 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
        el('p',{},el('strong',{},'Usuario: '),who||'Sin usuario asignado'),
        account?el('p',{},el('strong',{},'Local: '),account.local):null,
        el('p',{},el('strong',{},'WhatsApp vinculado a WAI: '),contact?.numero||'Sin número vinculado'),
-       el('p',{},el('strong',{},'Contraseña: '),'•••••••• (por seguridad no se puede ver; podés cambiarla abajo)')),
-     el('h3',{},'Cambiar mi contraseña'),
-     label('Nueva contraseña (mínimo 10 caracteres)',pass),label('Repetir nueva contraseña',pass2),
-     el('div',{class:'actions'},eye,changePass),passStatus,
+       el('p',{},el('strong',{},'Contraseña: '),puedeCambiarClave?'•••••••• (por seguridad no se puede ver; podés cambiarla abajo)':'•••••••• (por seguridad no se puede ver)')),
+     ...(puedeCambiarClave?[el('h3',{},'Cambiar mi contraseña'),label('Nueva contraseña (mínimo 10 caracteres)',pass),label('Repetir nueva contraseña',pass2),el('div',{class:'actions'},eye,changePass),passStatus]
+       :[el('p',{class:'hint nota'},'El usuario y la contraseña los asigna la administradora. Si necesitás cambiarlos, pedíselo a ella.')]),
      el('h3',{},'Contacto y WhatsApp'),
      el('p',{class:'hint nota'},'El número y email son opcionales. No cambian tu usuario ni tus permisos.'),
      label('Email de contacto (opcional)',mail),saveMail,

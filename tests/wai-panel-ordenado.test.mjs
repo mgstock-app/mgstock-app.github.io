@@ -24,3 +24,10 @@ test('Mi cuenta: usuario, WhatsApp vinculado y cambio de contraseña, sin mostra
  assert.match(access,/por seguridad no se puede ver/);
  assert.doesNotMatch(access,/password_plain|contrasena_texto/);
 });
+
+test('Solo la administradora cambia contraseñas desde Mi cuenta; los usuarios del local no',()=>{
+ const access=read('public/chat/access.js');
+ assert.match(js,/puedeCambiarClave:portal\?\.administradora===true/);
+ assert.match(access,/puedeCambiarClave=false/);
+ assert.match(access,/El usuario y la contraseña los asigna la administradora/);
+});
