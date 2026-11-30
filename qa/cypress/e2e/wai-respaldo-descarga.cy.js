@@ -19,7 +19,7 @@ window.supabase={createClient(){return{auth:{
 const openSync = (path, admin, onBeforeLoad) => {
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock(admin)});
   cy.visit(path+'?local=mi-gusto-munro',{onBeforeLoad});
-  cy.contains('button','Ajustes',{timeout:12000}).click();
+  cy.get(admin?'button[aria-label="Configuración del local"]':'button[aria-label="Herramientas del local"]',{timeout:12000}).click();
   cy.contains('button','Sincronización y descarga').click();
 };
 describe('WAI · descarga del respaldo (#676)', () => {

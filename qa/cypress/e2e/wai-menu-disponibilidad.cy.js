@@ -24,7 +24,7 @@ window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'
 function openMenu(admin=false){
  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:setup(admin)});
  cy.visit('/wai/?local=mi-gusto-munro');
- cy.get('[aria-label="Configuración del local"]').click();
+ cy.get(admin?'button[aria-label="Configuración del local"]':'button[aria-label="Herramientas del local"]').click();
  cy.contains('button','Menú').click();
  cy.get('.menu-category').should('have.length',2);
 }
@@ -52,9 +52,20 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Editar').click());
   cy.get('.menu-edit-form').within(()=>cy.get('[aria-label="Nombre"]').should('have.value','CP - Carne Picante'));
  });
- it('usuario: una sola configuración, botonera sin precios y descarga separada',()=>{
+ it('usuario sin edición (#698): Herramientas con Menú, excluidos y descarga separada',()=>{
   cy.viewport(375,850);openMenu();
-  cy.contains('button','Precios y carta').should('not.exist');
+  cy.contains('button','Configuración del local').should('not.exist');
+  for(const label of ['Precios y carta','Datos del local','Bot y mensajes','Atención WAI','Botones y respuestas','Personalizar asistente'])cy.contains('.wai-config-tabs button',label).should('not.exist');
+  cy.contains('.wai-config-tabs button','Números excluidos').should('be.visible');
+  cy.contains('button','Sincronización').click();
+  cy.contains('a','Acceso directo (.html)').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
+  cy.contains('a','Acceso directo (.html)').invoke('attr','href').then(href=>{expect(decodeURIComponent(href)).to.contain('/wai/?local=mi-gusto-munro');expect(decodeURIComponent(href)).not.to.contain('centralKey');});
+  cy.contains('No pudimos consultar el estado del respaldo.').should('be.visible');
+  cy.contains('button','Reintentar').should('be.visible');
+  cy.contains('button','Menú').click();cy.get('.menu-category').should('have.length',2);
+ });
+ it('administradora: una sola configuración y ninguna pestaña queda en blanco',()=>{
+  cy.viewport(375,850);openMenu(true);
   cy.contains('button','Datos del local').click();
   cy.get('.wai-config-tabs').next().children().first().shadow().find('#navegacion-panel').should('have.attr','hidden');
   cy.contains('button','Bot y mensajes').click();
@@ -65,12 +76,6 @@ describe('WAI · Menú y disponibilidad',()=>{
    cy.contains('.wai-config-tabs button',label).click();
    cy.get('.wai-config-tabs').next().children().first().should($host=>{expect($host[0].shadowRoot,label).to.equal(null);expect($host[0].textContent.trim().length,label).to.be.greaterThan(0);});
   }
-  cy.contains('button','Sincronización').click();
-  cy.contains('a','Acceso directo (.html)').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
-  cy.contains('a','Acceso directo (.html)').invoke('attr','href').then(href=>{expect(decodeURIComponent(href)).to.contain('/wai/?local=mi-gusto-munro');expect(decodeURIComponent(href)).not.to.contain('centralKey');});
-  cy.contains('No pudimos consultar el estado del respaldo.').should('be.visible');
-  cy.contains('button','Reintentar').should('be.visible');
-  cy.contains('button','Menú').click();cy.get('.menu-category').should('have.length',2);
  });
  it('creadora: prepara todas las fotos antes de guardar el precio de empresa',()=>{
   cy.viewport(1280,850);openMenu(true);
