@@ -1277,7 +1277,7 @@ function openDrawer(kind,section=''){
   if(admin)tab('Estadísticas',h=>void renderWaiStatistics(h));
   const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
   // Mi cuenta: la ven la administradora y cada usuario del local (usuario, WhatsApp vinculado y cambio de contraseña).
-  const account=!trialEnvironment()?tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact((h.classList.add('wai-account-host'),h),sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion')})):null;
+  const account=!trialEnvironment()?tab('Mi cuenta',h=>void window.GestlokLocalAccess.renderContact((h.classList.add('wai-account-host'),h),sb,sessionLocal.id,{onConnect:()=>openDrawer('conexion'),puedeCambiarClave:portal?.administradora===true})):null;
   drawerBody.append(tabs,slot);
   (section==='sincronizacion'?sync:section==='cuenta'&&account?account:bot||menu).click();
  }
