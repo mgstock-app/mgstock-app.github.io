@@ -11,6 +11,12 @@ module.exports = {
     defaultCommandTimeout: 10000,
     setupNodeEvents(on) {
       on("task", {
+        conteoVisualAssets() {
+          return {
+            css: readFileSync(resolve(__dirname, "../app/mi-gusto-conteo.css"), "utf8"),
+            js: readFileSync(resolve(__dirname, "../public/stock/mi-gusto-conteo.js"), "utf8"),
+          };
+        },
         mockSupabase() {
           return readFileSync(resolve(__dirname, "../tests/mock_supabase.js"), "utf8");
         },

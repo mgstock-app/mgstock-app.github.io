@@ -1,0 +1,68 @@
+/* global cy, describe, it, expect */
+describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=>{
+ function entrar(local,width){
+  cy.viewport(width,844);
+  cy.task('conteoVisualAssets').then(({css,js})=>{
+   // Módulo y CSS reales aislados, sin iniciar sesión ni consultar Supabase.
+   cy.intercept('GET','/qa-conteo-categorias-fijas/',{headers:{'content-type':'text/html'},body:`<!doctype html>
+    <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:#eef2f7}button,input,select{font:inherit}
+    .qa-header{position:fixed;z-index:100;inset:0 0 auto;height:68px;background:white}
+    #qa-app{padding-top:73px}.qa-footer{position:fixed;z-index:100;inset:auto 0 0;height:56px;background:white}
+    ${css}</style></head><body><header class="qa-header">GESTLOK · Conteo</header><div id="qa-app"></div><footer class="qa-footer">Inicio · Conteo</footer><script>${js.replace(/<\/script/gi,'<\\/script')}</script></body></html>`});
+   cy.visit('/qa-conteo-categorias-fijas/');
+  });
+  cy.window().then(win=>{
+   const products=[
+    ...Array.from({length:18},(_,i)=>({id:'emp-'+i,name:'E'+i,section:'EMPANADAS',position:i+1,units_per_chapa:30,active:true})),
+    ...['SALSAS','PIZZAS','BEBIDAS','HELADOS'].flatMap((name,i)=>Array.from({length:4},(_,j)=>({id:'p-'+i+'-'+j,name:name+' '+j,section:name,position:30+i*4+j,units_per_chapa:0,active:true})))
+   ];
+   const state={products,counts:[],history:[],settings:{locked:true,hidden_sections:[]}};
+   win.qaCalls=[];
+   win.GestLokSupabase={rpc:async name=>{win.qaCalls.push(name);return {error:null,data:state};}};
+   const mod=win.GestLokMunroConteo;
+   const render=()=>{win.document.getElementById('qa-app').innerHTML=mod.view();};
+   mod.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670',id:'usuario-ficticio'},local,view:'conteo-munro',ro:false,offline:false},
+    miRol:()=> 'gerente',misLocales:()=>[local],render,toast:()=>{}});
+   render();
+  });
+  cy.get('.gcm-expiry-ruler').should('be.visible');
+ }
+ const box=($el)=>$el[0].getBoundingClientRect();
+ for(const [local,width] of [['munro',375],['torcuato',420],['munro',768],['torcuato',1280],['torcuato',320]]){
+  it(local+' · '+width+'px: plegado, scroll, fechas alineadas y reapertura sin guardar datos',()=>{
+   entrar(local,width);
+   if(width<350)cy.get('[data-gcm-category-toggle]').click();
+   cy.get('[data-gcm-category-close]').click();
+   cy.get('.gcm-count-screen').should('have.class','is-category-nav-collapsed');
+   cy.scrollTo(0,1150,{duration:0});
+   cy.get('.gcm-expiry-ruler [data-gcm-category-toggle]').should('be.visible').then($toggle=>{
+    expect($toggle.attr('aria-expanded')).to.eq('false');
+    const doc=$toggle[0].ownerDocument,nav=doc.querySelector('.gcm-mode-nav').getBoundingClientRect();
+    const ruler=doc.querySelector('.gcm-expiry-ruler').getBoundingClientRect(),r=box($toggle);
+    expect(r.top).to.be.at.least(nav.bottom-2);
+    expect(ruler.top-nav.bottom).to.be.within(-2,5);
+    expect(r.bottom).to.be.at.most(ruler.bottom);
+    expect(r.right).to.be.at.most(ruler.right);
+    expect(r.height).to.be.at.least(44);
+    expect(doc.elementFromPoint(r.left+10,r.top+10).closest('[data-gcm-category-toggle]')).to.eq($toggle[0]);
+   });
+   cy.get('.gcm-sheet-scroll').first().scrollTo(320,0,{duration:0,ensureScrollable:false});
+   cy.get('.gcm-expiry-ruler-scroll').should($ruler=>{
+    const r=$ruler[0],doc=r.ownerDocument,table=doc.querySelector('.gcm-sheet-scroll');
+    expect(r.scrollLeft).to.be.closeTo(table.scrollLeft,2);
+    expect(doc.querySelector('.gcm-expiry-ruler-product').getBoundingClientRect().left).to.be.closeTo(r.getBoundingClientRect().left,2);
+   });
+   cy.get('[data-gcm-category-toggle]').click();
+   cy.get('.gcm-category-nav').should('be.visible').then($nav=>expect(box($nav).top).to.be.within(126,160));
+   cy.get('[data-gcm-nav-section="SALSAS"]').click();
+   cy.get('[data-gcm-section="SALSAS"]').should($s=>{
+    expect($s[0].hasAttribute('open')).to.eq(true);
+    const bottom=$s[0].ownerDocument.querySelector('.gcm-expiry-ruler').getBoundingClientRect().bottom;
+    expect(box($s).top).to.be.at.least(bottom-2);
+   });
+   cy.window().then(win=>expect(win.qaCalls).to.deep.equal(['gestlok_'+local+'_conteo_state']));
+   cy.document().then(doc=>expect(doc.documentElement.scrollWidth).to.be.at.most(width+1));
+  });
+ }
+});

@@ -1133,7 +1133,13 @@ dialog.gcm-add-product-dialog::backdrop{
 
 /* Conteo de ambos locales · navegación lateral y vencimientos siempre a la vista.
    Respeta la planilla y sus botones originales. No encoge las celdas. */
-.gcm-count-screen.gcm-page{max-width:1820px}
+.gcm-count-screen.gcm-page{
+ max-width:1820px;
+ /* Altura real de Conteo/Historial: 70 + 8 + 46 + 10 + 1 px.
+    El encabezado de la tabla continúa justo debajo, sin huecos entre barras. */
+ --gcm-ruler-top:calc(135px + env(safe-area-inset-top,0px));
+ --gcm-ruler-anchor:calc(var(--gcm-ruler-top) + 128px);
+}
 .gcm-count-screen .gcm-count-layout{
  display:grid;
  grid-template-columns:clamp(172px,16vw,220px) minmax(0,1fr);
@@ -1145,7 +1151,7 @@ dialog.gcm-add-product-dialog::backdrop{
 .gcm-count-screen .gcm-category-nav{
  align-self:start;
  position:sticky;
- top:calc(139px + env(safe-area-inset-top,0px));
+ top:var(--gcm-ruler-top);
  z-index:18;
  max-height:calc(100dvh - 160px);
  min-height:120px;
@@ -1197,7 +1203,7 @@ dialog.gcm-add-product-dialog::backdrop{
 .gcm-count-screen .gcm-category-toggle{display:none}
 .gcm-count-screen .gcm-expiry-ruler{
  position:sticky;
- top:calc(139px + env(safe-area-inset-top,0px));
+ top:var(--gcm-ruler-top);
  z-index:17;
  margin-bottom:8px;
  background:#f1f6fb;
@@ -1245,7 +1251,7 @@ dialog.gcm-add-product-dialog::backdrop{
 .gcm-count-screen .gcm-count-main .gcm-section,
 .gcm-count-screen .gcm-count-main .gcm-extras,
 .gcm-count-screen .gcm-count-main .gcm-extra-controls{
- scroll-margin-top:calc(225px + env(safe-area-inset-top,0px));
+ scroll-margin-top:var(--gcm-ruler-anchor);
 }
 @media(max-width:900px) and (min-width:641px){
  .gcm-count-screen .gcm-count-layout{
@@ -1255,8 +1261,7 @@ dialog.gcm-add-product-dialog::backdrop{
  .gcm-count-screen .gcm-category-nav-items button{
   font-size:11px;min-height:44px;padding:8px 6px;
  }
- .gcm-count-screen .gcm-category-nav{top:calc(147px + env(safe-area-inset-top,0px))}
- .gcm-count-screen .gcm-expiry-ruler{top:calc(147px + env(safe-area-inset-top,0px))}
+ .gcm-count-screen .gcm-category-nav,.gcm-count-screen .gcm-expiry-ruler{top:var(--gcm-ruler-top)}
 }
 @media(max-width:640px){
  /* En teléfono, menú lateral desplegable para no quitarle ancho a la tabla. */
@@ -1874,21 +1879,24 @@ dialog.gcm-add-product-dialog::backdrop{
 /* Identificación compacta del turno: permanece en la barra fija de fechas,
    también al bajar por la planilla. No añade controles ni ocupa ancho de tabla. */
 .gcm-count-screen .gcm-expiry-shift{
- display:flex;align-items:center;gap:9px;min-height:32px;
- padding:5px 12px;border-bottom:1px solid #c8d9e9;
+ display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;
+ padding:5px 10px;border-bottom:1px solid #c8d9e9;
  background:#eaf2f9;color:#12345a;
 }
-.gcm-count-screen .gcm-expiry-shift span{
+.gcm-count-screen .gcm-expiry-shift-info{
+ display:flex;align-items:baseline;gap:4px 8px;flex:1 1 auto;min-width:0;flex-wrap:wrap;
+}
+.gcm-count-screen .gcm-expiry-shift-info > span{
  font-size:11px;font-weight:700;color:#48657f;
 }
-.gcm-count-screen .gcm-expiry-shift strong{
+.gcm-count-screen .gcm-expiry-shift-info > strong{
  font-size:12px;font-weight:850;letter-spacing:.02em;
  color:#12345a;text-transform:uppercase;
 }
 @media(max-width:430px){
  .gcm-count-screen .gcm-expiry-shift{gap:7px;padding:5px 9px}
- .gcm-count-screen .gcm-expiry-shift span{font-size:10px}
- .gcm-count-screen .gcm-expiry-shift strong{font-size:11px}
+ .gcm-count-screen .gcm-expiry-shift-info > span{font-size:10px}
+ .gcm-count-screen .gcm-expiry-shift-info > strong{font-size:11px}
 }
 
 /* Mi Gusto Conteo · menú lateral ocultable y cierre con gerente por sucursal.
@@ -1930,9 +1938,9 @@ dialog.gcm-add-product-dialog::backdrop{
  display:none!important;
 }
 .gcm-count-screen.is-category-nav-collapsed .gcm-category-toggle{
- grid-column:1;display:inline-flex!important;align-items:center;
- justify-content:center;width:fit-content!important;max-width:100%;
- min-height:44px;margin:0 0 10px;padding:8px 14px;
+ display:inline-flex!important;align-items:center;
+ justify-content:center;width:auto!important;max-width:100%;
+ min-height:44px;margin:0;padding:7px 10px;
  color:#12345a;background:#eaf2f9;border:1px solid #c2d4e4;
  border-radius:9px;font-size:13px;font-weight:750;
 }
@@ -2161,3 +2169,43 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
 /* Aviso del cierre automático de las 00:50 junto a «Cerrar turno» (Munro y Don Torcuato). */
 .gcm-count-screen .gcm-auto-close-note{flex:1 1 100%;color:#5a7288;font-size:12px;font-weight:600}
 .gcm-count-screen .gcm-finalize-controls{flex-wrap:wrap}
+
+/* Conteo Munro y Torcuato · las categorías plegadas comparten la única barra
+   fija con el turno, sin superposiciones ni una segunda fila flotante. */
+.gcm-count-screen .gcm-expiry-shift .gcm-category-toggle{
+ flex:0 0 auto;align-self:center;white-space:nowrap;gap:3px;
+}
+.gcm-count-screen .gcm-expiry-shift .gcm-category-toggle:focus-visible{
+ outline:2px solid #087bb6;outline-offset:2px;
+}
+.gcm-count-screen .gcm-expiry-ruler-grid .gcm-expiry-ruler-product{
+ position:sticky;left:0;z-index:2;
+ box-shadow:2px 0 5px #173d5f14;
+}
+@media(max-width:899px){
+ .gcm-count-screen.gcm-page{
+  /* 73 px del encabezado más 6 + 48 + 6 + 1 de las pestañas. */
+  --gcm-ruler-top:calc(134px + env(safe-area-inset-top,0px));
+ }
+ .gcm-count-screen .gcm-category-nav{
+  max-height:calc(100dvh - var(--gcm-ruler-top) - 70px - env(safe-area-inset-bottom,0px))!important;
+  min-height:0;
+ }
+}
+@media(max-width:640px){
+ .gcm-count-screen.gcm-page{--gcm-ruler-anchor:calc(var(--gcm-ruler-top) + 116px)}
+ .gcm-count-screen .gcm-expiry-shift{
+  gap:6px;padding:4px 8px;
+ }
+ .gcm-count-screen .gcm-expiry-shift-info{
+  flex-direction:column;align-items:flex-start;gap:2px;line-height:1.25;
+ }
+ .gcm-count-screen .gcm-expiry-shift-info>strong{overflow-wrap:anywhere}
+ .gcm-count-screen .gcm-expiry-shift .gcm-category-toggle{
+  min-height:44px;margin:0;padding:6px 9px;font-size:12px;
+ }
+ .gcm-count-screen .gcm-expiry-ruler-grid{min-height:54px}
+}
+@media print{
+ .gcm-count-screen .gcm-expiry-ruler-grid .gcm-expiry-ruler-product{position:static;box-shadow:none}
+}

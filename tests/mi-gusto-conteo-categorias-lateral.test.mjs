@@ -57,7 +57,7 @@ for(const local of ['munro','torcuato']){
   const original=a.mod.view();
   assert.match(original,/<strong>Categorías<\/strong><button[^>]*data-gcm-category-close[^>]*><span aria-hidden="true">▾<\/span><\/button>/);
   assert.match(original,/data-gcm-category-toggle[^>]*>Categorías <span[^>]*>▸<\/span><\/button>/);
-  const categoryControls=original.slice(original.indexOf('class="gcm-category-toggle"'),original.indexOf('class="gcm-category-nav-items"'));
+  const categoryControls=original.slice(original.indexOf('class="gcm-expiry-shift"'),original.indexOf('class="gcm-expiry-ruler-scroll"'));
   assert.doesNotMatch(categoryControls,/>\+ Categorías<|>−<\/button>/);
   const classes=new Set(),attrs={};
   const list={
@@ -214,3 +214,18 @@ for(const local of ['munro','torcuato']){
   assert.equal(a.calls.length,1,'el indicador visual no debe guardar ni alterar el conteo');
  });
 }
+
+test('El acceso plegado vive en el mismo encabezado sticky que el turno y las fechas, no en una fila que se pierde al bajar',async()=>{
+ for(const local of ['munro','torcuato']){
+  const a=mount(local);a.mod.view();await tick();
+  const html=a.mod.view();
+  const ruler=html.indexOf('class="gcm-expiry-ruler"');
+  const toggle=html.indexOf('class="gcm-category-toggle"');
+  const dates=html.indexOf('class="gcm-expiry-ruler-scroll"');
+  assert.ok(ruler<toggle&&toggle<dates);
+  assert.equal(html.match(/data-gcm-category-toggle/g).length,1);
+  assert.match(html.slice(ruler,dates),/Planilla activa/);
+ }
+ assert.match(css,/\.gcm-count-screen \.gcm-expiry-ruler\{\s*position:sticky;\s*top:var\(--gcm-ruler-top\)/);
+ assert.match(css,/\.gcm-count-screen \.gcm-expiry-shift \.gcm-category-toggle\{\s*flex:0 0 auto/);
+});
