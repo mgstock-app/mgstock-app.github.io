@@ -243,7 +243,7 @@ function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
   setPasswordVisible(false);confirmation.hidden=false;resetButton.disabled=true;resetStatus.textContent='';
  }},el('h3',{},'Restablecer contraseña'),el('p',{class:'hint'},'La contraseña actual no se puede ver. Escribí una nueva de al menos 10 caracteres. Tocá el ojo para revisarla y guardala en un gestor de contraseñas antes de confirmar.'),password.view,resetButton,confirmation,resetStatus):null;
  if(account)password.input.addEventListener('input',()=>{if(!busy){confirmation.hidden=true;resetButton.disabled=false;resetStatus.textContent='';}});
- host.replaceChildren(reset,form,el('p',{class:'hint'},'La contraseña no se muestra después de guardarla. El local solo puede ingresar con su acceso asignado.'));
+ host.replaceChildren(...[reset,form,el('p',{class:'hint'},'La contraseña no se muestra después de guardarla. El local solo puede ingresar con su acceso asignado.')].filter(Boolean));
 }
 window.GestlokLocalAccess=Object.freeze({emailFor,portal,loginForm,approveRequested,renderContact,renderAdminAccount,redirectManaged,me,invoke});
 })();
