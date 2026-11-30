@@ -37,6 +37,7 @@
   const localNav=k=>visible()?app.querySelector('#snav button[data-go="'+k+'"]'):null;
   const staff=()=>actionable('[data-gerente-empleados], [data-owner-area-staff], [data-owner-nav="staff"]');
   const esMunro=()=>visible() && String(window.GestLokNavContext?.()?.local||'')==='munro';
+  const esTorcuatoMiGusto=()=>visible() && window.GestLokNavContext?.()?.tenant==='cb0dc04a-9a13-434f-a3d0-47f1d8f39670' && window.GestLokNavContext?.()?.local==='torcuato';
   const business=()=>actionable('[data-gerente-business], [data-owner-nav="business"], [data-owner-go="business"]');
   const bell=()=>localNav('avisos') || actionable('[data-owner-nav="bell"]');
   const current=()=>app.querySelector('#snav button[aria-current="page"]')?.dataset.go || '';
@@ -133,6 +134,16 @@
       ['staff','Staff','clock',!!staff()],
       ['more','Más','more',true]
     ].filter(t=>t[3]);
+    // Don Torcuato: Conteo reemplaza Colaboradores en los atajos, solo si el
+    // menú de la sucursal ya autorizó el acceso. Colaboradores sigue en Más.
+    if(esTorcuatoMiGusto()&&conteo())return [
+      ['home','Inicio','home',true],
+      ['pagos','Pagos Online','payment',!!pagos()],
+      ['pedidos','Mensajes','chat',!!pedidos()],
+      ['stock','Stock Local','stock',!!stock()],
+      ['conteo','Conteo','count',true],
+      ['more','Más','more',true]
+    ].filter(t=>t[3]);
     // Otros locales conservan sus accesos originales.
     if(inLocal&&pagos()&&pedidos())return [
       ['home','Inicio','home',true],
@@ -219,10 +230,11 @@
       ['home','Inicio'],
       ['business','Administración de la empresa'],
       [esMunro()?'colaboradores':'staff','Colaboradores'],
+      ...(esTorcuatoMiGusto()&&conteo()?[['conteo','Conteo']]:[]),
       ...(esMunro()?[['pedidos','Central de mensajes']]:[]),
       ['avisos','Avisos'],
       ['vencimientos','Vencimientos']
-    ].filter(([k])=>k==='home'||(k==='business'&&business())||(['staff','colaboradores'].includes(k)&&staff())||(k==='pedidos'&&pedidos())||(k==='avisos'&&bell())||(k==='vencimientos'&&localNav(k)));
+    ].filter(([k])=>k==='home'||(k==='business'&&business())||(['staff','colaboradores'].includes(k)&&staff())||(k==='pedidos'&&pedidos())||(k==='conteo'&&conteo())||(k==='avisos'&&bell())||(k==='vencimientos'&&localNav(k)));
     const molinoExtra=visible()?[...app.querySelectorAll('#snav button[data-mol-nav]')].filter(b=>!dock.querySelector('[data-dock="mol-'+b.dataset.molNav+'"]')):[];
     const extra=visible()?[...app.querySelectorAll('#snav button[data-go]')].filter(b=>!['inicio','stock','cierre-online','conteo-munro','pedidos-clientes','avisos','vencimientos'].includes(b.dataset.go)).slice(0,16):[];
     sheet.innerHTML='<button type="button" class="gl-mobile-sheet__scrim" data-close-sheet aria-label="Cerrar más opciones"></button><section class="gl-mobile-sheet__panel" role="dialog" aria-modal="true" aria-label="Más opciones de GESTLOK"><header><strong>Más opciones</strong><button type="button" data-close-sheet aria-label="Cerrar">×</button></header><div class="gl-mobile-sheet__links">'+entries.map(([k,t])=>'<button type="button" data-sheet-action="'+k+'">'+t+'</button>').join('')+molinoExtra.map(b=>'<button type="button" data-sheet-action="mol-'+String(b.dataset.molNav).replace(/[^a-z]/g,'')+'">'+(b.querySelector('.nl')?.textContent||'Opción').trim().replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>').join('')+extra.map(b=>'<button type="button" data-sheet-go="'+String(b.dataset.go).replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">'+(b.querySelector('.nl')?.textContent||b.textContent||'Opción').trim().replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>').join('')+'</div></section>';
