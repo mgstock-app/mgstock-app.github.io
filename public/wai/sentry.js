@@ -19,10 +19,29 @@
   function integer(value) {
     return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
   }
+  const signals = new Set(["web_control_unavailable", "web_control_slow", "web_start_failed",
+    "enabled_line_offline", "central_signal_missing", "delivery_delayed", "delivery_uncertain", "health_unavailable"]);
+  const last = new Map(); let recent = [];
+  window.GestlokWaiMonitor = function (code) {
+    if (!signals.has(code) || !window.Sentry?.captureEvent) return;
+    const t = Date.now(); recent = recent.filter(n => t - n < 3600000);
+    if (t - (last.get(code) ?? -Infinity) < 1800000 || recent.length >= 4) return;
+    last.set(code, t); recent.push(t);
+    try { window.Sentry.captureEvent({ message: "GESTLOK WAI: " + code, tags: { wai_signal: code } }); } catch (_) {}
+  };
   function sanitize(event, hint) {
     // Lista positiva: no copiar mensajes, URLs completas, DOM, usuarios,
     // breadcrumbs, solicitudes, respuestas, datos adicionales ni adjuntos.
     if (hint) hint.attachments = [];
+    const signal = event.tags?.wai_signal;
+    if (signals.has(signal)) return {
+      event_id: /^[a-f0-9]{32}$/i.test(event.event_id || "") ? event.event_id : undefined,
+      timestamp: Number.isFinite(event.timestamp) ? event.timestamp : undefined,
+      platform: "javascript", level: "error", environment: "production",
+      message: "GESTLOK WAI: " + signal,
+      tags: { app: "gestlok-wai-web", component: "web", wai_signal: signal },
+      fingerprint: ["gestlok-wai-web", signal]
+    };
     const exceptions = [];
     for (const exception of (event.exception && event.exception.values || []).slice(-3)) {
       const frames = [];

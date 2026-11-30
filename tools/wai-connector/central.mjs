@@ -13,7 +13,7 @@ export function validInventory(data){
  }
  return data.sessions;
 }
-export function createCentral({inventory,create,cede,log=()=>{},concurrency=8}){
+export function createCentral({inventory,create,cede,log=()=>{},concurrency=8,monitor=()=>{}}){
  const workers=new Map();let working=false,stopped=false,syncing=null,standby=false;
  async function remove(id,worker){await worker.session.close();workers.delete(id);}
  async function clear(){return (await Promise.allSettled([...workers].map(([id,w])=>remove(id,w)))).every(r=>r.status==='fulfilled');}
@@ -28,7 +28,7 @@ export function createCentral({inventory,create,cede,log=()=>{},concurrency=8}){
     // Otro equipo (PC o teléfono) tiene el turno: este queda de respaldo y lo toma si el otro deja de dar señal.
     if(!lines&&data?.ocupado===true&&!standby){standby=true;log('Respaldo en espera: otro equipo está atendiendo. Si deja de dar señal, este equipo toma la atención en menos de un minuto.');}
     if(lines&&standby){standby=false;log('Este equipo tomó la atención de WAI.');}
-    if(!lines){if(workers.size)log('Servidor central sin autorización o instancia ocupada. Conexiones pausadas.');await clear();return false;}
+    if(!lines){if(data?.ocupado!==true&&data?.cede_central!==true)monitor('inventory_invalid');if(workers.size)log('Servidor central sin autorización o instancia ocupada. Conexiones pausadas.');await clear();return false;}
     const wanted=new Map(lines.map(line=>[line.id,line]));
     for(const [id,w] of workers){
      const l=wanted.get(id);
@@ -49,7 +49,7 @@ export function createCentral({inventory,create,cede,log=()=>{},concurrency=8}){
      }
     }
     return true;
-   }catch{if(!stopped){log('Control central no disponible. Conexiones pausadas hasta recuperar señal.');await clear();}return false;}
+   }catch{if(!stopped){monitor('inventory_unavailable');log('Control central no disponible. Conexiones pausadas hasta recuperar señal.');await clear();}return false;}
   })();
   try{return await syncing;}finally{syncing=null;}
  }
@@ -62,7 +62,7 @@ export function createCentral({inventory,create,cede,log=()=>{},concurrency=8}){
    await Promise.allSettled(Array.from({length:Math.min(concurrency,batch.length)},async()=>{
     while(!stopped&&next<batch.length){
      const w=batch[next++];
-     await Promise.resolve().then(()=>w.session.tick()).catch(()=>{});
+     await Promise.resolve().then(()=>w.session.tick()).catch(()=>monitor('pilot_tick_failed'));
     }
    }));
   }finally{working=false;}
