@@ -18,8 +18,8 @@ describe('Administración WAI · accesos existentes',()=>{
   it('crea y cambia la contraseña de un local sin crear otra sucursal a '+width+'px',()=>{
    cy.viewport(width,850);
    cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:adminMock});
-   cy.visit('/wai/');
-   cy.contains('button','Accesos por local').click();
+   cy.visit('/wai/?accesos=1');
+   cy.contains('button','Usuarios y contraseñas').should('have.attr','aria-pressed','true');
    cy.get('.wa-admin-access-card').should('have.length',2);
    cy.contains('.wa-admin-access-card','Munro').find('summary').click();
    cy.contains('.wa-admin-access-card','Munro').within(()=>{
@@ -38,11 +38,17 @@ describe('Administración WAI · accesos existentes',()=>{
     cy.get('button[aria-label="Mostrar contraseña"]').click();
     cy.contains('label','Nueva contraseña').find('input').should('have.attr','type','text');
     cy.contains('button','Cambiar contraseña').click();
+    cy.window().then(w=>expect(w.accessCalls).to.have.length(1));
+    cy.contains('button','Confirmar cambio').click();
     cy.contains('Contraseña actualizada.').should('be.visible');
     cy.contains('label','Nueva contraseña').find('input').should('have.attr','type','password').and('have.value','');
    });
    cy.window().then(w=>{expect(w.accessCalls[0]).to.include({tenant:'empresa-a',local_id:'munro',phone:null});expect(w.accessCalls[1]).to.include({action:'reset_password',user_id:'fake-user-munro'});expect(w.document.documentElement.scrollWidth).to.be.at.most(w.innerWidth);});
    cy.contains('button','Ver todos los locales').click();
+   cy.contains('.wa-admin-access-card','Munro').find('summary').should('contain','munro-demo');
+   cy.get('input[aria-label="Buscar acceso"]').type('munro-demo');
+   cy.get('.wa-admin-access-card').should('have.length',1);
+   cy.get('input[aria-label="Buscar acceso"]').clear();
    cy.contains('.wa-admin-access-card','Torcuato').should('contain','Sin usuario').find('summary').click();
    cy.contains('.wa-admin-access-card','Torcuato').within(()=>{
     cy.contains('label','Usuario').find('input').type('torcuato-demo');

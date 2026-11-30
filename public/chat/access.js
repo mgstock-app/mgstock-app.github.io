@@ -225,15 +225,25 @@ function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
  mail.view,phone.view,!account?el('p',{class:'hint'},'Si dejás el número vacío, se conserva la vinculación existente. Podés asignarlo después.'):null,
  save,status);
  const resetStatus=el('p',{role:'status',class:'hint'});
- const resetButton=el('button',{type:'submit',class:'btn'},'Cambiar contraseña');
- const reset=account?el('form',{class:'wai-settings wa-admin-access-form',onsubmit:async e=>{
-  e.preventDefault();if(busy||!confirm('¿Reemplazar la contraseña de '+account.username+'?'))return;
-  busy=true;resetButton.disabled=true;resetStatus.textContent='Guardando…';
-  try{const r=await invoke(sb,{action:'reset_password',user_id:account.user_id,password:password.input.value});if(!r?.ok)throw Error('No se confirmó el cambio.');resetStatus.textContent='Contraseña actualizada.';}
+ const resetButton=el('button',{type:'submit',class:'btn primary'},'Cambiar contraseña');
+ const confirmation=el('div',{class:'wa-admin-reset-confirm',hidden:true});
+ const resetConfirm=btn('Confirmar cambio',async()=>{
+  if(busy||confirmation.hidden||!reset.reportValidity())return;
+  busy=true;resetConfirm.disabled=resetCancel.disabled=resetButton.disabled=password.input.disabled=toggle.disabled=true;resetStatus.textContent='Guardando…';
+  try{const r=await invoke(sb,{action:'reset_password',user_id:account.user_id,password:password.input.value});if(!r?.ok)throw Error('No se confirmó el cambio.');resetStatus.textContent='Contraseña actualizada. Usá la nueva al ingresar.';}
   catch(e){resetStatus.textContent=e.message||'No se pudo cambiar la contraseña.';}
-  finally{password.input.value='';setPasswordVisible(false);busy=false;resetButton.disabled=false;}
- }},password.view,resetButton,resetStatus):null;
- host.replaceChildren(form,reset,el('p',{class:'hint'},'La contraseña no se muestra después de guardarla. El local solo puede ingresar con su acceso asignado.'));
+  finally{password.input.value='';setPasswordVisible(false);confirmation.hidden=true;busy=false;resetConfirm.disabled=resetCancel.disabled=resetButton.disabled=password.input.disabled=toggle.disabled=false;}
+ },'btn primary');
+ const resetCancel=btn('Cancelar',()=>{
+  if(busy)return;confirmation.hidden=true;password.input.value='';setPasswordVisible(false);resetStatus.textContent='Cambio cancelado.';resetButton.disabled=false;
+ });
+ if(account)confirmation.append(el('p',{},'¿Confirmás el cambio de contraseña de '+account.username+' · '+local.nombre+'? La contraseña anterior dejará de servir para ingresar. No modifica la vinculación de WhatsApp.'),el('div',{class:'actions'},resetCancel,resetConfirm));
+ const reset=account?el('form',{class:'wai-settings wa-admin-access-form wa-admin-password-reset',onsubmit:e=>{
+  e.preventDefault();if(busy||!reset.reportValidity())return;
+  setPasswordVisible(false);confirmation.hidden=false;resetButton.disabled=true;resetStatus.textContent='';
+ }},el('h3',{},'Restablecer contraseña'),el('p',{class:'hint'},'La contraseña actual no se puede ver. Escribí una nueva de al menos 10 caracteres. Tocá el ojo para revisarla y guardala en un gestor de contraseñas antes de confirmar.'),password.view,resetButton,confirmation,resetStatus):null;
+ if(account)password.input.addEventListener('input',()=>{if(!busy){confirmation.hidden=true;resetButton.disabled=false;resetStatus.textContent='';}});
+ host.replaceChildren(reset,form,el('p',{class:'hint'},'La contraseña no se muestra después de guardarla. El local solo puede ingresar con su acceso asignado.'));
 }
 window.GestlokLocalAccess=Object.freeze({emailFor,portal,loginForm,approveRequested,renderContact,renderAdminAccount,redirectManaged,me,invoke});
 })();
