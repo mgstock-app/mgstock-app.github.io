@@ -40,3 +40,13 @@ test('Real verified disconnection raises a static alert; deliberate closure does
  listener({type:'close',retryable:true});assert.deepEqual(signals,['whatsapp_disconnected']);
  await session.close();assert.deepEqual(signals,['whatsapp_disconnected']);
 });
+
+test('Production fixtures in node:test never contact the live project by default',async()=>{
+ const original=globalThis.fetch;let calls=0;
+ try{
+  globalThis.fetch=async()=>{calls++;};
+  const monitor=createWaiMonitor({environment:'produccion',role:'central'});
+  monitor.report('worker_update_failed');monitor.heartbeat();await settle();
+  assert.equal(calls,0);
+ }finally{globalThis.fetch=original;}
+});

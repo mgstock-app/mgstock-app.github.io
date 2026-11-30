@@ -13,7 +13,10 @@ const monitorCodes=new Set([
 const DSN='https://872775421f951f6552777748792a304d@o4512520586919936.ingest.us.sentry.io/4512520611692544';
 const INGEST='https://o4512520586919936.ingest.us.sentry.io/api/4512520611692544/envelope/';
 export function createWaiMonitor({environment,role,send=globalThis.fetch,now=Date.now}={}){
- const allowed=environment==='produccion'&&['central','local','standalone','supervisor'].includes(role);
+ // Test/CI execution must never contact the live project, even when using
+ // a production fixture. Explicit injected mock transports remain testable.
+ const isolated=Boolean(process.env.NODE_TEST_CONTEXT||process.env.CI||process.env.GITHUB_ACTIONS||process.env.NODE_ENV==='test');
+ const allowed=environment==='produccion'&&['central','local','standalone','supervisor'].includes(role)&&(!isolated||send!==globalThis.fetch);
  const last=new Map();let recent=[],day=[],pending=0,lastHeartbeat=-Infinity;
  function report(code){
   if(!allowed||!monitorCodes.has(code))return;
