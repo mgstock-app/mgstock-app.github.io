@@ -6,6 +6,9 @@
 - **Toda actualización se aplica siempre a los dos locales (Munro y Torcuato), aunque el pedido no lo diga.** Esto incluye funciones, hojas, columnas, permisos y datos de configuración. Si hace falta crear o convertir hojas, hacerlo en ambas sucursales. Si un cambio no pudiera aplicarse en las dos, avisar antes. (Pedido del 22/10/2026, 23:42.)
 - No borrar ni sobrescribir información real, no exponer credenciales, no modificar ReciboNet ni GESTLOK, no activar servicios pagos sin autorización.
 
+## Seguridad y respaldos
+- Leer `docs/SEGURIDAD-Y-RESPALDOS.md`: respaldo diario cifrado en el repo privado `mgstock-respaldo`, estado de la revisión del 30/11/2026 y reglas.
+
 ## GESTLOK WAI
 - Para retomar WAI (PR #651, #676, #677, #678) leé primero `docs/WAI-RETOMAR.md`: qué está publicado, qué falta y los pasos exactos.
 
