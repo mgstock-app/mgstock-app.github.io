@@ -134,6 +134,7 @@ tbody tr.clic:hover { background: var(--suave2); }
 .panel-acceso { width: 100%; max-width: 400px; }
 .marca { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
 .marca .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--tinta); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.marca img.logo { background: none; border-radius: 0; object-fit: contain; }
 .marca b { font-size: 17px; }
 .marca small { display: block; color: var(--gris); font-size: 12px; }
 .separador { display: flex; align-items: center; gap: 10px; color: var(--gris2); font-size: 12px; margin: 16px 0; }

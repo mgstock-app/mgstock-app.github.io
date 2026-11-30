@@ -87,6 +87,7 @@
   padding:14px clamp(18px,4vw,34px);
 }
 .app-shell:has(.jsi-page) .gestlok-module-brand{color:#102d50}
+.app-shell:has(.jsi-page) .gestlok-module-brand img{filter:none}
 .app-shell:has(.jsi-page) .gestlok-module-brand small{color:#5e748a}
 .app-shell:has(.jsi-page) .gestlok-module-back{color:#21466b;border-color:#d7e4ef}
 .app-shell:has(.jsi-page) .gestlok-module-brand em{color:#1779cf}

@@ -23,7 +23,7 @@ test("GestLok es el nombre de Android e iOS y los iconos tienen URLs versionadas
   assert.match(layout,/appleWebApp:\s*\{\s*capable:\s*true,\s*title:\s*"GestLok"/);
   assert.ok(manifest.icons.length>=3);
   for(const icon of manifest.icons){
-    assert.match(icon.src,/\?rev=gestlok-installed-brand-20261024-r3$/);
+    assert.match(icon.src,/\?rev=gestlok-monograma-20261130$/);
     assert.ok(/gestlok/.test(icon.src));
   }
   const sizes=manifest.icons.map(i=>i.sizes);
