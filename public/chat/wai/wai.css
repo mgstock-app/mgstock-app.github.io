@@ -432,3 +432,5 @@ a{color:#087a98}
 /* Celular: las pestañas de configuración van en una sola fila que se desliza.
  * Antes ocupaban unos 370 px fijos arriba (casi media pantalla) y tapaban los botones del panel. */
 @media(max-width:640px){.wai-config-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}.wai-config-tabs>*{flex:0 0 auto;white-space:nowrap}}
+
+.wai-board-action.wai-board-finish{background:#2f7d4f;border-color:#2f7d4f}
