@@ -107,10 +107,10 @@ async function approveRequested(sb,host,{onDone=()=>location.replace('/wai/')}={
  card.append(el('p',{},account.empresa+' · '+account.local),el('p',{},'¿Generaste este QR en una computadora que reconocés? Solo autorizá dispositivos de confianza.'),confirm,btn('Cancelar',onDone),status);
  return true;
 }
-async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null}={}){
- host.replaceChildren(el('h2',{},'Mi cuenta y contacto'),el('p',{role:'status'},'Consultando…'));
+async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null,soloVinculacion=false}={}){
+ host.replaceChildren(el('h2',{},soloVinculacion?'WhatsApp del local':'Mi cuenta y contacto'),el('p',{role:'status'},'Consultando…'));
  try{
-   const [contact,account]=await Promise.all([rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:'leer'}),me(sb)]);
+   const [contact,account]=await Promise.all([rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:'leer'}),soloVinculacion?Promise.resolve(null):me(sb)]);
    if(!host.isConnected)return;
    const status=el('p',{role:'status',class:'hint nota'});
    const mail=el('input',{type:'email',autocomplete:'email',maxlength:254});mail.value=contact?.email||'';
@@ -140,6 +140,11 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
      try{const r=await sb.auth.linkIdentity({provider:'google',options:{redirectTo:redirect}});if(r.error)throw r.error;}
      catch{status.textContent='No se pudo vincular Google. El acceso por usuario y contraseña sigue funcionando. Si esa cuenta ya pertenece a otro usuario, no se cambia su titular.';google.disabled=false;}
    });
+   if(soloVinculacion){
+     host.replaceChildren(el('h2',{},'WhatsApp del local'),label('Número de WhatsApp',phone),savePhone,removePhone,connect,
+       el('p',{class:'hint nota'},'El local sigue habilitado si cambiás el número. Vinculá el nuevo WhatsApp por QR.'),status);
+     return;
+   }
    host.replaceChildren(el('h2',{},'Mi cuenta y contacto'),
      account?el('p',{},'Usuario: '+account.username+' · '+account.local):null,
      el('p',{class:'hint nota'},'El número y email son opcionales. No cambian tu usuario ni tus permisos.'),
