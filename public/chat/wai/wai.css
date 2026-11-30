@@ -413,3 +413,16 @@ a{color:#087a98}
 .wai-photo-viewer::backdrop{background:rgba(0,0,0,.75)}
 .wai-photo-viewer header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
 .wai-photo-viewer>img{display:block;max-width:100%;max-height:calc(94vh - 80px);max-height:calc(94dvh - 80px);object-fit:contain;margin:auto}
+
+/* Private administrator customization, responsive inside the settings drawer. */
+.wai-autog-form{padding:12px 0;max-width:100%}
+.wai-autog-card{display:grid;gap:12px}
+.wai-autog-card label.wai-autog-toggle{display:flex;align-items:center;gap:10px}
+.wai-autog-card input:not([type=checkbox]),.wai-autog-card select,.wai-autog-card textarea{width:100%;min-width:0;border:1px solid #cbdce7;border-radius:9px;padding:9px;background:#fff;color:#17334c;font:inherit;box-sizing:border-box}
+.wai-autog-options{display:grid;gap:10px}.wai-autog-options[hidden]{display:none}
+.wai-autog-option{display:grid;gap:8px;border:1px solid #dce7ee;background:#f7fafc;padding:11px;border-radius:10px}
+.wai-autog-option .actions,.wai-autog-dates .actions{margin-top:0}
+.wai-autog-preview{display:grid;gap:7px;background:#eaf5ef;border:1px solid #c9e6d4;border-radius:12px;padding:12px}
+.wai-autog-preview .btn{text-align:left;white-space:normal}
+.wai-autog-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:12px 0}
+.wai-autog-metrics strong{font-size:21px}.wai-autog-metrics p{margin:3px 0}
