@@ -204,6 +204,7 @@
         const r=await rpc('wai_portal_inicio',{p_slug:WAI_SLUG});
         const a=(r?.locales||[]).find(s=>s.slug===WAI_SLUG);
         if(!a||!['gestionar','configurar'].includes(a.nivel))throw Error('Tu cuenta no tiene acceso a este local.');
+        if(r?.administradora!==true)throw Error('Configuración exclusiva de la administradora.');
         S.suc=a; S.sucursales=[a]; S.pestana=WAI_SECTION||'ajustes';
         $('empresa').textContent=[a.empresa,a.nombre].filter(Boolean).join(' · ');
         $('panel').setAttribute('aria-busy','false'); $('navegacion-panel').hidden=!!WAI_SECTION; if(WAI_SECTION)marco.querySelector('.tope').hidden=true; mostrar();return;
@@ -615,7 +616,7 @@
     const porCat = [...c.categorias, {id: null, nombre: 'Sin categoría'}].map(cat => ({cat, prods: c.productos.filter(p => (p.categoria_id || null) === cat.id)}))
       .filter(x => x.prods.length || (x.cat.id && config));
     poner(contenido,
-      el('p', {class: 'nota', text: config ? 'Editá productos, precios y categorías. Para marcar faltantes, el local puede usar Stock dentro de Pedidos.' : 'Carta en solo lectura.'}),
+      el('p', {class: 'nota', text: config ? (WAI_SLUG?'Editá los productos, categorías y promociones. Para precios de productos vinculados o fotografiados, usá Precios y carta. Para cambiar el nombre visible de un elemento vinculado, usá Menú.':'Editá productos, precios y categorías. Para marcar faltantes, el local puede usar Stock dentro de Pedidos.') : 'Carta en solo lectura.'}),
       config ? el('div', {class: 'fila-botones'},
         el('button', {type: 'button', class: 'boton principal', text: '+ Producto', onclick: () => editarProducto(null, c)}),
         el('button', {type: 'button', class: 'boton', text: '+ Categoría', onclick: () => editarCategoria(null)}),
@@ -1187,6 +1188,7 @@
           activa: f.activa.checked, horario: horas.length ? (diasElegidos.length===7?'Todos los días':diasElegidos.map(d=>diasNombres[d-1]).join(', '))+' · '+horas.map(t=>t.inicio+' a '+t.fin).join(' y ') : f.horario.value, direccion: f.direccion.value,
           dias_apertura:diasElegidos, turnos_chat:horas,
           ...(waiPagos?{wai_medios_pago:waiPagos}:{medios_pago_retiro:pagosRetiro,medios_pago_envio:pagosEnvio,medios_pago:elegidos}),
+          ...(WAI_SLUG?{demora_retiro:f.demora_retiro.value,demora_envio:f.demora_envio.value}:{}),
           datos_transferencia:f.datos_transferencia.value, carta_texto:f.carta_texto.value,
           carta_imagen_url:f.carta_imagen_url.value.trim(), ubicacion_url:f.ubicacion_url.value.trim(), reservas_info:f.reservas_info.value,
           acepta_retiro: f.acepta_retiro.checked, acepta_envio: f.acepta_envio.checked, envio_costo: costoEnvio,
@@ -1222,6 +1224,7 @@
       el('div', {class: 'dos'}, campo('Costo de envío', inp('envio_costo', {type: 'number', min: '0', step: '1', inputmode: 'numeric'})),
         campo('Pedido mínimo', inp('pedido_minimo', {type: 'number', min: '0', step: '1', inputmode: 'numeric'}))),
       campo('Zona de envío', inp('envio_zona', {type: 'text', maxlength: '300', placeholder: 'Ej.: barrios o localidades a los que llegás'})),
+      WAI_SLUG?el('div',{class:'dos'},campo('Tiempo estimado de retiro',inp('demora_retiro',{type:'text',maxlength:80,placeholder:'Ej.: 15 a 20 minutos'})),campo('Tiempo estimado de delivery',inp('demora_envio',{type:'text',maxlength:80,placeholder:'Ej.: 35 a 45 minutos'}))):null,
       el('p', {class:'nota',text:'Configurá los medios de pago independientemente para retiro y delivery.'}),
       el('p',{class:'etiqueta',text:'Medios de pago · retiro'}),waiRetiro?waiRetiro.vista:el('div',{class:'medios'},retiro),
       el('p',{class:'etiqueta',text:'Medios de pago · delivery'}),waiEnvio?waiEnvio.vista:el('div',{class:'medios'},envio),
