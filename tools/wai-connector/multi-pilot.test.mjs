@@ -84,3 +84,21 @@ test('la señal rápida de trabajo manual despierta solo el contacto autorizado,
  online=false;await m.checkPending();assert.equal(calls,2);
  online=true;m.reset();await m.checkPending();assert.equal(calls,2);
 });
+
+test('prioriza salida humana antes de admitir respuesta de un contacto nuevo; solo metadata, sin importar chat',async()=>{
+ const t=Date.now(),seen=[],g={id:'p0',tester:numbers[0],creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+60000).toISOString()};
+ let allow=true,release,started;const blocked=new Promise(r=>{release=r}),begin=new Promise(r=>{started=r});
+ const m=multiPilotTransport({active:()=>allow,initialOpen:true,initialRevision:'r',now:()=>t,socket:{},
+  workerFactory:()=>({receive:async()=>seen.push('receive'),tick:async()=>{},reset(){},knowsMessage:id=>id==='OWN',idle:()=>true}),
+  rpc:async(name,args)=>{
+   if(name==='gestlok_chat_wai_aviso_humano'){assert.deepEqual(Object.keys(args).sort(),['p_evento','p_fecha','p_jid','p_revision']);seen.push('human');started();await blocked;return {ok:true};}
+   if(name==='gestlok_chat_wai_admitir_entrada'){seen.push('admit');return g;}
+  }});
+ const msg=(fromMe,id,j=jids[0],timestamp=t)=>({key:{remoteJid:j,fromMe,id},messageTimestamp:Math.floor(timestamp/1000),message:{conversation:'Texto ficticio'}});
+ const out=m.receive({type:'notify',messages:[msg(true,'manual')]});await begin;
+ const incoming=m.receive({type:'notify',messages:[msg(false,'answer')]});
+ await new Promise(r=>setImmediate(r));assert.deepEqual(seen,['human']);release();await Promise.all([out,incoming]);
+ assert.deepEqual(seen,['human','admit','receive']);
+ await m.receive({type:'notify',messages:[msg(true,'OWN'),msg(true,'group','123@g.us'),msg(true,'stale',jids[0],t-120000)]});
+ assert.deepEqual(seen.filter(v=>v!=='receive'),['human','admit']);allow=false;m.reset();
+});

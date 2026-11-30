@@ -1030,14 +1030,14 @@ function renderOrder(c){
  const recent=!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000, activeOrder=recent&&last.estado!=='entregado'&&!last.atencion_finalizada_at, collecting=!!c.ficha&&!['pendiente','confirmado'].includes(c.ficha.estado),newRequest=!!c.pedido_pendiente||collecting,ficha=newRequest?c.ficha:last?.ficha||c.ficha,modeKey=newRequest?c.modalidad_detectada:recent?last.modalidad:c.modalidad_detectada;
  const orderDisabled=orderBusy||!orderTransport;
  const mode=modeKey==='retiro'?'Retiro':modeKey==='delivery'?'Delivery':null;
- const status=c.cerrado_at?'Finalizada':c.atencion_manual?'Manual':c.agente_activo?'Asistente activo':'Asistente apagado';
+ const status=c.cerrado_at?'Finalizada':c.atencion_manual?'Atención manual · bot pausado':c.agente_activo?'Asistente activo':'Asistente apagado';
  const closeDisabled=postventaActiva||orderBusy||!c.ciclo_activo||!!c.cerrado_at||!!c.atencion_pendiente||!!c.pedido_pendiente||orders.some(o=>o.estado!=='entregado'&&!o.atencion_finalizada_at&&Date.parse(o.creado_at)>Date.now()-14400000||o.valoracion==='problema'&&!o.resuelto);
  const menu=node('details',{class:'wai-order-menu',open:orderMenuOpen,ontoggle:e=>{if(e.currentTarget.isConnected)orderMenuOpen=e.currentTarget.open;}});
  const options=node('div',{class:'wai-order-popover'},node('strong',{},'Gestionar conversación'),
    node('span',{class:'order-state'+(c.atencion_manual?' human-mode':'')},status),
    button('Enviar opciones',()=>{menu.open=false;void attentionAction(c,'enviar');},'btn order-btn',{disabled:disabled||!c.opciones_activas}),
    button('Enviar datos de transferencia',()=>{menu.open=false;void orderAction(c,'transferencia');},'btn order-btn',{disabled:(c.cerrado_at?orderDisabled||!recent||last?.ficha?.pago!=='transferencia':disabled)||!c.transferencia_configurada}),
-   button(c.atencion_manual?'Reactivar asistente':'Tomar atención manual',()=>{menu.open=false;void attentionAction(c,c.atencion_manual?'asistido':'manual');},'btn order-btn',{disabled:orderBusy||!!c.cerrado_at||!c.agente_activo}),
+   button(c.atencion_manual?'Reactivar asistente':'Tomar atención manual',()=>{menu.open=false;void attentionAction(c,c.atencion_manual?'asistido':'manual');},'btn order-btn',{disabled:orderBusy||!!c.cerrado_at||!c.agente_activo,title:c.atencion_manual?'Volver a habilitar respuestas automáticas de este chat':'Pausar el asistente solo en este chat'}),
    c.atencion_pendiente?button('Marcar atendido',()=>{menu.open=false;void attentionAction(c,'atendido');},'btn order-btn',{disabled:orderBusy}):null,
    (c.pedido_pendiente||collecting)?button('Descartar pedido pendiente',()=>{if(confirm('¿Descartar esta solicitud sin borrar sus mensajes?')){menu.open=false;void attentionAction(c,'descartar_pedido');}},'btn order-btn danger',{disabled:orderBusy}):null,
    button('Finalizar chat',()=>{if(confirm('¿Finalizar esta atención? Un mensaje nuevo reabrirá el chat con su historial.')){menu.open=false;void attentionAction(c,'finalizar');}},'btn order-btn',{disabled:closeDisabled}),
