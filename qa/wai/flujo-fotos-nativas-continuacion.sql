@@ -4,7 +4,7 @@ do $qa$
 declare
  key text:=repeat('b',64); rev uuid; job jsonb; photo uuid; nextpoll uuid; selected jsonb; message_id text; title text; control jsonb;
  admin_id uuid; root uuid; source uuid; u uuid; alias text; r jsonb; s uuid; t uuid; loc text; h uuid; p gestlok_chat_private.wai_pilotos;
- poll uuid; pages jsonb; jid text; opts jsonb; admin_email text; caso integer; modo text; forma_pago text; destino text; celular text; preexisting uuid[]; nombre_pago text;
+ original_url text; transport_url text; protocol text; poll uuid; pages jsonb; jid text; opts jsonb; admin_email text; caso integer; modo text; forma_pago text; destino text; celular text; preexisting uuid[]; nombre_pago text;
 begin
  if (select count(*) from gestlok_chat_private.sucursales s
    join gestlok_chat_private.empresas e on e.tenant_id=s.tenant_id
@@ -82,12 +82,22 @@ begin
  update gestlok_chat_private.wai_mensajes set creado_at=clock_timestamp()-interval '5 seconds' where id=photo;
  -- Synthetic clock adjustment should not mark the originating category event as a later request.
  update gestlok_chat_private.wai_mensajes set creado_at=clock_timestamp()-interval '6 seconds' where piloto_id=p.id and direccion='entrada';
- job:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'tomar',p.id,null,null,'siguiente_v2',null,'opciones_imagen_v2');
- if job->>'id' is distinct from photo::text or job->>'imagen_url' is distinct from selected->>'url' or job->>'texto'<>'' then raise exception 'Wrong native photo: %',job;end if;
+ -- Reproduce the production URL in a synthetic row; legacy clients only know
+ -- the older public static origin, while updated motors take the canonical URL.
+ original_url:=replace(selected->>'url','https://gestlok-prueba.vercel.app','https://gestlok.com.ar');
+ update gestlok_chat_private.wai_mensajes set imagen_url=original_url where id=photo;
+ protocol:=case when caso=1 then 'espera_v1' else 'siguiente_v2' end;
+ transport_url:=case when caso=1 then replace(original_url,'https://gestlok.com.ar','https://gestlok-prueba.vercel.app') else original_url end;
+ job:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'tomar',p.id,null,null,protocol,null,'opciones_imagen_v2');
+ if job->>'id' is distinct from photo::text or job->>'imagen_url' is distinct from transport_url or job->>'texto'<>'' then raise exception 'Wrong native photo: %',job;end if;
+ if (select imagen_url from gestlok_chat_private.wai_mensajes where id=photo) is distinct from original_url then raise exception 'Canonical image altered';end if;
+ if (select motor_fotos from gestlok_chat_private.wai_sesiones where habilitacion_id=h) is distinct from (case when caso=1 then 'anterior' else 'actual' end) then raise exception 'Engine protocol not tracked';end if;
+ if gestlok_chat_private.wai_foto_url_transporte('https://vgsepaaewbctjsjcpeta.supabase.co/storage/v1/object/public/gestlok-chat-cartas/aaa/bbb.jpg','espera_v1') is distinct from 'https://vgsepaaewbctjsjcpeta.supabase.co/storage/v1/object/public/gestlok-chat-cartas/aaa/bbb.jpg' then raise exception 'Private/customer URL rewritten';end if;
  if caso=1 then
   r:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'resultado',p.id,jid,'qa-photo',null,photo,'aceptado');
  else
-  r:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'resultado',p.id,null,null,null,photo,'incierto');
+  r:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'resultado',p.id,null,null,'foto_transporte_incierto',photo,'incierto');
+  if (select alerta_sync from gestlok_chat_private.wai_pilotos where id=p.id) is distinct from 'foto_transporte_incierto' then raise exception 'Missing media failure reason';end if;
  end if;
  if r->>'ok' is distinct from 'true' then raise exception 'Outcome not registered';end if;
  select id,interaccion->'opciones',interaccion->>'pregunta' into nextpoll,opts,title from gestlok_chat_private.wai_mensajes where piloto_id=p.id and evento='agente:continuar:'||photo;
@@ -111,4 +121,4 @@ begin
  exception when sqlstate 'ZX001' then null;end;
 end
 $qa$;
-select 'QA: voto, foto nativa, fallo sin reenvío, navegación, pausa, aislamiento y fallback sin enlaces; dos locales ficticios revertidos' resultado;
+select 'QA: voto, foto nativa, fallo sin reenvío, navegación, pausa, aislamiento, compatibilidad anterior/actual y fallback sin enlaces; dos locales ficticios revertidos' resultado;

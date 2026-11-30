@@ -275,7 +275,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
    if(!job||!active()||!matches(job.jid)||typeof job.texto!=='string'||job.texto.length>1000)return;
    // Server granted a single atomic claim; no retry even if socket lost after send.
    const target=replyRoute?.phone===phone(job.jid)?replyRoute.jid:job.jid;
-   let id=null;
+   let id=null,mediaFailure=null;
    if(job.interaccion){
     const spec=normalizePoll(job.interaccion),proposed=keyId(newMessageId());
     // Never downgrade a queued native selection to an accidental text send.
@@ -288,11 +288,16 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     }
    }else if(job.imagen_url){
     // Load an approved bounded public asset before attempting WhatsApp; do not retry ambiguous sends.
-    try{const media=await menuImage(job.imagen_url);if(active()&&valid()&&matches(job.jid))id=await transmit(target,{...media});}
-    catch{note('menu-media','No se pudo descargar la foto de carta. Revisá su configuración en Gestlok.');}
+    try{
+     const media=await menuImage(job.imagen_url);
+     if(active()&&valid()&&matches(job.jid)){
+      id=await transmit(target,{...media});
+      if(!id)mediaFailure='foto_transporte_incierto';
+     }else mediaFailure='foto_sesion_no_vigente';
+    }catch{mediaFailure='foto_descarga_fallida';note('menu-media','No se pudo descargar la foto de carta. Revisá su configuración en Gestlok.');}
    }else id=await transmit(target,{text:job.texto});
    const state=id?'aceptado':'incierto';
-   const reported=await call('resultado',{p_piloto:pilot.id,p_mensaje:job.id,p_estado:state,...(id?{p_evento:id,p_jid:target}:{})});
+   const reported=await call('resultado',{p_piloto:pilot.id,p_mensaje:job.id,p_estado:state,...(id?{p_evento:id,p_jid:target}:mediaFailure?{p_texto:mediaFailure}:{})});
    logger(id?'Respuesta enviada al transporte de WhatsApp.':'Resultado de envío incierto. No se reintenta.');
    // An uncertain photo is not retried; the server may have queued navigation.
    if(id||job.imagen_url&&reported?.ok)wake();
