@@ -523,7 +523,7 @@ function pendingOrderAlerts(list){
 // Las notificaciones de retiro toman el estado guardado del pedido, no el texto del chat.
 function readyOrderAlerts(list,now=Date.now()){
  return list.filter(c=>!c.cerrado_at).flatMap(c=>(c.pedidos||[])
-  .filter(o=>o.id&&o.modalidad==='retiro'&&o.estado==='listo'&&!o.atencion_finalizada_at&&Date.parse(o.creado_at)>now-14400000)
+  .filter(o=>o.id&&o.modalidad==='retiro'&&o.estado==='listo'&&Date.parse(o.creado_at)>now-14400000)
   .map(o=>({id:c.id,key:c.id+':'+o.id})));
 }
 function orderAlertsEnabled(){try{return !!orderAlertScope&&localStorage.getItem(orderAlertScope)==='1';}catch{return false;}}
@@ -595,7 +595,7 @@ function updateOrderAlerts(){
  orderAlertHost.hidden=pending.length===0;
  orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>openOrderBoard('pending'),'btn primary')]:[]));
  readyOrderAlertHost.hidden=ready.length===0;
- readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'Estado registrado en este local. Revisá en el chat el aviso al cliente.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>openOrderBoard('ready'),'btn primary')]:[]));
+ readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'El cliente ya fue avisado. Tocá «Finalizar pedido» cuando lo retire.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>openOrderBoard('ready'),'btn primary')]:[]));
  scheduleOrderRepeat(pending.length>0,fresh.length>0);
  if((fresh.length||freshlyReady.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');}
 }
@@ -843,12 +843,12 @@ function orderReady(c){return c?.puede_responder===true&&rows.some(r=>r.id===c.l
 function orderMessage(text){if(orderStatus){orderStatus.hidden=!text;orderStatus.textContent=text;}}
 async function orderAction(c,accion,pedido=null,extra={}){
  if(orderBusy||selected!==c.id||!sessionLocal)return;
- if(accion!=='resolver'&&!orderReady(['transferencia','listo'].includes(accion)?{...c,puede_responder:c.puede_operar_pedido??c.puede_responder}:c)){orderMessage('Esperá una conexión activa y un mensaje autorizado.');return;}
+ if(!['resolver','entregar'].includes(accion)&&!orderReady(['transferencia','listo'].includes(accion)?{...c,puede_responder:c.puede_operar_pedido??c.puede_responder}:c)){orderMessage('Esperá una conexión activa y un mensaje autorizado.');return;}
  const mine=generation,chat=c.id;orderBusy=true;orderSignature='';renderOrder(c);orderMessage('Guardando…');
  try{
   const ok=await rpc('wai_pedido',{p_sucursal:sessionLocal.id,p_hilo:chat,p_accion:accion,p_pedido:pedido?.id||null,p_evento:crypto.randomUUID(),...extra});
   if(ok!==true)throw Error('No se confirmó la solicitud.');
-  if(mine===generation&&selected===chat)orderMessage(accion==='resolver'?'Reclamo resuelto.':accion==='listo'?'Pedido marcado '+(pedido?.modalidad==='retiro'?'listo para retirar':'en camino')+'. Verificá el aviso al cliente en el chat.':'Solicitud registrada. El aviso figurará en el chat.');
+  if(mine===generation&&selected===chat)orderMessage(accion==='resolver'?'Reclamo resuelto.':accion==='entregar'?'Pedido finalizado. No se envió ningún aviso al cliente.':accion==='listo'?'Pedido marcado '+(pedido?.modalidad==='retiro'?'listo para retirar':'en camino')+'. Verificá el aviso al cliente en el chat.':'Solicitud registrada. El aviso figurará en el chat.');
   if(mine===generation)await refresh();
  }catch(e){if(mine===generation&&selected===chat)orderMessage(e.message||'No se confirmó la solicitud. Actualizá el chat antes de repetir.');}
  finally{if(mine===generation){orderBusy=false;orderSignature='';const x=chats.find(v=>v.id===selected);if(x)renderOrder(x);}}
@@ -882,7 +882,7 @@ function orderBoardEntries(list,now=Date.now()){
  const code=id=>'#'+String(id||'sin-id').replace(/[^a-z0-9]/gi,'').slice(0,8).toUpperCase();
  for(const c of list){
   const orders=Array.isArray(c.pedidos)?c.pedidos:[];
-  const active=o=>o.estado!=='entregado'&&!o.atencion_finalizada_at&&Date.parse(o.creado_at)>now-14400000;
+  const active=o=>o.estado!=='entregado'&&Date.parse(o.creado_at)>now-14400000;
   if(pending.has(c.id)){
    const f=c.ficha||{},cycle=c.ciclo_activo||f.id||c.id;
    const date=validTime(c.pedido_solicitado_at)||validTime((c.mensajes||[]).filter(m=>m.direccion==='entrada'&&(!c.ciclo_activo||m.ciclo_id===c.ciclo_activo)).at(-1)?.fecha)||validTime((c.ciclos||[]).find(x=>x.id===c.ciclo_activo)?.inicio_at);
@@ -950,6 +950,7 @@ function orderBoardActionReason(e){
  if(e.group==='pending'&&e.future)return 'Disponible cuando abra el local.';
  if(e.group==='pending'&&e.blocked)return 'Revisá el pedido anterior o el reclamo pendiente en el chat.';
  if(e.group==='pending'&&e.chat.cerrado_at)return 'Conversación finalizada.';
+ if(e.group==='ready')return '';
  const c=e.group==='preparation'?{...e.chat,puede_responder:e.chat.puede_operar_pedido??e.chat.puede_responder}:e.chat;
  if(!orderReady(c))return 'Esperando WhatsApp y una conversación autorizada.';
  return '';
@@ -961,16 +962,16 @@ function orderBoardAge(date,now){
  return 'Hace '+Math.floor(minutes/60)+' h'+(minutes%60?' '+minutes%60+' min':'');
 }
 function orderBoardCard(e,now){
- const f=e.ficha,c=e.chat,isPending=e.group==='pending',isPrep=e.group==='preparation';
+ const f=e.ficha,c=e.chat,isPending=e.group==='pending',isPrep=e.group==='preparation',isReady=e.group==='ready'&&e.state!=='entregado'&&e.active;
  const mode=e.mode==='delivery'?'Delivery':e.mode==='retiro'?'Retiro':'Modalidad pendiente';
  const name=f.nombre||displayName(c)||'Cliente';
  const items=[...(Array.isArray(f.carrito)?f.carrito:[]),...(f.producto_id||(!f.carrito&&f.producto)?[f]:[])];
  const detail=items.length?items.map(item=>node('li',{class:'wai-board-item'},node('div',{class:'wai-board-item-name'},node('strong',{},(item.cantidad>1?item.cantidad+' × ':'')+(item.producto||'Producto')),item.precio!=null?node('small',{},orderMoney(item.precio)):null),
   ...(item.selecciones||[]).map(g=>node('div',{class:'wai-board-option'},node('span',{},g.grupo+': '),(g.valores||[]).map(v=>(v.cantidad||1)+' × '+v.nombre).join(' · '))),
   ...(item.extras||[]).map(v=>node('div',{class:'wai-board-option'},'+ '+v.nombre+(v.precio!=null?' · '+orderMoney(v.precio):''))))):[node('li',{class:'wai-board-item'},c.pedido_texto||'Consultá el detalle en la conversación.')];
- const reason=(isPending||isPrep)?orderBoardActionReason(e):'';
- const action=isPending?'aceptar':'listo';
- const actionLabel=isPending?(e.future?'Disponible al abrir':'Recibido y en preparación'):e.mode==='retiro'?'Listo para retirar':'Marcar en camino';
+ const reason=(isPending||isPrep||isReady)?orderBoardActionReason(e):'';
+ const action=isPending?'aceptar':isPrep?'listo':'entregar';
+ const actionLabel=isPending?(e.future?'Disponible al abrir':'Recibido y en preparación'):isPrep?(e.mode==='retiro'?'Listo para retirar':'Marcar en camino'):'Finalizar pedido';
  const statusLabel=e.state==='entregado'?'Entregado':orderLabels[e.state]||e.state;
  const payment=f.pago?(f.pago_nombre||f.pago.replaceAll('_',' ')):'A confirmar';
  const deliveredNotice=e.notice?messageStatus({direccion:'salida',estado:e.notice.estado,entregado:e.notice.entregado}):null;
@@ -986,7 +987,8 @@ function orderBoardCard(e,now){
    f.subtotal!=null?node('div',{},node('b',{},'Subtotal: '),orderMoney(f.subtotal)):null,
    e.mode==='delivery'&&f.envio!=null?node('div',{},node('b',{},'Envío: '),f.envio===0?'Sin cargo':orderMoney(f.envio)):null),
   node('div',{class:'wai-board-total'},node('span',{},'Total'),node('strong',{},orderMoney(f.total))),
-  isPending||isPrep?button(boardBusyKey===e.key?'Guardando…':actionLabel,()=>void runBoardAction(e.key,action),'btn primary wai-board-action',{disabled:!!reason,'data-board-action':e.key+':'+action}):node('div',{class:'wai-board-complete'},'✓ '+statusLabel),
+  isPending||isPrep||isReady?button(boardBusyKey===e.key?'Guardando…':actionLabel,()=>void runBoardAction(e.key,action),'btn primary wai-board-action'+(isReady?' wai-board-finish':''),{disabled:!!reason,'data-board-action':e.key+':'+action}):node('div',{class:'wai-board-complete'},'✓ '+statusLabel),
+  isReady?node('small',{class:'wai-board-note'},'✓ '+statusLabel+' · el cliente ya fue avisado. Finalizar no le envía mensajes.'):null,
   reason?node('p',{class:'wai-board-note'},reason):null,
   deliveredNotice?node('small',{class:'wai-board-notification'},'Aviso WhatsApp: '+deliveredNotice):null,
   c.alerta_sync?node('small',{class:'wai-board-note'},'⚠ Revisá una incidencia de sincronización en el chat.'):null);
@@ -996,7 +998,7 @@ function renderOrderBoard(force=false){
  const now=Date.now(),entries=orderBoardEntries(chats,now),count=entries.filter(e=>e.group==='pending').length;
  orderBoardBadge.hidden=!count||!boardLoaded||boardError;orderBoardBadge.textContent=count?String(count):'';
  orderBoardButton.setAttribute('aria-label','Listado de pedidos'+(boardError?' · sin datos actualizados':count?' · '+count+' pendientes de aceptar':''));
- const liveKeys=new Set(entries.filter(e=>e.group!=='ready').map(e=>e.key+':'+(e.group==='pending'?'aceptar':'listo')));
+ const liveKeys=new Set(entries.map(e=>e.key+':'+(e.group==='pending'?'aceptar':e.group==='preparation'?'listo':'entregar')));
  if(boardLoaded&&!boardError)for(const k of boardEvents.keys())if(!liveKeys.has(k))boardEvents.delete(k);
  if(!boardOpen)return;
  if(!boardLoaded||boardError){orderBoardSummary.textContent=boardError?'No se pudo actualizar el listado. No se muestran datos sin verificar.':'Cargando pedidos…';orderBoardGrid.replaceChildren();boardSignature='';return;}
@@ -1016,7 +1018,7 @@ function renderOrderBoard(force=false){
 async function runBoardAction(key,action){
  if(!boardOpen||!sessionLocal||orderBusy||boardError||!boardLoaded)return;
  const entry=orderBoardEntries(chats).find(e=>e.key===key);
- if(!entry||action==='aceptar'&&entry.group!=='pending'||action==='listo'&&entry.group!=='preparation'||!['aceptar','listo'].includes(action))return;
+ if(!entry||action==='aceptar'&&entry.group!=='pending'||action==='listo'&&entry.group!=='preparation'||action==='entregar'&&(entry.group!=='ready'||entry.state==='entregado')||!['aceptar','listo','entregar'].includes(action))return;
  const reason=orderBoardActionReason(entry);if(reason){boardMessage(reason);return;}
  const mine=generation,chat=entry.chat.id,local=sessionLocal.id,eventKey=key+':'+action,event=boardEvents.get(eventKey)||crypto.randomUUID();
  boardEvents.set(eventKey,event);orderBusy=true;boardBusyKey=key;boardMessage('Guardando comanda…');renderOrderBoard(true);
@@ -1102,6 +1104,8 @@ function renderOrder(c){
    next=button(scheduledFuture?'Disponible al abrir':'Recibido y en preparación',()=>void orderAction(c,'aceptar'),'btn primary order-btn order-main',{disabled:disabled||scheduledFuture});
  }else if(!newRequest&&recent&&last?.estado==='preparacion'){
    next=button(last.modalidad==='retiro'?'Listo para retirar':'En camino',()=>void orderAction(c,'listo',last),'btn order-btn order-main',{disabled:orderDisabled});
+ }else if(!newRequest&&recent&&['listo','en_camino'].includes(last?.estado)){
+   next=button('Finalizar pedido',()=>void orderAction(c,'entregar',last),'btn order-btn order-main',{disabled:orderBusy,title:'Lo pasa a finalizado. No se envía aviso al cliente.'});
  }
  const transferSelected=ficha?.pago==='transferencia'&&(newRequest||recent);
  const transfer=transferSelected?button('Enviar datos de transferencia',()=>void orderAction(c,'transferencia'),'btn order-btn wai-transfer-direct',{disabled:orderDisabled||!c.transferencia_configurada,title:c.transferencia_configurada?'Enviar el alias y titular de este local':'Completá los datos en Ajustes'}):null;
@@ -1324,12 +1328,12 @@ async function renderWaiAutogestion(host){
   const closures=new Set(draft.cierres||[]);
   function dateList(){dates.replaceChildren(...[...closures].sort().map(d=>node('div',{class:'actions'},node('span',{},d.split('-').reverse().join('/')),button('Quitar',()=>{closures.delete(d);dateList();}))));}
   dateList();
-  const review=node('select',{},node('option',{value:'confirmacion'},'Después de aceptar el pedido'),node('option',{value:'entrega'},'Al marcarlo entregado'),node('option',{value:'desactivada'},'No solicitar reseña'));
-  review.value=draft.resena||'confirmacion';
+  const review=node('select',{},node('option',{value:'confirmacion'},'Con el aviso de Listo para retirar / En camino'),node('option',{value:'desactivada'},'No solicitar reseña'));
+  review.value=draft.resena==='desactivada'?'desactivada':'confirmacion';
   const promos=toggle('Aplicar las reglas de promociones del catálogo',draft.promos===true,v=>{draft.promos=v;});
   const discounts=toggle('Aplicar el descuento en efectivo configurado en Datos del local',draft.descuento===true,v=>{draft.descuento=v;});
   const messages={};
-  const fields=[['confirmacion','Pedido aceptado · mensaje adicional'],['listo','Pedido listo · mensaje adicional'],['en_camino','Pedido en camino · mensaje adicional'],['entregado','Pedido entregado · mensaje adicional'],['cerrado','Fuera de horario · mensaje adicional'],['despedida','Cierre de conversación · mensaje adicional'],['resena','Invitación a reseña · texto opcional']];
+  const fields=[['confirmacion','Pedido aceptado · mensaje adicional'],['listo','Pedido listo · mensaje adicional'],['en_camino','Pedido en camino · mensaje adicional'],['cerrado','Fuera de horario · mensaje adicional'],['despedida','Cierre de conversación · mensaje adicional'],['resena','Invitación a reseña · texto opcional']];
   const inputs=fields.map(([k,title])=>{const x=node('textarea',{rows:2,maxlength:320,placeholder:'Dejar vacío para conservar el mensaje predeterminado'});x.value=draft.mensajes?.[k]||'';messages[k]=x;return label(title,x);});
   let revision=node('select',{'aria-label':'Versión anterior'},node('option',{value:''},'Elegí una versión anterior'),...(data.historial||[]).map(h=>node('option',{value:h.version},'Versión '+h.version+' · '+new Date(h.fecha).toLocaleString('es-AR'))));
   async function save(action){

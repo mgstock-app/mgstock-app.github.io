@@ -46,7 +46,7 @@ test('no alerta entregados, vencidos, finalizados ni delivery; pedidos nuevos co
  chat(order('listo',{modalidad:'delivery'})),
  chat(order('en_camino')),
  chat(order('listo',{creado_at:new Date(Date.now()-5*3600000).toISOString()})),
- chat(order('listo',{atencion_finalizada_at:new Date().toISOString()})),
+ chat(order('entregado',{atencion_finalizada_at:new Date().toISOString()})),
  chat(order('listo'),{cerrado_at:new Date().toISOString()}),
  {id:'pending',pedido_pendiente:true,modalidad_detectada:'retiro',ficha:{estado:'pendiente'},pedidos:[]}
  ];
@@ -54,3 +54,8 @@ test('no alerta entregados, vencidos, finalizados ni delivery; pedidos nuevos co
  assert.equal(messages.length,1);assert.match(messages[0].title,/para confirmar/);
 });
 
+
+test('un pedido listo con la atención del cliente cerrada sigue a la vista hasta finalizarlo',()=>{
+ const {ctx}=fixture();ctx.chats=[chat(order('listo',{atencion_finalizada_at:new Date().toISOString()}))];
+ ctx.updateOrderAlerts();assert.equal(ctx.readyOrderAlertHost.hidden,false);
+});
