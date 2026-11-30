@@ -26,10 +26,16 @@ const time=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-d
 const labels={pendiente_aceptacion:'Pendiente de aceptación del titular',sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
 const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'access'},brand(),node('h1',{},title),node('p',{},msg),...extra));
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
+const monitorWai=code=>{try{window.GestlokWaiMonitor?.(code);}catch{}};
 let sb;
 try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.url!=='https://irqeitzbfyerxcrogkyh.supabase.co'||hostSlug))throw Error('Entorno de prueba inválido');sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});}
-catch{access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
-async function rpc(name,args={}){const r=await sb.rpc('gestlok_chat_'+name,args);if(r.error)throw Error(r.error.message||'No se pudo completar la consulta');return r.data;}
+catch{monitorWai('web_start_failed');access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
+async function rpc(name,args={}){
+ const started=Date.now();let r;
+ try{r=await sb.rpc('gestlok_chat_'+name,args);}catch(e){monitorWai('web_control_unavailable');throw e;}
+ if(Date.now()-started>4000)monitorWai('web_control_slow');
+ if(r.error){if(r.status===0||r.status>=500||r.status===429)monitorWai('web_control_unavailable');throw Error(r.error.message||'No se pudo completar la consulta');}return r.data;
+}
 let sessionLocal=null,portal=null,rows=[],chats=[],selected=null,claimed=false,running=false,destroyed=false,navigatorTimer=0,settingsPanel=null,drawerKind='',lastSignature='',lastThreadSignature='',drafts=new Map(),pendingUnknown=new Map(),generation=0;
 const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_local===true;
 const readBusy=new Set();
@@ -387,6 +393,11 @@ function startAdminHealth(host,mine,central,onSnapshot=()=>{}){
    const [data,centralState,latency]=await Promise.all([rpc('wai_estado_global'),central?rpc('wai_central_admin').catch(()=>null):Promise.resolve(null),rpc('wai_latencia_admin').catch(()=>null)]);if(!visible())return;if(centralState)paintCentral(centralState);
    if(!Array.isArray(data))throw Error('Estado no disponible');paintLatency(data,latency);onSnapshot(data,true,Array.isArray(latency)?latency:[]);
    const enabled=data.filter(r=>r.habilitada),alerts=enabled.filter(r=>r.estado!=='conectado');
+   // Only established enabled connections, not new pairing / intentional pauses.
+   if(enabled.some(r=>['sin_senal','desconectado','reconectando'].includes(r.estado)&&r.wa_verificada_at&&Date.now()-Date.parse(r.wa_verificada_at)>90000))monitorWai('enabled_line_offline');
+   if(centralState?.preparado&&!centralState.activo&&centralState.senal_at&&Date.now()-Date.parse(centralState.senal_at)>120000)monitorWai('central_signal_missing');
+   if(Array.isArray(latency)&&latency.some(a=>Number(a.demora)>0))monitorWai('delivery_delayed');
+   if(Array.isArray(latency)&&latency.some(a=>Number(a.inciertos)>0))monitorWai('delivery_uncertain');
    label.className=alerts.length?'wai-health-warn':'hint';
    label.textContent=enabled.length?enabled.filter(r=>r.estado==='conectado').length+' con señal comprobada · '+alerts.length+' requieren revisión':'Sin líneas habilitadas';
    const signature=JSON.stringify(data);
@@ -407,7 +418,7 @@ function startAdminHealth(host,mine,central,onSnapshot=()=>{}){
      },'btn'):null,
      href?node('a',{class:'btn',href},healthy?'Ver vinculación':r.estado==='pendiente_aceptacion'?'Revisar requisitos de vinculación':'Vincular / revisar QR'):null));
    }));
-  }catch{if(visible()){onSnapshot([],false);fail=true;last='';label.className='wai-health-warn';label.textContent='No pudimos comprobar la señal. No se asume que los locales están conectados.';list.replaceChildren();paintLatency([],null);}}
+  }catch{if(visible()){monitorWai('health_unavailable');onSnapshot([],false);fail=true;last='';label.className='wai-health-warn';label.textContent='No pudimos comprobar la señal. No se asume que los locales están conectados.';list.replaceChildren();paintLatency([],null);}}
   finally{busy=false;}
  };
  host.replaceChildren(title,label,list,actionStatus,button('Actualizar estados',()=>{last='';void refreshNow();},'btn'),latencyBox);

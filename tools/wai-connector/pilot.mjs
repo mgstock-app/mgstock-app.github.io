@@ -14,9 +14,9 @@ const lidJid=jid=>{
 };
 const phone=jid=>{const pn=pnJid(jid);return pn?phoneKey('+'+pn.split('@')[0]):null;};
 
-export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout}){
+export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},monitor=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout}){
  let pilot=null,inbox=[],working=false,epoch=0,replyRoute=null,lookup=null,lookupAt=0,serverOffset=0,lastLog=new Map(),pendingName=null,lastName=null,readyLogged=false,syncRequested=false;
- const known=new Map(),delivered=new Set(),alerts=new Set();
+ const known=new Map(),delivered=new Set(),alerts=new Set(),pendingDelivery=new Map();
  let lastRevision=null,rerun=false,scheduled=false,waitTimer=null;
  const pendingImages=new Set();
  // A fresh authorized event, confirmed send or explicit unreserved wait wakes this worker.
@@ -46,9 +46,9 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
  }
  function valid(){return !!pilot&&Date.parse(pilot.vence_at)>serverNow();}
  function note(code,message){const t=now();if(!lastLog.has(code)||t-lastLog.get(code)>=15000){lastLog.set(code,t);logger(message);}}
- function report(code){alerts.add(code);wake();}
+ function report(code){monitor(code);alerts.add(code);wake();}
  function matches(jid){return valid()&&phone(jid)!==null&&phone(jid)===phoneKey(pilot.tester);}
- function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
+ function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingDelivery.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
  async function expectedLid(tester){
   const mapping=socket.signalRepository?.lidMapping;
   if(typeof mapping?.getLIDForPN!=='function')return null;
@@ -138,7 +138,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
        if(mappedLid&&!voters.includes(mappedLid)&&active()&&mine===epoch&&valid())decrypt([mappedLid]);
       }
       if(choice&&active()&&mine===epoch&&valid()){
-       inbox.push({action:'voto',args:{p_piloto:p.id,p_jid:sender.pn,p_evento:id,p_texto:choice}});added=true;
+       inbox.push({queuedAt:now(),action:'voto',args:{p_piloto:p.id,p_jid:sender.pn,p_evento:id,p_texto:choice}});added=true;
        replyRoute={phone:phone(sender.pn),jid:sender.route};
        note('vote','Opción seleccionada en WhatsApp; sincronizando.');
       }else if(!withdrawn&&active()&&mine===epoch&&valid()){note('vote-decode','No se pudo descifrar una selección autorizada. Se avisará al gerente.');report('voto_no_descifrado');}
@@ -156,8 +156,9 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     finally{pendingImages.delete(m.key.id);}
     if(!active()||mine!==epoch||pilot?.id!==p.id||!valid())return;
     const caption=String(content.imageMessage.caption||'').slice(0,500);
-    inbox.push({action:'imagen',args:{p_piloto:p.id,p_jid:sender.pn,p_evento:m.key.id,p_texto:caption,p_mime:img?.mime||null,p_base64:img?.base64||null}});
+    inbox.push({queuedAt:now(),action:'imagen',args:{p_piloto:p.id,p_jid:sender.pn,p_evento:m.key.id,p_texto:caption,p_mime:img?.mime||null,p_base64:img?.base64||null}});
     added=true;replyRoute={phone:phone(sender.pn),jid:sender.route};
+    if(!img)monitor('incoming_image_unavailable');
     note('image',img?'Imagen del contacto autorizado recibida.':'Imagen no disponible; se mostrará un aviso al gerente.');
     continue;
    }
@@ -170,10 +171,10 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
     const args={p_piloto:p.id,p_jid:sender.pn,p_evento:m.key.id,p_texto:text};
     if(fromPhone){
      known.set(m.key.id,sender.route);
-     inbox.push({action:'recibir_salida',args:{...args,p_estado:[3,4,5].includes(Number(m.status))?'entregado':'enviado'}});
+     inbox.push({queuedAt:now(),action:'recibir_salida',args:{...args,p_estado:[3,4,5].includes(Number(m.status))?'entregado':'enviado'}});
      note('phone','Mensaje enviado desde el teléfono al contacto autorizado; sincronizando historial.');
     }else{
-     inbox.push({action:'recibir',args});
+     inbox.push({queuedAt:now(),action:'recibir',args});
      replyRoute={phone:phone(sender.pn),jid:sender.route};
      note('queue','Mensaje del contacto autorizado recibido; enviándolo a GESTLOK WAI.');
     }
@@ -192,7 +193,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
    let match=route===expected||phone(route)!==null&&phone(route)===phoneKey(p.tester);
    if(!match){const sender=await resolveSender(u.key,p.tester).catch(()=>null);match=!!sender&&phone(sender.pn)===phoneKey(p.tester);}
    if(!active()||mine!==epoch||!valid())return;
-   if(match&&!delivered.has(id)){delivered.add(id);added=true;}
+   if(match){pendingDelivery.delete(id);if(!delivered.has(id)){delivered.add(id);added=true;}}
   }
   if(added)wake();
  }
@@ -207,10 +208,10 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
   }catch{/* Ambiguous transport result: never retry a message or correction. */}
   finally{
    const elapsed=Math.max(0,now()-started);
-   if(elapsed>10000)note('slow-send','Envío al transporte de WhatsApp demorado: '+Math.round(elapsed/1000)+' s. No se reenvía automáticamente.');
+   if(elapsed>10000){monitor('whatsapp_send_slow');note('slow-send','Envío al transporte de WhatsApp demorado: '+Math.round(elapsed/1000)+' s. No se reenvía automáticamente.');}
   }
   if(proposed){known.delete(proposed);delivered.delete(proposed);}
-  return null;
+  monitor('whatsapp_send_uncertain');return null;
  }
  async function tick(revision){
   if(!active())return;
@@ -245,12 +246,14 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
    }
    while(inbox.length&&active()){
     const item=inbox[0],args=item.args;
+    if(Number.isFinite(item.queuedAt)&&now()-item.queuedAt>20000)monitor('incoming_sync_slow');
     if(args.p_piloto===pilot.id&&matches(args.p_jid)){
      const result=item.action==='imagen'?await rpc('gestlok_chat_wai_recibir_imagen',{p_revision:revision,...args}):await call(item.action,args);
      if(result?.ok)logger(item.action==='voto'?'Selección de WhatsApp registrada.':item.action==='recibir_salida'?'Mensaje del teléfono sincronizado.':'Mensaje de ensayo recibido por GESTLOK WAI.');else {note('server','El servidor no admitió este mensaje de ensayo; se avisará al gerente.');report(item.action==='voto'?'voto_no_registrado':'entrada_no_registrada');}
     }
     inbox.shift();
    }
+   for(const [id,started] of pendingDelivery){if(now()-started>30000){pendingDelivery.delete(id);monitor('delivery_confirmation_delayed');}}
    for(const id of [...delivered]){
     await call('entrega',{p_piloto:pilot.id,p_evento:id});delivered.delete(id);
    }
@@ -267,6 +270,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
      const key={remoteJid:target,id,fromMe:true};
      operation=await transmit(target,action.tipo==='editar'?{text:action.texto,edit:key}:{delete:key});
     }
+    if(!operation)monitor('outgoing_action_uncertain');
     await call('resultado_accion',{p_piloto:pilot.id,p_mensaje:action.id,p_estado:operation?'aceptado':'incierto',p_evento:operation});
     logger(operation?'Corrección de ensayo enviada a WhatsApp.':'Corrección no confirmada. No se reintenta.');
     if(operation)wake();
@@ -298,12 +302,15 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},new
      }else mediaFailure='foto_sesion_no_vigente';
     }catch{mediaFailure='foto_descarga_fallida';note('menu-media','No se pudo descargar la foto de carta. Revisá su configuración en Gestlok.');}
    }else id=await transmit(target,{text:job.texto});
+   if(mediaFailure)monitor(mediaFailure);else if(!id)monitor('whatsapp_send_uncertain');
+   if(id&&!delivered.has(id)){if(pendingDelivery.size>=100)pendingDelivery.delete(pendingDelivery.keys().next().value);pendingDelivery.set(id,now());}
    const state=id?'aceptado':'incierto';
    const reported=await call('resultado',{p_piloto:pilot.id,p_mensaje:job.id,p_estado:state,...(id?{p_evento:id,p_jid:target}:mediaFailure?{p_texto:mediaFailure}:{})});
+   if(!reported?.ok)monitor('outgoing_result_unconfirmed');
    logger(id?'Respuesta enviada al transporte de WhatsApp.':'Resultado de envío incierto. No se reintenta.');
    // An uncertain photo is not retried; the server may have queued navigation.
    if(id||job.imagen_url&&reported?.ok)wake();
-  }catch{note('error','No se pudo consultar o entregar el ensayo al servidor. Se volverá a comprobar.');if(pilot&&valid()&&inbox.length)alerts.add('sincronizacion_pendiente');/* Preserve unsynced authorized input until the next heartbeat; server deduplicates. */}finally{working=false;if(rerun){rerun=false;wake();}}
+  }catch{note('error','No se pudo consultar o entregar el ensayo al servidor. Se volverá a comprobar.');if(pilot&&valid()&&inbox.length){monitor('sincronizacion_pendiente');alerts.add('sincronizacion_pendiente');}/* Preserve unsynced authorized input until the next heartbeat; server deduplicates. */}finally{working=false;if(rerun){rerun=false;wake();}}
  }
  return {receive,receipt,contacts,tick,reset,knowsMessage:id=>known.has(id),wakeIfIdle:()=>{if(!working&&!scheduled)wake();},idle:()=>!working&&!inbox.length&&!pendingImages.size&&!scheduled&&!rerun&&!delivered.size&&!pendingName&&!alerts.size};
 }

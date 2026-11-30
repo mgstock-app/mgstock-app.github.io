@@ -3,7 +3,7 @@ import pino from 'pino';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {createSession,phoneKey} from './session.mjs';
+import {createSession,phoneKey,createWaiMonitor} from './session.mjs';
 import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
@@ -27,10 +27,15 @@ const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(conf
 if(arg==='produccion'&&config.entorno!=='produccion')throw Error('La configuración importada no es de producción.');
 const root=await protectDirectory(config.local?localRoot(config.entorno):privateRoot(config.entorno));
 const url=new URL(config.url);
+const telemetry=createWaiMonitor({environment:config.entorno,role:config.local?'local':config.central?'central':'standalone'});
+const monitor=telemetry.report;
 async function remote(name,args){
- const r=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'});
- if(!r.ok)throw Error('Control remoto no disponible');
- return r.json();
+ const started=Date.now();
+ try{const r=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'});
+ if(!r.ok){if(r.status>=500||r.status===429)monitor('control_unavailable');else if(r.status===401||r.status===403)monitor('control_rejected');throw Error('Control remoto no disponible');}
+ return await r.json();
+ }catch(error){if(error?.message!=='Control remoto no disponible')monitor('control_unavailable');throw error;}
+ finally{if(Date.now()-started>4000)monitor('control_slow');}
 }
 const rpc=(s,name,args)=>remote(name,{p_id:s.id,p_clave:s.key,...args});
 // Bounded media stream, not a public image URL. Do not request view-once
@@ -82,7 +87,7 @@ function transportFor(s){
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
   let updating=false,ended=false,verified=false,save=Promise.resolve(),closing=null;
   const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
-  const pilot=config.enableTestMessages===true?multiPilotTransport({rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:asset=>loadMenuImage(asset,{environment:config.entorno}),receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
+  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:asset=>loadMenuImage(asset,{environment:config.entorno}),receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   if(pilot){sock.ev.on('messages.upsert',pilot.receive);sock.ev.on('messages.update',pilot.receipt);sock.ev.on('contacts.upsert',pilot.contacts);sock.ev.on('contacts.update',pilot.contacts);}
   // Manual outbox wake is separate from verified connection/lease heartbeats.
   const pendingTimer=pilot?setInterval(()=>void pilot.checkPending(),1250):null;
@@ -95,7 +100,7 @@ function transportFor(s){
    });
    return closing;
   };
-  sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{onEvent({type:'close',retryable:false});void close().catch(()=>{});});});
+  sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{monitor('credentials_save_failed');onEvent({type:'close',retryable:false});void close().catch(()=>{});});});
   sock.ev.on('connection.update',update=>{
     if(ended)return;
     if(update.qr)onEvent({type:'qr',qr:update.qr});
@@ -124,7 +129,7 @@ function transportFor(s){
  };
 }
 const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg);
-const create=s=>createSession({id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
+const create=s=>createSession({monitor,id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
 let provisionAt=0;
 const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action==='sincronizar'?'sincronizar_v2':action}),config.privateKey);
@@ -136,7 +141,7 @@ const centralInventory=async action=>{
  if(action==='sincronizar'&&result?.ok&&Date.now()>=provisionAt){provisionAt=Date.now()+30000;void provisionLocalBackups(remote,config.centralKey,instance).catch(()=>{});}
  return decodeCentralInventory(result);
 };
-const central=(config.central||config.local)?createCentral({inventory:config.local?localInventory:centralInventory,cede:config.local?undefined:id=>centralInventory('ceder:'+id),create,log}):null;
+const central=(config.central||config.local)?createCentral({monitor,inventory:config.local?localInventory:centralInventory,cede:config.local?undefined:id=>centralInventory('ceder:'+id),create,log}):null;
 const sessions=central?[]:config.sessions.map(create);
 if(config.local){
  console.log('GESTLOK WAI · Conector de la sucursal · '+config.entorno+' · esperando autorización o turno.');
@@ -147,7 +152,7 @@ if(config.local){
  console.log('GESTLOK WAI · PRUEBA · '+(central?'servidor central de ensayo · altas automáticas':sessions.length+' sesiones de ensayo')+'. Mensajes de prueba: '+(config.enableTestMessages===true?'según autorización':'desactivados'));
  console.log('La conexión no oficial puede ocasionar restricciones. Usá solo líneas de ensayo autorizadas.');
 }
-const tick=()=>central?central.tick():Promise.allSettled(sessions.map(s=>s.tick()));
+const tick=async()=>{try{if(central){await central.tick();if(!stopping)telemetry.heartbeat();}else await Promise.allSettled(sessions.map(s=>s.tick()));}catch{monitor('inventory_unavailable');}};
 let stopping=false,updateRequested=false;
 const timer=setInterval(()=>void tick(),4000);
 async function stop(code=0){

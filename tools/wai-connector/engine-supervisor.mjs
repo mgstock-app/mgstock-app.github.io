@@ -1,11 +1,13 @@
 // Supervise the worker without touching its private pairing/session. Updates are
 // downloaded while it runs, and only applied after it explicitly drains and exits.
 import {spawn} from 'node:child_process';
+import {createWaiMonitor} from './session.mjs';
 import {createUpdater} from './auto-update.mjs';
 export const UPDATE_EXIT=75;
 export async function supervise({root,env,worker,args=[env],available=async()=>true,log=()=>{},foreground=false,interval=30000,restartDelay=10000,readyTimeout=60000,stableTime=30000,updaterFactory=createUpdater,spawnWorker=spawn}){
+ const monitor=createWaiMonitor({environment:env,role:'supervisor'}).report;
  let updater;
- try{updater=await updaterFactory({root,env,log});}catch{log('Actualizaciones temporalmente no disponibles. El motor instalado sigue funcionando.');}
+ try{updater=await updaterFactory({root,env,log});}catch{monitor('worker_update_failed');log('Actualizaciones temporalmente no disponibles. El motor instalado sigue funcionando.');}
  let active=await updater?.current().catch(()=>null)??null,candidate=null,trialRunning=false,child=null,stopped=false,checking=false,wake,timer;
  const stop=()=>{stopped=true;child?.kill();clearTimeout(timer);wake?.();};
  process.on('SIGINT',stop);process.on('SIGTERM',stop);
@@ -45,7 +47,8 @@ export async function supervise({root,env,worker,args=[env],available=async()=>t
    await commitWork;
    trialRunning=false;
    if(stopped)break;
-   if(trial&&!committed){await updater.reject(trial).catch(()=>{});candidate=null;continue;}
+   if(trial&&!committed){monitor('worker_update_failed');await updater.reject(trial).catch(()=>{});candidate=null;continue;}
+   if(!requested)monitor('worker_crash');
    if(version&&(!ready||Date.now()-readyAt<stableTime)&&!requested){
     active=await updater.rollback(version).catch(()=>null);candidate=null;continue;
    }

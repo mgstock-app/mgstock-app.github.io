@@ -1,8 +1,51 @@
+import {randomUUID} from 'node:crypto';
+
+// Production-only, fixed technical signals. Never pass exception text, phone,
+// session ID, message/media, URLs or configuration to the telemetry transport.
+const monitorCodes=new Set([
+ 'whatsapp_disconnected','whatsapp_connect_failed','whatsapp_signal_lost','whatsapp_wrong_account',
+ 'control_unavailable','control_slow','control_rejected','inventory_unavailable','inventory_invalid',
+ 'pilot_tick_failed','credentials_save_failed','whatsapp_send_slow','whatsapp_send_uncertain',
+ 'foto_descarga_fallida','foto_sesion_no_vigente','foto_transporte_incierto','incoming_image_unavailable',
+ 'voto_no_descifrado','cola_llena','voto_no_registrado','entrada_no_registrada','sincronizacion_pendiente',
+ 'incoming_sync_slow','delivery_confirmation_delayed','outgoing_action_uncertain','outgoing_result_unconfirmed','worker_crash','worker_update_failed'
+]);
+const DSN='https://872775421f951f6552777748792a304d@o4512520586919936.ingest.us.sentry.io/4512520611692544';
+const INGEST='https://o4512520586919936.ingest.us.sentry.io/api/4512520611692544/envelope/';
+export function createWaiMonitor({environment,role,send=globalThis.fetch,now=Date.now}={}){
+ // Test/CI execution must never contact the live project, even when using
+ // a production fixture. Explicit injected mock transports remain testable.
+ const isolated=Boolean(process.env.NODE_TEST_CONTEXT||process.env.CI||process.env.GITHUB_ACTIONS||process.env.NODE_ENV==='test');
+ const allowed=environment==='produccion'&&['central','local','standalone','supervisor'].includes(role)&&(!isolated||send!==globalThis.fetch);
+ const last=new Map();let recent=[],day=[],pending=0,lastHeartbeat=-Infinity;
+ function report(code){
+  if(!allowed||!monitorCodes.has(code))return;
+  const t=now();recent=recent.filter(n=>t-n<3600000);day=day.filter(n=>t-n<86400000);
+  if(t-(last.get(code)??-Infinity)<1800000||recent.length>=6||day.length>=20||pending>=2)return;
+  last.set(code,t);recent.push(t);day.push(t);pending++;
+  const event_id=randomUUID().replaceAll('-','');
+  const event={event_id,timestamp:t/1000,platform:'node',level:'error',environment:'production',
+   message:'GESTLOK WAI: '+code,tags:{app:'gestlok-wai-connector',component:role,wai_signal:code},
+   fingerprint:['gestlok-wai-connector',role,code]};
+  const body=JSON.stringify({dsn:DSN,event_id,sent_at:new Date(t).toISOString()})+'\n'+JSON.stringify({type:'event'})+'\n'+JSON.stringify(event)+'\n';
+  // Observability is deliberately detached from message delivery.
+  void Promise.resolve().then(()=>send(INGEST,{method:'POST',headers:{'Content-Type':'application/x-sentry-envelope'},body,signal:AbortSignal.timeout(3500),redirect:'error'})).catch(()=>{}).finally(()=>{pending--;});
+ }
+ function heartbeat(){
+  if(!allowed||role!=='central')return;
+  const t=now();if(t-lastHeartbeat<300000)return;lastHeartbeat=t;
+  const checkIn={check_in_id:randomUUID().replaceAll('-',''),monitor_slug:'wai-central-heartbeat',status:'ok',environment:'production'};
+  const body=JSON.stringify({dsn:DSN,sent_at:new Date(t).toISOString()})+'\n'+JSON.stringify({type:'check_in'})+'\n'+JSON.stringify(checkIn)+'\n';
+  void Promise.resolve().then(()=>send(INGEST,{method:'POST',headers:{'Content-Type':'application/x-sentry-envelope'},body,signal:AbortSignal.timeout(3500),redirect:'error'})).catch(()=>{});
+ }
+ return {report,heartbeat};
+}
+
 // Connection management; optional bounded test transport runs only after a verified heartbeat.
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
-export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false}){
+export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false,monitor=()=>{}}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
-  let paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
+  let wasConnected=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
   const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
@@ -33,9 +76,10 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
           else mark('desconectado');
         }else if(event.type==='open'){
           const key=phoneKey(event.number);
-          if(key!==wanted){mark('desconectado');retryAt=Infinity;void end().catch(()=>{});return;}
-          mark('conectado');actual=event.number;attempt=0;retryAt=0;publishSoon();
+          if(key!==wanted){monitor('whatsapp_wrong_account');mark('desconectado');retryAt=Infinity;void end().catch(()=>{});return;}
+          mark('conectado');wasConnected=true;actual=event.number;attempt=0;retryAt=0;publishSoon();
         }else if(event.type==='close'){
+          if(state==='conectado'&&!paused)monitor('whatsapp_disconnected');
           mark('desconectado');
           // Auth revoked / account mismatch / replacement: never silently force a new QR.
           retryAt=event.retryable?now()+Math.min(60000,2000*2**Math.min(attempt++,5)):Infinity;
@@ -44,7 +88,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       }});
       if(closed||current!==epoch){await nextSocket?.close();return;}
       socket=nextSocket;
-    }catch{if(current===epoch){mark('desconectado');retryAt=now()+Math.min(60000,2000*2**Math.min(attempt++,5));}}})();
+    }catch{if(current===epoch){if(wasConnected&&!paused)monitor('whatsapp_connect_failed');mark('desconectado');retryAt=now()+Math.min(60000,2000*2**Math.min(attempt++,5));}}})();
     connecting=start;try{await start;}finally{if(connecting===start)connecting=null;}
   }
   async function tick(){
@@ -57,7 +101,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         const ok=await socket.verify().catch(()=>false);
         if(closed)return;
         if(current===epoch&&state==='conectado'&&!ok){
-          mark('desconectado');retryAt=now()+2000;await end();
+          monitor('whatsapp_signal_lost');mark('desconectado');retryAt=now()+2000;await end();
           logger('WhatsApp no confirmó la señal; intentando recuperar la conexión.');
         }
       }
@@ -83,12 +127,12 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         const current=socket,rev=revision;
         if(current&&pilotWork?.socket!==current){
           const task={socket:current};pilotWork=task;
-          void Promise.resolve().then(()=>{if(!closed&&socket===current&&revision===rev&&state==='conectado')return current.pilotTick?.(rev);}).catch(()=>{}).finally(()=>{if(pilotWork===task)pilotWork=null;});
+          void Promise.resolve().then(()=>{if(!closed&&socket===current&&revision===rev&&state==='conectado')return current.pilotTick?.(rev);}).catch(()=>monitor('pilot_tick_failed')).finally(()=>{if(pilotWork===task)pilotWork=null;});
         }
       }
     }catch{
       // If control cannot be reached, close the transport rather than leave an unmanaged account.
-      mark('sin_senal');revision=null;await end().catch(()=>{});logger('Sin acceso al control remoto; sesión pausada hasta nueva comprobación.');
+      monitor('control_unavailable');mark('sin_senal');revision=null;await end().catch(()=>{});logger('Sin acceso al control remoto; sesión pausada hasta nueva comprobación.');
     }finally{busy=false;if(publishPending)publishSoon();}
   }
   async function close(){closed=true;mark('sin_senal');await end();await connecting;}

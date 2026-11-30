@@ -13,7 +13,7 @@ function simulate(host = "gestlok.com.ar", path = "/wai/", protocol = "https:") 
   const document = { createElement: () => ({}), head: { appendChild: s => scripts.push(s) } };
   runInNewContext(code, { window, location, document, URL });
   if (window.sentryOnLoad) window.sentryOnLoad();
-  return { scripts, options };
+  return { scripts, options, window };
 }
 test("WAI production initializes monitoring before its application scripts, without a blocking CDN load", () => {
   assert.ok(html.indexOf('/wai/sentry.js?') < html.indexOf('/vendor/supabase.js'));
@@ -57,4 +57,24 @@ test("WAI Sentry allowlists only app file, numeric location and safe error class
   assert.equal(options.tracesSampleRate, 0);
   assert.equal(options.replaysOnErrorSampleRate, 0);
   assert.equal(options.enableLogs, false);
+});
+
+test("Operational web alerts send only fixed technical codes and throttle duplicates", () => {
+  const { options, window } = simulate();
+  const events = [];
+  window.Sentry.captureEvent = event => events.push(event);
+  window.GestlokWaiMonitor("delivery_delayed");
+  window.GestlokWaiMonitor("delivery_delayed");
+  window.GestlokWaiMonitor("private-phone-number");
+  assert.equal(events.length, 1);
+  const hint = { attachments: ["secret"] };
+  const clean = JSON.parse(JSON.stringify(options.beforeSend({
+    ...events[0], event_id: "a".repeat(32), user: { id: "private-phone-number" },
+    request: { url: "secret" }, extra: { data: "secret" }
+  }, hint)));
+  assert.equal(clean.message, "GESTLOK WAI: delivery_delayed");
+  assert.deepEqual(clean.tags, { app: "gestlok-wai-web", component: "web", wai_signal: "delivery_delayed" });
+  assert.ok(!JSON.stringify(clean).includes("secret"));
+  assert.ok(!JSON.stringify(clean).includes("private-phone"));
+  assert.equal(hint.attachments.length, 0);
 });
