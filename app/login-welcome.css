@@ -32,9 +32,9 @@ html.auth-on .auth .au-cover {
   margin:0;padding:0;background:transparent;border:0;border-radius:0;
   box-shadow:none;color:#102c48;text-align:center;
 }
+/* El logotipo (símbolo + GESTLOK, igual que GESTLOK WAI) ya incluye el símbolo. */
 html.auth-on .auth .au-cover::before {
-  content:"";display:block;width:70px;height:70px;margin:0 auto 7px;
-  border-radius:15px;background:url("/icons/gestlok.svg") center/contain no-repeat;
+  content:none;display:none;
 }
 html.auth-on .auth .au-cover img {
   display:block;width:clamp(190px,46vw,240px);height:auto;max-width:100%;

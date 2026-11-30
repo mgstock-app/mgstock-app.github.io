@@ -36,14 +36,15 @@
 .glh-nav a{font-weight:500;font-size:15px;text-decoration:none;color:var(--navy)}
 .glh-nav a:hover{color:var(--teal-dk)}
 .glh-marca{display:flex;align-items:center;gap:10px;text-decoration:none}
-.glh-marca img{width:36px;height:36px;border-radius:9px;display:block}
-.glh-marca span{font-weight:800;font-size:20px;letter-spacing:-.5px;color:var(--navy)}
+.glh-marca img{width:36px;height:36px;display:block}
+.glh-marca span{font-weight:800;font-size:19px;letter-spacing:.04em;color:#17334c}
 .glh em{font-style:normal;color:var(--teal)}
 
 /* Portada */
 .glh-hero{background:#fff;padding:72px 24px 48px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px}
 .glh-hero-logo{width:88px;height:88px;border-radius:22px;box-shadow:0 12px 32px rgba(16,42,62,.18)}
-.glh-marca-chat{font-size:28px;font-weight:800;letter-spacing:-.6px;color:var(--navy)}
+.glh-marca-chat{font-size:26px;font-weight:800;letter-spacing:.04em;color:#17334c}
+.glh-marca-chat em{color:#1387a9}
 .glh-hero h1{max-width:860px;font-size:clamp(34px,5.2vw,56px);line-height:1.06;font-weight:800;letter-spacing:-1.5px;color:var(--navy);text-wrap:balance}
 .glh-bajada{max-width:620px;font-size:18px;line-height:1.55;color:var(--gris)}
 .glh-hero-acciones{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:6px}

@@ -52,10 +52,10 @@ export const metadata: Metadata = {
   manifest: `${basePath}/manifest.webmanifest`,
   icons: {
     icon: [
-      { url: `${basePath}/icons/gestlok-favicon-v2-32.png?rev=gestlok-installed-brand-20261024-r3`, type: "image/png", sizes: "32x32" },
+      { url: `${basePath}/icons/gestlok-favicon-v2-32.png?rev=gestlok-monograma-20261130`, type: "image/png", sizes: "32x32" },
       { url: `${basePath}/icons/gestlok.svg`, type: "image/svg+xml" },
     ],
-    apple: `${basePath}/icons/gestlok-apple-v2-180.png?rev=gestlok-installed-brand-20261024-r3`,
+    apple: `${basePath}/icons/gestlok-apple-v2-180.png?rev=gestlok-monograma-20261130`,
   },
   appleWebApp: { capable: true, title: "GestLok", statusBarStyle: "default" },
 };
