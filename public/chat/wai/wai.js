@@ -41,7 +41,7 @@ const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
-let orderAlertHost,readyOrderAlertHost,orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),lastReadyAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
+let orderAlertHost,readyOrderAlertHost,humanAlertHost=null,lastHumanAlerts=new Set(),orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),lastReadyAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
 let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,textarea,send,overlay,drawerBody,drawerTitle,drawerStatus;
 let workspace,orderBoard,orderBoardButton,orderBoardBadge,orderBoardGrid,orderBoardStatus,orderBoardPeriod,orderBoardMode,orderBoardState,orderBoardSearch,orderBoardSummary;
 let boardOpen=false,boardLoaded=false,boardError=false,boardSignature='',boardBusyKey=null,refreshPromise=null;
@@ -479,6 +479,7 @@ function renderShell(){
  notice=node('div',{class:'notice',role:'status'},'Verificando WhatsApp…',connectionRefreshTools());
  orderAlertHost=node('section',{class:'wai-order-notice',role:'status','aria-live':'polite',hidden:true});
  readyOrderAlertHost=node('section',{class:'wai-order-notice wai-ready-notice',role:'status','aria-live':'polite',hidden:true});
+ humanAlertHost=node('section',{class:'wai-order-notice wai-human-notice',role:'alert','aria-live':'assertive',hidden:true});
  orderAlertButton=button(orderAlertsEnabled()?'🔔 Avisos ON':'🔔 Activar avisos',()=>void toggleOrderAlerts(),'toolbar-btn',{'aria-pressed':String(orderAlertsEnabled()),title:'Avisos de pedidos en esta computadora'});
  search=node('input',{class:'search',type:'search',placeholder:'Buscar conversación', 'aria-label':'Buscar conversación',oninput:()=>renderList()});
  list=node('div',{class:'chat-list','aria-label':'Conversaciones'});
@@ -503,7 +504,7 @@ function renderShell(){
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
   orderBoardButton,
   button(puedeEditarLocal()?'⚙ Ajustes':'☰ Herramientas',()=>openDrawer('config'),'toolbar-btn',{'aria-label':puedeEditarLocal()?'Configuración del local':'Herramientas del local',title:puedeEditarLocal()?'Configuración':'Menú, exclusiones y sincronización'}),
-  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost,readyOrderAlertHost),
+  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,humanAlertHost,orderAlertHost,readyOrderAlertHost),
   workspace,orderBoard,overlay);
  shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
  root.replaceChildren(shell);renderList();renderThread(true);
@@ -521,6 +522,11 @@ function pendingOrderAlerts(list){
   &&(!c.ficha||c.ficha.estado==='pendiente'))
   .map(c=>({id:c.id,key:c.id+':'+(c.ciclo_activo||'')+':'+(c.ficha?.id||''),scheduled:!!c.ficha?.programado_para&&Date.parse(c.ficha.programado_para)>Date.now()}));
 }
+// Clientes que pidieron atención humana (el bot los derivó o hay un reclamo): avisan igual que un pedido nuevo.
+function humanAlerts(list){
+ return list.filter(c=>(c.atencion_pendiente||c.reclamo_pendiente)&&!c.pedido_pendiente&&!c.cerrado_at&&c.visibilidad!=='eliminada'&&c.visibilidad!=='archivada')
+  .map(c=>({id:c.id,key:c.id+':'+(c.ciclo_activo||'')}));
+}
 // Las notificaciones de retiro toman el estado guardado del pedido, no el texto del chat.
 function readyOrderAlerts(list,now=Date.now()){
  return list.filter(c=>!c.cerrado_at).flatMap(c=>(c.pedidos||[])
@@ -529,7 +535,7 @@ function readyOrderAlerts(list,now=Date.now()){
 }
 function orderAlertsEnabled(){try{return !!orderAlertScope&&localStorage.getItem(orderAlertScope)==='1';}catch{return false;}}
 function resetOrderAlerts(){
- lastOrderAlerts=new Set();lastReadyAlerts=new Set();orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;readyOrderAlertHost=null;orderAlertButton=null;
+ lastOrderAlerts=new Set();lastReadyAlerts=new Set();lastHumanAlerts=new Set();humanAlertHost=null;orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;readyOrderAlertHost=null;orderAlertButton=null;
  if(orderAudio){void orderAudio.close().catch(()=>{});orderAudio=null;}
 }
 async function toggleOrderAlerts(){
@@ -562,23 +568,25 @@ async function syncWaiPush(enable){
 }
 function ringOrderAlert(){
  if(orderAudio?.state!=='running')return;
- // Timbre «ding-dong» doble, fuerte y distinto a WhatsApp, pensado para oírse en la PC del local (≈1,6 s).
- try{const t0=orderAudio.currentTime,master=orderAudio.createGain();master.gain.value=.6;master.connect(orderAudio.destination);
-  for(const [at,hz] of [[0,988],[.24,784],[.82,988],[1.06,784]]){const o=orderAudio.createOscillator(),g=orderAudio.createGain(),s=t0+at;o.type='triangle';o.frequency.value=hz;g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.9,s+.02);g.gain.exponentialRampToValueAtTime(.001,s+.5);o.connect(g);g.connect(master);o.start(s);o.stop(s+.52);}
+ // Alarma fuerte para locales con ruido: tonos agudos (los que más se oyen) en onda cuadrada,
+ // 3 pares en ≈2,4 s, con compresor para llegar al máximo volumen sin distorsión.
+ try{const t0=orderAudio.currentTime,comp=orderAudio.createDynamicsCompressor(),master=orderAudio.createGain();
+  comp.threshold.value=-12;comp.knee.value=0;comp.ratio.value=12;comp.attack.value=.002;comp.release.value=.08;master.gain.value=1;comp.connect(master);master.connect(orderAudio.destination);
+  for(let k=0;k<3;k++)for(const [d,hz] of [[0,1760],[.2,2349]]){const o=orderAudio.createOscillator(),g=orderAudio.createGain(),st=t0+k*.8+d;o.type='square';o.frequency.value=hz;g.gain.setValueAtTime(.0001,st);g.gain.exponentialRampToValueAtTime(1,st+.01);g.gain.setValueAtTime(1,st+.16);g.gain.exponentialRampToValueAtTime(.001,st+.19);o.connect(g);g.connect(comp);o.start(st);o.stop(st+.2);}
  }catch{}
 }
-/* Mientras haya pedidos sin confirmar, el timbre se repite cada 25 s durante 5 min desde el último pedido nuevo. */
+/* Mientras haya pedidos sin confirmar o clientes esperando atención, la alarma se repite cada 20 s durante 5 min desde el último aviso nuevo. */
 let orderRepeatTimer=null,orderRepeatUntil=0;
 function scheduleOrderRepeat(active,fresh){
  if(typeof setInterval!=='function')return;
  if(fresh)orderRepeatUntil=Date.now()+5*60*1000;
  if(!active||!orderAlertsEnabled()){if(orderRepeatTimer){clearInterval(orderRepeatTimer);orderRepeatTimer=null;}return;}
  if(orderRepeatTimer)return;
- orderRepeatTimer=setInterval(()=>{if(Date.now()>orderRepeatUntil||!orderAlertsEnabled()||!lastOrderAlerts.size){clearInterval(orderRepeatTimer);orderRepeatTimer=null;return;}ringOrderAlert();},25000);
+ orderRepeatTimer=setInterval(()=>{if(Date.now()>orderRepeatUntil||!orderAlertsEnabled()||!lastOrderAlerts.size&&!lastHumanAlerts.size){clearInterval(orderRepeatTimer);orderRepeatTimer=null;return;}ringOrderAlert();},20000);
 }
 function desktopOrderAlert(count,kind='pending'){
  if(typeof Notification==='undefined'||Notification.permission!=='granted')return;
- const ready=kind==='ready',title=ready?'GESTLOK WAI · Pedido listo para retirar':'GESTLOK WAI · Pedido para confirmar',body=ready?(count===1?'Hay un pedido listo para retirar. Abrí WAI para verlo.':'Hay '+count+' pedidos listos para retirar. Abrí WAI para verlos.'):(count===1?'Hay un pedido nuevo. Abrí WAI para revisarlo.':'Hay '+count+' pedidos nuevos. Abrí WAI para revisarlos.'),tag='gestlok-wai-order:'+slug+(ready?':ready':'');
+ const ready=kind==='ready',human=kind==='human',title=human?'GESTLOK WAI · Cliente pide atención':ready?'GESTLOK WAI · Pedido listo para retirar':'GESTLOK WAI · Pedido para confirmar',body=human?(count===1?'Un cliente necesita que lo atienda una persona. Abrí WAI para responder.':'Hay '+count+' clientes esperando atención. Abrí WAI para responder.'):ready?(count===1?'Hay un pedido listo para retirar. Abrí WAI para verlo.':'Hay '+count+' pedidos listos para retirar. Abrí WAI para verlos.'):(count===1?'Hay un pedido nuevo. Abrí WAI para revisarlo.':'Hay '+count+' pedidos nuevos. Abrí WAI para revisarlos.'),tag='gestlok-wai-order:'+slug+(human?':human':ready?':ready':'');
  // En la PC el aviso queda en pantalla hasta que alguien lo toca.
  const keep=typeof matchMedia==='function'&&matchMedia('(pointer:fine)').matches;
  try{const n=new Notification(title,{body,tag,icon:'/chat/gestlok-monograma.svg',requireInteraction:keep,renotify:true});n.onclick=()=>{window.focus();n.close();};}catch{
@@ -590,15 +598,17 @@ function updateOrderAlerts(){
  const pending=pendingOrderAlerts(chats),now=new Set(pending.map(p=>p.key));
  const ready=readyOrderAlerts(chats),nowReady=new Set(ready.map(p=>p.key));
  const freshlyReady=orderAlertInitialized?ready.filter(p=>!lastReadyAlerts.has(p.key)):[];
+ const human=humanAlerts(chats),nowHuman=new Set(human.map(p=>p.key)),freshHuman=orderAlertInitialized?human.filter(p=>!lastHumanAlerts.has(p.key)):human;
  const fresh=orderAlertInitialized?pending.filter(p=>!lastOrderAlerts.has(p.key)):pending;
  // Un error de red no se considera una transición; se conserva el último snapshot exitoso.
- lastOrderAlerts=now;lastReadyAlerts=nowReady;orderAlertInitialized=true;
+ lastOrderAlerts=now;lastReadyAlerts=nowReady;lastHumanAlerts=nowHuman;orderAlertInitialized=true;
+ if(humanAlertHost){humanAlertHost.hidden=human.length===0;humanAlertHost.replaceChildren(...(human.length?[node('div',{},node('strong',{},'🙋 '+human.length+(human.length===1?' cliente pide atención':' clientes piden atención')),node('small',{},'El bot lo derivó a una persona. Respondé desde el chat.')),button(human.length===1?'Abrir chat':'Ver chats',()=>{if(typeof selection==='function')selection(human[0].id);},'btn primary')]:[]));}
  orderAlertHost.hidden=pending.length===0;
  orderAlertHost.replaceChildren(...(pending.length?[node('div',{},node('strong',{},'🔔 '+pending.length+(pending.length===1?' pedido para confirmar':' pedidos para confirmar')),node('small',{},'Revisá el pedido y confirmalo cuando corresponda.')),button('Ver pedido'+(pending.length===1?'':'s'),()=>openOrderBoard('pending'),'btn primary')]:[]));
  readyOrderAlertHost.hidden=ready.length===0;
  readyOrderAlertHost.replaceChildren(...(ready.length?[node('div',{},node('strong',{},'✓ '+ready.length+(ready.length===1?' pedido listo para retirar':' pedidos listos para retirar')),node('small',{},'El cliente ya fue avisado. Tocá «Finalizar pedido» cuando lo retire.')),button('Ver retiro'+(ready.length===1?'':'s'),()=>openOrderBoard('ready'),'btn primary')]:[]));
- scheduleOrderRepeat(pending.length>0,fresh.length>0);
- if((fresh.length||freshlyReady.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');}
+ scheduleOrderRepeat(pending.length>0||human.length>0,fresh.length>0||freshHuman.length>0);
+ if((fresh.length||freshlyReady.length||freshHuman.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');if(freshHuman.length)desktopOrderAlert(freshHuman.length,'human');}
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
 function unreadIds(c){return (c?.mensajes||[]).filter(m=>m.direccion==='entrada'&&m.leido===false).map(m=>m.id);}
@@ -1234,7 +1244,7 @@ function refresh(withConnection=true){
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastSignature=sig;renderList();}
   if(!boardOpen){renderThread();void markVisibleRead();}showNotice(connectionReadError||!connectionKnown);if(drawerKind==='conexion')renderConnection();
   const connected=await connection;return connected&&mine===generation&&!destroyed;
- }catch{if(mine===generation&&!destroyed){chats=[];boardLoaded=false;boardError=true;if(orderAlertHost)orderAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderOrderBoard(true);if(!boardOpen)renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}return false;}
+ }catch{if(mine===generation&&!destroyed){chats=[];boardLoaded=false;boardError=true;if(orderAlertHost)orderAlertHost.hidden=true;if(humanAlertHost)humanAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderOrderBoard(true);if(!boardOpen)renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}return false;}
  finally{if(mine===generation){running=false;refreshPromise=null;}}})();return refreshPromise;
 }
 function openDrawer(kind,section=''){
