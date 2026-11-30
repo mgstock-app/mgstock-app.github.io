@@ -447,3 +447,11 @@ a{color:#087a98}
 .wai-connection-refresh .btn{font-size:13px;padding:6px 12px;white-space:normal}
 .wai-connection-refresh small{font-weight:400}
 .wai-human-notice{background:#fff4e5;border-color:#f0b35a;color:#6b3d00}.wai-human-notice strong{color:#8a4b00}
+
+/* La administradora ve los alias aun con las tarjetas plegadas. Ninguna clave se persiste. */
+.wa-admin-access-overview{display:flex;align-items:baseline;gap:6px 10px;flex-wrap:wrap;min-width:0;padding:8px 10px;background:#ecf3f8;border:1px solid #d8e5ee;border-radius:8px;color:#35546b;font-size:13px}
+.wa-admin-access-overview strong{color:#17354c;font-size:14px;overflow-wrap:anywhere;user-select:text}
+.wa-admin-password-reset{margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #dae6ee}
+.wa-admin-password-reset h3{margin:2px 0 0;font-size:17px;color:#17354c}
+.wa-admin-password-reset p{margin:0;line-height:1.5}
+.wa-admin-reset-confirm:not([hidden]){display:grid;gap:10px;padding:12px;border:1px solid #b9cddb;background:#f0f6fa;border-radius:9px}
