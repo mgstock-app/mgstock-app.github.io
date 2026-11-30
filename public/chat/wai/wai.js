@@ -31,6 +31,7 @@ try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.u
 catch{access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
 async function rpc(name,args={}){const r=await sb.rpc('gestlok_chat_'+name,args);if(r.error)throw Error(r.error.message||'No se pudo completar la consulta');return r.data;}
 let sessionLocal=null,portal=null,rows=[],chats=[],selected=null,claimed=false,running=false,destroyed=false,navigatorTimer=0,settingsPanel=null,drawerKind='',lastSignature='',lastThreadSignature='',drafts=new Map(),pendingUnknown=new Map(),generation=0;
+const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_local===true;
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
@@ -483,7 +484,7 @@ function renderShell(){
   orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
   orderBoardButton,
-  button(portal?.administradora===true?'⚙ Ajustes':'☰ Herramientas',()=>openDrawer('config'),'toolbar-btn',{'aria-label':portal?.administradora===true?'Configuración del local':'Herramientas del local',title:portal?.administradora===true?'Configuración':'Menú, exclusiones y sincronización'}),
+  button(puedeEditarLocal()?'⚙ Ajustes':'☰ Herramientas',()=>openDrawer('config'),'toolbar-btn',{'aria-label':puedeEditarLocal()?'Configuración del local':'Herramientas del local',title:puedeEditarLocal()?'Configuración':'Menú, exclusiones y sincronización'}),
   button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,orderAlertHost,readyOrderAlertHost),
   workspace,orderBoard,overlay);
  shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
@@ -1151,14 +1152,14 @@ function refresh(){
 }
 function openDrawer(kind,section=''){
  settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;drawerKind=kind;overlay.hidden=false;
- drawerTitle.textContent=kind==='config'?(portal?.administradora===true?'Configuración del local':'Herramientas del local'):'Vinculación de WhatsApp';
+ drawerTitle.textContent=kind==='config'?(puedeEditarLocal()?'Configuración del local':'Herramientas del local'):'Vinculación de WhatsApp';
  if(kind==='config'){
   const slot=node('div'),tabs=node('div',{class:'wai-config-tabs'});
   let host=null;
   function show(render){settingsPanel?.destruir();settingsPanel=null;if(host)host.waiSettings=null;host=node('div');slot.replaceChildren(host);render(host);}
   const tab=(label,render)=>{const b=button(label,()=>{for(const x of tabs.querySelectorAll('button')){x.classList.remove('primary');x.setAttribute('aria-pressed','false');}b.classList.add('primary');b.setAttribute('aria-pressed','true');show(render);},'btn',{'aria-pressed':'false'});tabs.append(b);return b;};
   const panel=section=>h=>{settingsPanel=window.GestLokChatPanel.montar(h,{sb,embebido:true,waiSlug:slug,waiSection:section});};
-  const admin=portal?.administradora===true;
+  const admin=puedeEditarLocal();
   if(section==='cuenta'&&!admin&&!trialEnvironment()){
    drawerTitle.textContent='Vinculación de WhatsApp';
    drawerBody.append(button('← Volver a vinculación',()=>openDrawer('conexion')),slot);
@@ -1186,9 +1187,9 @@ function openDrawer(kind,section=''){
 }
 /* Personalización exclusiva de administración. The preview never sends WhatsApp. */
 async function renderWaiAutogestion(host){
- if(portal?.administradora!==true)return;
+ if(!puedeEditarLocal())return;
  const local=sessionLocal.id,mine=generation;
- const alive=()=>host.isConnected&&mine===generation&&portal?.administradora===true;
+ const alive=()=>host.isConnected&&mine===generation&&puedeEditarLocal();
  const status=node('p',{role:'status',class:'hint'},'Cargando personalización…');
  host.replaceChildren(node('h2',{},'Personalizar asistente'),status);
  try{
@@ -1260,7 +1261,7 @@ async function renderWaiAutogestion(host){
    }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar.';}
    finally{busy=false;form.inert=false;}
   }
-  form.append(node('p',{class:'hint'},'Solo vos podés modificar estas opciones. Los cambios se aplican al local seleccionado y no requieren reinstalar el conector.'),
+  form.append(node('p',{class:'hint'},'Tenés permiso para modificar estas opciones del local seleccionado. No requieren reinstalar el conector.'),
    card('Bienvenida y botones',custom.view,label('Mensaje de bienvenida',question),opts,node('h4',{},'Vista previa · no envía mensajes'),preview),
    card('Horarios especiales',node('p',{class:'hint'},'Agregá cierres de día completo. Los horarios regulares se editan en Datos del local.'),node('div',{class:'actions'},date,button('Agregar fecha',()=>{if(date.value&&closures.size<60){closures.add(date.value);date.value='';dateList();}})),dates),
    card('Promociones y descuentos',promos.view,discounts.view,node('p',{class:'hint'},'Activá únicamente las reglas que hayas revisado en Catálogo y promociones y Datos del local.')),
@@ -1272,7 +1273,7 @@ async function renderWaiAutogestion(host){
  }catch(e){if(alive())status.textContent=e.message||'No se pudo cargar la personalización.';}
 }
 async function renderWaiStatistics(host){
- if(portal?.administradora!==true)return;
+ if(!puedeEditarLocal())return;
  const local=sessionLocal.id,mine=generation,period=node('select',{'aria-label':'Período'},...[[7,'7 días'],[30,'30 días'],[90,'90 días']].map(([n,l])=>node('option',{value:n},'Últimos '+l))),out=node('div',{role:'status'});
  period.value='30';let seq=0;
  host.replaceChildren(node('h2',{},'Estadísticas del local'),node('p',{class:'hint'},'Pedidos y conversaciones de este local. Los importes son cotizados, no acreditaciones de pago.'),period,out);
@@ -1311,7 +1312,7 @@ async function renderMenuSettings(host){
    const result=await rpc('wai_menu_ajustes',{p_sucursal:local,p_accion:name,p_datos:params});
    if(!alive())return;
    if(!Array.isArray(result?.categorias))throw Error('No se pudo comprobar el catálogo.');
-   data={...result,administradora:portal?.administradora===true&&result.administradora===true};
+   data={...result,administradora:puedeEditarLocal()&&result.administradora===true};
    if(name!=='ver')formHost.replaceChildren();
    status.textContent=name==='ver'?'':name.startsWith('stock')?'Disponibilidad guardada.':'Catálogo actualizado.';
    paint();
@@ -1319,7 +1320,7 @@ async function renderMenuSettings(host){
   finally{if(alive())setBusy(false);}
  }
  function edit(category,item=null){
-  if(portal?.administradora!==true||!data?.administradora||busy)return;
+  if(!puedeEditarLocal()||!data?.administradora||busy)return;
   const isProduct=category&&item!==undefined, editing=!!item;
   const name=node('input',{type:'text',required:true,maxlength:isProduct?160:80,'aria-label':'Nombre'});
   const order=node('input',{type:'number',min:0,max:10000,required:true,'aria-label':'Orden'});
@@ -1338,7 +1339,7 @@ async function renderMenuSettings(host){
   isProduct?node('label',{},'Categoría',cat):node('label',{},'Color',color),node('label',{},'Orden',order),
   isProduct?node('label',{},'Referencia (opcional)',note):null,
   isProduct&&!editing?node('label',{},'Vinculación con un producto de carta existente',mapping,node('small',{},'Sin un precio cargado no se podrá agregar al pedido.')):null,
-  node('p',{class:'hint'},'Este cambio del catálogo se aplica a toda la empresa, incluidos futuros locales.'),
+  node('p',{class:'hint'},portal?.administradora===true?'Este cambio del catálogo se aplica a toda la empresa, incluidos futuros locales.':'Este cambio se aplica únicamente a tu local de prueba.'),
   node('div',{class:'actions'},node('button',{type:'submit',class:'btn primary'},'Guardar'),button('Cancelar',()=>formHost.replaceChildren())));
   formHost.replaceChildren(form);form.scrollIntoView({block:'nearest',behavior:'smooth'});name.focus();
  }
@@ -1359,14 +1360,14 @@ async function renderMenuSettings(host){
     ctrl('Apagar todo',()=>void action('stock_categoria',{categoria_id:c.id,disponible:false}),'off'),
     data.administradora?ctrl('+ Producto',()=>edit(c,null),'admin'):null,
     data.administradora?ctrl('Editar categoría',()=>edit(null,c),'admin'):null,
-    data.administradora?ctrl('Quitar categoría',()=>{if(confirm('¿Quitar esta categoría y sus productos del menú de toda la empresa? No se borrarán pedidos ni precios históricos.'))void action('quitar_categoria',{id:c.id});},'admin'):null);
+    data.administradora?ctrl('Quitar categoría',()=>{if(confirm(portal?.administradora===true?'¿Quitar esta categoría y sus productos del menú de toda la empresa? No se borrarán pedidos ni precios históricos.':'¿Quitar esta categoría y sus productos del menú de este local? No se borrarán pedidos ni precios históricos.'))void action('quitar_categoria',{id:c.id});},'admin'):null);
    const rows=products.map(p=>node('div',{class:'menu-product'},
      node('span',{class:'menu-dot '+(p.disponible?'on':'off'),'aria-hidden':'true'}),
      node('div',{class:'menu-product-name'},node('strong',{},p.nombre),p.nota?node('small',{},p.nota):null,
        data.administradora&&!p.vinculado?node('small',{class:'menu-pending'},'Sin precio asociado'):null),
      ctrl(p.disponible?'Apagar':'Encender',()=>void action('stock',{id:p.id,disponible:!p.disponible}),p.disponible?'off':'on'),
      node('span',{class:'menu-sr'},p.disponible?'Disponible':'Sin stock'),
-     data.administradora?node('div',{class:'menu-row-admin'},ctrl('Editar',()=>edit(c,p),'admin'),ctrl('Quitar',()=>{if(confirm('¿Quitar '+p.nombre+' del menú de toda la empresa?'))void action('quitar_producto',{id:p.id});},'admin')):null));
+     data.administradora?node('div',{class:'menu-row-admin'},ctrl('Editar',()=>edit(c,p),'admin'),ctrl('Quitar',()=>{if(confirm('¿Quitar '+p.nombre+' del menú '+(portal?.administradora===true?'de toda la empresa':'de este local')+'?'))void action('quitar_producto',{id:p.id});},'admin')):null));
    const section=node('section',{class:'menu-category'},header,actions,node('div',{class:'menu-products'},rows.length?rows:node('p',{class:'hint'},'Sin productos')));
    return section;
   }).filter(Boolean);
@@ -1415,10 +1416,11 @@ async function renderPricePhoto(page){
  return blob;
 }
 async function renderPriceSettings(host){
+ if(!puedeEditarLocal())return;
  const local=sessionLocal?.id,mine=generation,identity=Symbol();host.waiSettings=identity;
  const alive=()=>mine===generation&&host.isConnected&&host.waiSettings===identity&&drawerKind==='config';
  const status=node('p',{class:'hint',role:'status'}),list=node('div',{class:'menu-categories'}),editor=node('div',{class:'menu-editor'});
- host.replaceChildren(node('h2',{},'Precios y carta'),node('p',{class:'hint'},'Solo administración. Elegí si el precio cambia únicamente en este local o en toda la empresa, incluidos futuros locales. No modifica el stock. Si el producto ya figura en una foto, se genera una carta actualizada con sus precios; los nuevos artículos no se agregan a las fotos.'),status,editor,list);
+ host.replaceChildren(node('h2',{},'Precios y carta'),node('p',{class:'hint'},(portal?.administradora===true?'Elegí si el precio cambia únicamente en este local o en toda la empresa, incluidos futuros locales. ':'Los cambios de precio se aplican exclusivamente a este local. ')+'No modifica el stock. Si el producto ya figura en una foto, se genera una carta actualizada con sus precios; los nuevos artículos no se agregan a las fotos.'),status,editor,list);
  let data=null,busy=false;
  async function load(){try{data=await rpc('wai_precios',{p_sucursal:local});if(alive())paint();}catch(e){if(alive())status.textContent=e.message;}}
  function paint(){
@@ -1429,7 +1431,7 @@ async function renderPriceSettings(host){
  function edit(p){
   if(busy)return;
   const input=node('input',{type:'number',min:0.01,max:100000000,step:'0.01',required:true,'aria-label':'Nuevo precio'});input.value=p.precio??'';
-  const scope=node('select',{'aria-label':'Aplicar precio'},node('option',{value:'local'},'Solo este local'),node('option',{value:'empresa'},'Toda la empresa (actuales y futuros locales)'));
+  const scope=node('select',{'aria-label':'Aplicar precio'},node('option',{value:'local'},'Solo este local'),portal?.administradora===true?node('option',{value:'empresa'},'Toda la empresa (actuales y futuros locales)'):null);
   const submit=node('button',{type:'submit',class:'btn primary'},'Guardar precio');
   const form=node('form',{class:'menu-edit-form',onsubmit:async e=>{
    e.preventDefault();if(busy||!alive())return;
