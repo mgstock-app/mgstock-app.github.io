@@ -76,7 +76,7 @@ begin
  r:=public.gestlok_chat_wai_piloto_motor(h,key,rev,'voto',p.id,jid,message_id,selected->>'id');
  if r->>'ok' is distinct from 'true' then raise exception 'Category vote failed: %',r;end if;
  select id,continuar_carta into photo,opts from gestlok_chat_private.wai_mensajes where piloto_id=p.id and direccion='salida' and imagen_url=selected->>'url';
- if photo is null or not (opts @> '[{"id":"menu_mas"},{"id":"catalogo_texto"},{"id":"pedido"}]') then raise exception 'Image or continuation not prepared: %',opts;end if;
+ if photo is null or not (opts @> '[{"id":"menu_mas"},{"id":"pedido"}]') or opts @> '[{"id":"catalogo_texto"}]' then raise exception 'Image or continuation not prepared: %',opts;end if;
  -- No public URL in text; actual payload image_url is intended for the native bytes loader.
  if exists(select 1 from gestlok_chat_private.wai_mensajes where id=photo and texto like '%https://%') then raise exception 'Photo became link';end if;
  update gestlok_chat_private.wai_mensajes set creado_at=clock_timestamp()-interval '5 seconds' where id=photo;
@@ -101,7 +101,7 @@ begin
  end if;
  if r->>'ok' is distinct from 'true' then raise exception 'Outcome not registered';end if;
  select id,interaccion->'opciones',interaccion->>'pregunta' into nextpoll,opts,title from gestlok_chat_private.wai_mensajes where piloto_id=p.id and evento='agente:continuar:'||photo;
- if nextpoll is null or not (opts @> '[{"id":"menu_mas"},{"id":"catalogo_texto"}]') or (caso=2 and title not like 'No pudimos confirmar%') then raise exception 'Navigation lost after result: % %',opts,title;end if;
+ if nextpoll is null or not (opts @> '[{"id":"menu_mas"}]') or opts @> '[{"id":"catalogo_texto"}]' or (caso=2 and title not like 'No pudimos confirmar%') then raise exception 'Navigation lost after result: % %',opts,title;end if;
  -- Duplicate outcomes never re-send or append a second navigation prompt.
  perform public.gestlok_chat_wai_piloto_motor(h,key,rev,'resultado',p.id,null,null,null,photo,'incierto');
  if (select count(*) from gestlok_chat_private.wai_mensajes where piloto_id=p.id and evento='agente:continuar:'||photo)<>1 then raise exception 'Duplicate continuation';end if;
