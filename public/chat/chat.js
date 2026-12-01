@@ -1437,7 +1437,7 @@ async function iniciar() {
       $('titulo').textContent = [r.sucursal?.empresa, r.sucursal?.nombre].filter(Boolean).join(' · ') || 'Chat en pausa';
       document.title = $('titulo').textContent + ' · Chat';
       $('avatar').textContent = (r.sucursal?.empresa || r.sucursal?.nombre || 'G').trim().charAt(0).toUpperCase();
-      return pantallaFija('Chat en pausa', r.sucursal?.mensaje || 'Ahora no estamos tomando pedidos por este chat. Volvé a intentar más tarde.', extrasPausa(r.sucursal));
+      return pantallaFija('Chat en pausa', r.sucursal?.mensaje || 'Ahora no estamos tomando pedidos por chat. Volvé a intentar más tarde.', extrasPausa(r.sucursal));
     }
     return pantallaFija('Chat no encontrado', r.error && r.status !== 404 ? r.error : 'Revisá el enlace que te compartió el local.');
   }
