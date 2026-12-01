@@ -19,3 +19,15 @@ test('QA: avisos bloqueados no indican ON, incluso con preferencia guardada',()=
  env.Notification.permission='granted';env.updateOrderAlertButton();assert.match(btn.textContent,/Avisos ON/);assert.equal(btn['aria-pressed'],'true');
  enabled=false;env.updateOrderAlertButton();assert.match(btn.textContent,/Activar avisos/);
 });
+
+test('QA: la bandeja reduce la frecuencia inactiva y acelera ante cambios o respuestas inciertas',()=>{
+ const pendingUnknown=new Map();
+ const env={lastInboxChange:1000,pendingUnknown};
+ vm.createContext(env);
+ vm.runInContext(src.slice(src.indexOf('function inboxPollDelay('),src.indexOf('function refresh(withConnection')),env);
+ assert.equal(env.inboxPollDelay(30999,true),1500);
+ assert.equal(env.inboxPollDelay(31000,true),4000);
+ pendingUnknown.set('hilo','evento');
+ assert.equal(env.inboxPollDelay(31000,true),1500);
+ assert.equal(env.inboxPollDelay(31000,false),4000);
+});
