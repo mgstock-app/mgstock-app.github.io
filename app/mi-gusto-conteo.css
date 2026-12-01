@@ -1295,7 +1295,8 @@ dialog.gcm-add-product-dialog::backdrop{
  .gcm-count-screen .gcm-count-main .gcm-section,
  .gcm-count-screen .gcm-count-main .gcm-extras,
  .gcm-count-screen .gcm-count-main .gcm-extra-controls{
-  scroll-margin-top:calc(217px + env(safe-area-inset-top,0px));
+  /* Dejar el título bajo la barra de vencimientos, también con menú lateral abierto. */
+  scroll-margin-top:var(--gcm-ruler-anchor);
  }
 }
 

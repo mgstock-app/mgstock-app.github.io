@@ -231,3 +231,9 @@ test('El acceso plegado está en las pestañas sticky generales, no depende del 
  assert.match(css,/\.gcm-page \.gcm-mode-nav\{[\s\S]*?position:sticky/);
  assert.match(css,/\.gcm-count-screen\.is-category-nav-collapsed \.gcm-mode-nav\{\s*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 });
+
+test('El salto a una categoría usa el margen del encabezado de vencimientos también en teléfonos',()=>{
+ assert.doesNotMatch(css,/scroll-margin-top:calc\(217px/);
+ assert.match(css,/--gcm-ruler-anchor:calc\(var\(--gcm-ruler-top\) \+ 116px\)/);
+ assert.match(css,/scroll-margin-top:var\(--gcm-ruler-anchor\)/);
+});
