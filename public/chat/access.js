@@ -107,7 +107,7 @@ async function approveRequested(sb,host,{onDone=()=>location.replace('/wai/')}={
  card.append(el('p',{},account.empresa+' · '+account.local),el('p',{},'¿Generaste este QR en una computadora que reconocés? Solo autorizá dispositivos de confianza.'),confirm,btn('Cancelar',onDone),status);
  return true;
 }
-async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null,soloVinculacion=false,puedeCambiarClave=false}={}){
+async function renderContact(host,sb,sucursal,{redirect=location.origin+location.pathname+location.search,onConnect=null,soloVinculacion=false,puedeCambiarClave=false,askConfirmation=message=>window.confirm(message)}={}){
  host.replaceChildren(el('h2',{},soloVinculacion?'WhatsApp del local':'Mi cuenta y contacto'),el('p',{role:'status'},'Consultando…'));
  try{
    const [contact,account]=await Promise.all([rpc(sb,'local_contact',{p_sucursal:sucursal,p_accion:'leer'}),soloVinculacion?Promise.resolve(null):me(sb)]);
@@ -125,12 +125,14 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
      catch(e){status.textContent=e.message||'No se pudo guardar.';}finally{b.disabled=false;if(action==='numero'){savePhone.disabled=false;if(removePhone)removePhone.disabled=false;if(connect)connect.disabled=false;}}
    }
    const saveMail=btn('Guardar email',()=>void save('email',saveMail,{p_email:mail.value}),'btn primary');
-   const savePhone=btn('Guardar número',()=>{
-     if(contact?.wai&&savedNumber&&phone.value.trim()!==savedNumber&&!window.confirm('¿Cambiar el WhatsApp del local? Se desvinculará el anterior, pero el historial y la habilitación del local se conservan. Podés vincular el nuevo número por QR sin pedir autorización.'))return;
+   const savePhone=btn('Guardar número',async()=>{
+     if(contact?.wai&&savedNumber&&phone.value.trim()!==savedNumber&&!await askConfirmation('¿Cambiar el WhatsApp del local? Se desvinculará el anterior, pero el historial y la habilitación del local se conservan. Podés vincular el nuevo número por QR sin pedir autorización.'))return;
+     if(!host.isConnected)return;
      void save('numero',savePhone,{p_numero:phone.value});
    },'btn primary');
-   const removePhone=contact?.wai?btn('Quitar número de WhatsApp',()=>{
-     if(!savedNumber||!window.confirm('¿Desvincular este WhatsApp? Dejará de atender mensajes. Tu usuario, el historial y la habilitación del local se conservan. Podés guardar otro número y vincularlo por QR.'))return;
+   const removePhone=contact?.wai?btn('Quitar número de WhatsApp',async()=>{
+     if(!savedNumber||!await askConfirmation('¿Desvincular este WhatsApp? Dejará de atender mensajes. Tu usuario, el historial y la habilitación del local se conservan. Podés guardar otro número y vincularlo por QR.'))return;
+     if(!host.isConnected)return;
      void save('numero',removePhone,{p_numero:''});
    },'btn'):null;
    if(removePhone)removePhone.hidden=!savedNumber;
@@ -180,7 +182,7 @@ async function renderContact(host,sb,sucursal,{redirect=location.origin+location
 }
 // Shared administrator editor: keep the existing company/local identity; never
 // create another branch when assigning credentials to an existing one.
-function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
+function renderAdminAccount(host,sb,local,account,{onSaved=()=>{},askConfirmation=message=>window.confirm(message)}={}){
  const status=el('p',{role:'status',class:'hint'});
  const field=(name,attrs,value='')=>{const input=el('input',attrs);input.value=value;return {input,view:label(name,input)};};
  const plan=el('select',{required:true},el('option',{value:'wai'},'GESTLOK WAI'),el('option',{value:'chat'},'GESTLOK Chat'));
@@ -208,7 +210,8 @@ function renderAdminAccount(host,sb,local,account,{onSaved=()=>{}}={}){
  const form=el('form',{class:'wai-settings wa-admin-access-form',onsubmit:async e=>{
   e.preventDefault();if(busy||!form.reportValidity())return;
   if(!account&&!ALIAS.test(user.input.value.trim().toLowerCase())){status.textContent='Usá entre 3 y 40 caracteres: letras, números, puntos, guiones o guión bajo.';return;}
-  if(!confirm(account?'¿Guardar el acceso de '+local.nombre+'? Si cambiás el número, se pausa la vinculación anterior.':'¿Crear la cuenta para '+local.nombre+'? No se creará otro local.'))return;
+  if(!await askConfirmation(account?'¿Guardar el acceso de '+local.nombre+'? Si cambiás el número, se pausa la vinculación anterior.':'¿Crear la cuenta para '+local.nombre+'? No se creará otro local.'))return;
+  if(busy||!host.isConnected)return;
   busy=true;save.disabled=true;status.textContent='Guardando…';
   try{
    const result=account?await rpc(sb,'local_account_admin',{p_accion:'editar',p_user:account.user_id,p_plan:plan.value,p_enabled:enabled.checked,
