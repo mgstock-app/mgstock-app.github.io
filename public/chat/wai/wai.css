@@ -33,6 +33,7 @@ a{color:#087a98}
 .workspace{display:grid;grid-template-columns:minmax(270px,350px) minmax(0,1fr);min-height:0}
 .inbox{border-right:1px solid #dce7ee;display:flex;flex-direction:column;min-height:0;background:#f9fbfd}
 .inbox-head{padding:22px 18px 12px}
+.inbox-head .eyebrow{color:#526b80}
 .eyebrow{margin:0;font-size:11px;color:#678091;text-transform:uppercase;font-weight:800;letter-spacing:.13em}
 .inbox h2{font-size:23px;margin:4px 0 15px}
 .chat-list{overflow:auto;min-height:0;padding:6px 10px 18px}
@@ -53,7 +54,7 @@ a{color:#087a98}
 .compose{background:white;border-top:1px solid #dce7ee;padding:14px 20px;display:flex;gap:10px;align-items:center}
 .compose textarea{resize:vertical;min-height:44px;max-height:120px;flex:1;min-width:0;border:1px solid #cadce5;border-radius:12px;padding:11px}
 .overlay{position:fixed;inset:0;background:#0d233b75;z-index:5;display:flex;justify-content:flex-end}
-.drawer{width:min(900px,100%);background:#f7fafc;display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;box-shadow:-6px 0 45px #17334c35}
+.drawer{--wai-drawer-gutter:18px;width:min(900px,100%);background:#f7fafc;display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;box-shadow:-6px 0 45px #17334c35}
 .drawer-head{display:flex;background:#fff;border-bottom:1px solid #dae6ed;align-items:center;justify-content:space-between;padding:16px 20px;gap:15px}
 .drawer-head h2{margin:0;font-size:19px}
 .drawer-body{overflow:auto;min-height:0}
@@ -138,7 +139,7 @@ a{color:#087a98}
 .wai-option-list{display:grid;gap:6px;margin-top:10px}
 .wai-option{display:block;padding:8px 10px;border:1px solid #a9c9d7;border-radius:9px;background:#eff7fa;font-size:13px;color:#185572}
 .wai-option.chosen{background:#e0f5e7;border-color:#7bb995;color:#216c47;font-weight:750}
-.wai-config-tabs{display:flex;gap:8px;padding:12px 18px;background:#fff;border-bottom:1px solid #dce7ee;position:sticky;top:0;z-index:1}
+.wai-config-tabs{display:flex;gap:8px;padding:12px var(--wai-drawer-gutter);background:#fff;border-bottom:1px solid #dce7ee;position:sticky;top:0;z-index:1}
 .wai-settings{display:grid;gap:12px;padding:18px;max-width:760px;margin:auto}
 .wai-settings h2,.wai-settings h3,.wai-settings p{margin:0}
 .wai-settings label{display:grid;gap:5px;font-size:13px;font-weight:650}
@@ -394,6 +395,8 @@ a{color:#087a98}
 .wai-context-menu::backdrop{background:rgba(12,28,36,.38)}
 .wai-context-menu h3{margin:0 0 4px;font-size:17px;overflow-wrap:anywhere}
 .wai-context-menu .hint{margin:4px 0 10px}
+.wai-confirm-dialog h2{margin:0 0 8px;font-size:17px}
+.wai-confirm-fallback{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;z-index:9999;box-shadow:0 0 0 100vmax rgba(12,28,36,.38)}
 .wai-context-actions{display:grid;gap:8px;margin-top:8px}
 .wai-context-actions .btn{width:100%;justify-content:flex-start;min-height:44px;text-align:left}
 .wai-context-actions .btn:disabled{opacity:.55;cursor:not-allowed}
@@ -458,9 +461,9 @@ a{color:#087a98}
 .wa-admin-reset-confirm:not([hidden]){display:grid;gap:10px;padding:12px;border:1px solid #b9cddb;background:#f0f6fa;border-radius:9px}
 
 /* QA U4 (29/11): margen en las pestañas cuyo contenido va directo en el panel. */
-.wai-tab-pad{padding:4px 18px 22px;color:#17334c}.wai-tab-pad>h2{margin:12px 0 6px}.wai-tab-pad>.hint{margin:0 0 10px}.wai-tab-pad .wai-settings{padding-left:0;padding-right:0}.wai-tab-pad .wai-menu-settings{padding-left:0;padding-right:0}
-.wai-subtabs{padding-left:18px;padding-right:18px}
-@media(max-width:540px){.wai-tab-pad{padding:4px 12px 18px}.wai-subtabs{padding-left:12px;padding-right:12px}}
+.wai-tab-pad{padding:4px var(--wai-drawer-gutter,18px) 22px;color:#17334c}.wai-tab-pad>h2{margin:12px 0 6px}.wai-tab-pad>.hint{margin:0 0 10px}.wai-tab-pad .wai-settings{padding-left:0;padding-right:0}.wai-tab-pad .wai-menu-settings{padding-left:0;padding-right:0}
+.wai-subtabs{padding-inline:var(--wai-drawer-gutter)}
+@media(max-width:540px){.drawer{--wai-drawer-gutter:12px}.wai-tab-pad{padding-bottom:18px}}
 .wai-install .wai-install-close{color:#fff;background:transparent;border:1px solid #ffffff70;border-radius:8px;padding:7px 9px;font:600 12px/1.1 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .wai-install.wai-install-typing{display:none}
 html.wai-install-on .shell{height:calc(100dvh - var(--wai-install-h,0px))}

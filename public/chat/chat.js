@@ -1410,6 +1410,7 @@ function pantallaFija(titulo, detalle, extra) {
   $('redactar').hidden = true;
   $('barra-pedido').hidden = true;
   $('whatsapp-local').hidden = true;
+  $('btn-notificaciones').hidden = true;
   $('btn-carta').disabled = true;
   // QA B7: el encabezado nunca queda en «Cargando…».
   if ($('titulo').textContent === 'Cargando…') { $('titulo').textContent = 'GESTLOK Chat'; document.title = titulo + ' · GESTLOK Chat'; }
@@ -1444,7 +1445,10 @@ async function iniciar() {
   if (r.expirada === true) limpiarSesionExpirada();
   S.sucursal = r.sucursal; S.catalogo = r.catalogo || S.catalogo;
   actualizarWhatsApp(S.sucursal);
-  if(!DEMO)window.GestLokChatPush?.setup(SLUG,TOKEN);
+  if(!DEMO&&window.GestLokChatPush){
+    window.GestLokChatPush.setup(SLUG,TOKEN);
+    $('btn-notificaciones').hidden = false;
+  }
   restaurarDatos(); restaurarBorrador();
   S.soportePendiente = r.soporte_pendiente === true;
   S.ultimoLocal = Math.max(0, ...(r.mensajes || []).filter(m => m.rol === 'local')
