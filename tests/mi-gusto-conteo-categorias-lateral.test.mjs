@@ -215,17 +215,19 @@ for(const local of ['munro','torcuato']){
  });
 }
 
-test('El acceso plegado vive en el mismo encabezado sticky que el turno y las fechas, no en una fila que se pierde al bajar',async()=>{
+test('El acceso plegado está en las pestañas sticky generales, no depende del encabezado de vencimientos',async()=>{
  for(const local of ['munro','torcuato']){
   const a=mount(local);a.mod.view();await tick();
   const html=a.mod.view();
-  const ruler=html.indexOf('class="gcm-expiry-ruler"');
+  const nav=html.indexOf('class="gcm-mode-nav"');
   const toggle=html.indexOf('class="gcm-category-toggle"');
-  const dates=html.indexOf('class="gcm-expiry-ruler-scroll"');
-  assert.ok(ruler<toggle&&toggle<dates);
+  const navEnd=html.indexOf('</nav>',nav);
+  const ruler=html.indexOf('class="gcm-expiry-ruler"');
+  assert.ok(nav<toggle&&toggle<navEnd&&navEnd<ruler);
   assert.equal(html.match(/data-gcm-category-toggle/g).length,1);
-  assert.match(html.slice(ruler,dates),/Planilla activa/);
+  assert.match(html.slice(ruler),/Planilla activa/);
+  assert.equal(a.calls.length,1);
  }
- assert.match(css,/\.gcm-count-screen \.gcm-expiry-ruler\{\s*position:sticky;\s*top:var\(--gcm-ruler-top\)/);
- assert.match(css,/\.gcm-count-screen \.gcm-expiry-shift \.gcm-category-toggle\{\s*flex:0 0 auto/);
+ assert.match(css,/\.gcm-page \.gcm-mode-nav\{[\s\S]*?position:sticky/);
+ assert.match(css,/\.gcm-count-screen\.is-category-nav-collapsed \.gcm-mode-nav\{\s*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 });

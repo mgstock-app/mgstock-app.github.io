@@ -208,6 +208,8 @@ function conteoHistorialNav(mode){
  return '<nav class="gcm-mode-nav" aria-label="Conteo e historial">'+
  '<button type="button" data-gcm-history-exit'+(mode==='conteo'?' class="is-active" aria-current="page"':'')+'>Conteo</button>'+
  '<button type="button" data-gcm-history-open'+(mode==='historial'?' class="is-active" aria-current="page"':'')+'>Historial</button>'+
+ // El acceso plegado pertenece a las pestañas fijas (no al encabezado de la tabla).
+ (mode==='conteo'?'<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button>':'')+
  '</nav>';
 }
 function historyListView(){
@@ -826,8 +828,7 @@ function expiryRuler(showDecomiso){
  // Es el turno real abierto por el servidor; esta etiqueta no permite cambiar de planilla.
  const turno=shiftsFor(day).find(([id])=>id===shift)?.[1]||'Turno sin identificar';
  return '<div class="gcm-expiry-ruler" aria-label="Vencimientos y fechas fijos durante el conteo">'+
- '<div class="gcm-expiry-shift"><div class="gcm-expiry-shift-info"><span>Planilla activa</span><strong>'+esc(turno)+'</strong></div>'+
- '<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button></div>'+
+ '<div class="gcm-expiry-shift"><div class="gcm-expiry-shift-info"><span>Planilla activa</span><strong>'+esc(turno)+'</strong></div></div>'+
  '<div class="gcm-expiry-ruler-scroll" role="region" aria-label="Fechas y vencimientos, desplazamiento horizontal" tabindex="0">'+
  '<div class="gcm-expiry-ruler-grid'+(showDecomiso?' has-decomiso':'')+'">'+
  (showDecomiso?'<span class="gcm-expiry-ruler-decomiso">Decomiso</span>':'')+
@@ -1306,7 +1307,8 @@ document.addEventListener('click',async e=>{
   root.classList.remove('is-category-nav-open');
   const toggle=root.querySelector('.gcm-category-toggle');
   if(toggle){toggle.innerHTML='Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span>';
-   toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Mostrar categorías');}
+   toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Mostrar categorías');
+   toggle.focus?.({preventScroll:true});}
   return;
  }
  if(el.hasAttribute('data-gcm-category-toggle')){
@@ -1317,6 +1319,13 @@ document.addEventListener('click',async e=>{
    el.innerHTML='Categorías <span class="gcm-category-chevron" aria-hidden="true">▾</span>';
    el.setAttribute('aria-expanded','true');
    el.setAttribute('aria-label','Ocultar categorías');
+   // Si se llegó al bloque de diferencias fuera de la tabla, recuperar el lateral.
+   // Al abrir durante el conteo normal no se modifica el desplazamiento.
+   const sidebar=root.querySelector('.gcm-category-nav');
+   const nav=root.querySelector('.gcm-mode-nav');
+   const rect=sidebar?.getBoundingClientRect?.(),bar=nav?.getBoundingClientRect?.();
+   if(rect&&bar&&rect.bottom<=bar.bottom)sidebar.scrollIntoView?.({block:'start',behavior:'auto'});
+   sidebar?.querySelector?.('[data-gcm-category-close]')?.focus?.({preventScroll:true});
   }else{
    const open=!root.classList.contains('is-category-nav-open');
    root.classList.toggle('is-category-nav-open',open);
@@ -2083,3 +2092,4 @@ document.addEventListener('change',async e=>{
 });
 window.GestLokMunroConteo=Object.freeze({attach,view,subscribe,reset,permitido:allowed,_test:{marks,plusDays,labelDay,nextTurn,historyShiftLabel,shiftsFor}});
 })();
+

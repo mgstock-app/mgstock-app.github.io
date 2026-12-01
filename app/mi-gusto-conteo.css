@@ -2170,13 +2170,29 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
 .gcm-count-screen .gcm-auto-close-note{flex:1 1 100%;color:#5a7288;font-size:12px;font-weight:600}
 .gcm-count-screen .gcm-finalize-controls{flex-wrap:wrap}
 
-/* Conteo Munro y Torcuato · las categorías plegadas comparten la única barra
-   fija con el turno, sin superposiciones ni una segunda fila flotante. */
-.gcm-count-screen .gcm-expiry-shift .gcm-category-toggle{
- flex:0 0 auto;align-self:center;white-space:nowrap;gap:3px;
+/* Conteo Munro y Torcuato: el acceso a categorías plegadas queda en las
+   pestañas sticky de toda la pantalla, independiente de la planilla y su scroll.
+   Mantener la altura al plegar evita tapar las fechas o mover las cantidades. */
+.gcm-count-screen.is-category-nav-collapsed .gcm-mode-nav{
+ grid-template-columns:repeat(3,minmax(0,1fr));
 }
-.gcm-count-screen .gcm-expiry-shift .gcm-category-toggle:focus-visible{
+.gcm-count-screen .gcm-mode-nav .gcm-category-toggle{
+ align-self:stretch;justify-self:stretch;min-width:0;max-width:100%;
+ margin:0;gap:2px;padding-inline:5px;white-space:nowrap;
+ background:#eaf2f9;color:#12345a;border-color:#c2d4e4;
+}
+.gcm-count-screen .gcm-mode-nav .gcm-category-toggle:focus-visible{
  outline:2px solid #087bb6;outline-offset:2px;
+}
+.gcm-count-screen .gcm-mode-nav .gcm-category-chevron{
+ min-width:0;margin-left:1px;font-size:14px;
+}
+.gcm-count-screen .gcm-category-nav{scroll-margin-top:var(--gcm-ruler-top)}
+@media(max-width:349px){
+ .gcm-count-screen .gcm-mode-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .gcm-count-screen .gcm-mode-nav button{padding-inline:4px;font-size:12px}
+ .gcm-count-screen .gcm-mode-nav .gcm-category-toggle{font-size:11px;gap:1px}
+ .gcm-count-screen .gcm-category-nav{top:var(--gcm-ruler-top)}
 }
 .gcm-count-screen .gcm-expiry-ruler-grid .gcm-expiry-ruler-product{
  position:sticky;left:0;z-index:2;
@@ -2201,11 +2217,14 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
   flex-direction:column;align-items:flex-start;gap:2px;line-height:1.25;
  }
  .gcm-count-screen .gcm-expiry-shift-info>strong{overflow-wrap:anywhere}
- .gcm-count-screen .gcm-expiry-shift .gcm-category-toggle{
-  min-height:44px;margin:0;padding:6px 9px;font-size:12px;
+ .gcm-count-screen .gcm-mode-nav .gcm-category-toggle{
+  min-height:48px;margin:0;padding:6px 4px;font-size:12px;
  }
  .gcm-count-screen .gcm-expiry-ruler-grid{min-height:54px}
 }
 @media print{
  .gcm-count-screen .gcm-expiry-ruler-grid .gcm-expiry-ruler-product{position:static;box-shadow:none}
 }
+
+
+@media print{.gcm-count-screen.is-category-nav-collapsed .gcm-mode-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
