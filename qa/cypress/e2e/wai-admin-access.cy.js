@@ -32,6 +32,9 @@ describe('Administración WAI · accesos existentes',()=>{
     cy.contains('label','WhatsApp (opcional').find('input').should('not.have.attr','required');
     cy.contains('button','Crear usuario y contraseña').click();
    });
+   cy.get('dialog.wai-confirm-dialog[open]').should('contain.text','¿Crear la cuenta para Munro?');
+   cy.window().then(w=>expect(w.accessCalls).to.have.length(0));
+   cy.contains('.wai-confirm-dialog button','Confirmar').click();
    cy.contains('.wa-admin-access-card','Munro').should('contain','Acceso habilitado').and('contain','munro-demo');
    cy.contains('.wa-admin-access-card','Munro').within(()=>{
     cy.contains('label','Nueva contraseña').find('input').should('have.attr','type','password').type('Nueva-Prueba-456',{log:false});
@@ -55,6 +58,9 @@ describe('Administración WAI · accesos existentes',()=>{
     cy.contains('label','Contraseña').find('input').type('Otra-Prueba-789',{log:false});
     cy.contains('button','Crear usuario y contraseña').click();
    });
+   cy.get('dialog.wai-confirm-dialog[open]').should('contain.text','¿Crear la cuenta para Torcuato?');
+   cy.window().then(w=>expect(w.accessCalls).to.have.length(2));
+   cy.contains('.wai-confirm-dialog button','Confirmar').click();
    cy.contains('.wa-admin-access-card','Torcuato').should('contain','Acceso habilitado').and('contain','torcuato-demo');
    cy.window().then(w=>{expect(w.accessCalls[2]).to.include({action:'create',tenant:'empresa-a',local_id:'torcuato',phone:null});expect(w.accessAccounts).to.have.length(2);});
    cy.contains('button','Sincronización').click();
