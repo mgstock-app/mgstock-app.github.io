@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const s=readFileSync('public/chat/wai/wai.js','utf8');
 test('Enter envía; Shift+Enter mantiene salto; Esc cierra edición, herramienta y conversación según prioridad; doble tilde solo por entrega',()=>{
  let sent=0,prevented=0,closed=0;
- const ctx={send:{disabled:false},respond:()=>sent++,drawerKind:'',photoViewer:null,boardOpen:false,closeOrderBoard:()=>{ctx.boardOpen=false;closed++},actionDraft:null,selected:'chat',selection:id=>{ctx.selected=id},cancelMessageAction:()=>{ctx.actionDraft=null;closed++},closeDrawer:()=>{ctx.drawerKind='';closed++}};
+ const ctx={logoutDialog:null,send:{disabled:false},respond:()=>sent++,drawerKind:'',photoViewer:null,boardOpen:false,closeOrderBoard:()=>{ctx.boardOpen=false;closed++},actionDraft:null,selected:'chat',selection:id=>{ctx.selected=id},cancelMessageAction:()=>{ctx.actionDraft=null;closed++},closeDrawer:()=>{ctx.drawerKind='';closed++}};
  vm.createContext(ctx);vm.runInContext(s.slice(s.indexOf('function composerKey'),s.indexOf('function renderMessage')),ctx);
  const e=(key,extras={})=>({key,preventDefault(){prevented++},...extras});
  ctx.composerKey(e('Enter'));assert.equal(sent,1);assert.equal(prevented,1);
