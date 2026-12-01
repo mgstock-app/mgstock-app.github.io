@@ -15,6 +15,9 @@ const SHIFTS=[['manana_entrada','Mañana · entrada'],['manana_salida','Mañana 
 const TORCUATO_SHIFTS=[...SHIFTS.slice(0,2),['noche_entrada','Noche · entrada'],SHIFTS[2]];
 const shiftsFor=(date,local=activeLocal())=>local==='torcuato'&&date>='2026-12-01'?TORCUATO_SHIFTS:SHIFTS;
 const isEntry=turn=>turn==='manana_entrada'||turn==='noche_entrada';
+const consumptionMinimum=(turn,local=activeLocal())=>local==='torcuato'?5:(turn==='manana_salida'?3:10);
+const canAddConsumption=(turn,local=activeLocal())=>!isEntry(turn)&&(local==='torcuato'||turn==='manana_salida');
+const historyConsumptionCount=rec=>activeLocal()==='torcuato'?Math.max(5,rec.consumption?.length||0):10;
 const RESPONSABLES=['Cami','Shuli','Tizi'];
 const RESPONSABLES_TORCUATO=['Cami','Caro','Gabi'];
 const responsables=()=>activeLocal()==='torcuato'?RESPONSABLES_TORCUATO:RESPONSABLES;
@@ -368,14 +371,16 @@ function historyA4Image(rec){
  const rows=groups.flatMap(group=>group.rows);
  const sum=groups.reduce((n,group)=>n+group.total,0);
  const hasRegistered=groups.some(group=>group.reported);
- const consumption=Array.from({length:10},(_,i)=>rec.consumption?.[i]||{});
+ const consumption=Array.from({length:historyConsumptionCount(rec)},(_,i)=>rec.consumption?.[i]||{});
+ const consCols=consumption.length>10?Math.ceil(consumption.length/15):1;
+ const consRows=Math.ceil(consumption.length/consCols);
  const waste=rec.waste_visible&&Array.isArray(rec.waste)?
   rec.waste.filter(x=>String(x?.name||'').trim()||String(x?.value||'').trim()):[];
  const wasteCols=waste.length>27?4:waste.length>18?3:waste.length>9?2:1;
  const wasteRows=Math.ceil(waste.length/wasteCols);
  const wasteH=waste.length?55+wasteRows*27:0;
  const hasConsumption=!isEntry(rec.shift);
- const consH=hasConsumption?385:0,consY=H-93-consH-wasteH;
+ const consH=hasConsumption?95+consRows*29:0,consY=H-93-consH-wasteH;
  rect(0,0,W,H,'#fff');rect(0,0,W,13,navy);
  write('MI GUSTO  ·  '+localLabel().toUpperCase(),M,70,22,navy,'700');
  write('CONTEO DE PRODUCTOS',M,122,38,ink,'700');
@@ -395,11 +400,11 @@ function historyA4Image(rec){
   write(meta[i][0],x+16,188,17,muted,'600');
   write(trim(meta[i][1],metaW-30,21,'700'),x+16,224,21,ink,'700');
  }
- // Barra principal: total de ese turno; los 10 consumos son espacios fijos.
+ // Barra principal: total del turno y espacios de consumo disponibles.
  rect(M,262,W-2*M,99,navy);
  write('TOTAL GENERAL',M+23,297,20,'#dce8f4','700');
  write(hasRegistered?sum:'—',M+23,342,43,'#fff','700');
- if(hasConsumption)write('10 ESPACIOS DE CONSUMO',right-23,325,21,'#fff','600','right');
+ if(hasConsumption)write(consumption.length+' ESPACIOS DE CONSUMO',right-23,325,21,'#fff','600','right');
  write('RESUMEN POR CATEGORÍA',M,407,26,navy,'700');
  rule(M,421,W-2*M);
  const top=437,available=Math.max(180,consY-top-24),gap=14;
@@ -454,22 +459,27 @@ function historyA4Image(rec){
  // Consumos solo en Mañana salida y Noche salida; nunca en Mañana entrada.
  let y=consY;
  if(hasConsumption){
- write('CONSUMOS  ·  10 COLABORADORES',M,y+25,26,navy,'700');
+ write('CONSUMOS  ·  '+consumption.length+' COLABORADORES',M,y+25,26,navy,'700');
  y+=41;
- rect(M,y,W-2*M,40,pale);
- write('#',M+14,y+27,21,navy,'700');
- write('Colaborador',M+67,y+27,21,navy,'700');
- write('Consumo',right-14,y+27,21,navy,'700','right');
- y+=40;
- for(let i=0;i<10;i++){
-  const row=consumption[i],rh=29;
-  if(i%2===1)rect(M,y+i*rh,W-2*M,rh,'#f8fafc');
-  write(i+1,M+15,y+i*rh+22,21,muted);
-  write(trim(row.name||'—',650,21),M+67,y+i*rh+22,21,ink);
-  write(trim(row.value||'—',260,21),right-14,y+i*rh+22,21,ink,'600','right');
-  rule(M,y+(i+1)*rh,W-2*M);
+ const cg=12,cw=(W-2*M-(consCols-1)*cg)/consCols,cs=consCols===1?21:15;
+ const nameX=consCols===1?67:32, nameW=consCols===1?650:Math.max(60,cw*.53-36), valueW=consCols===1?260:Math.max(52,cw*.42-8);
+ for(let col=0;col<consCols;col++){
+  const x=M+col*(cw+cg);
+  rect(x,y,cw,40,pale);
+  write('#',x+14,y+27,cs,navy,'700');
+  write('Colaborador',x+nameX,y+27,cs,navy,'700');
+  write('Consumo',x+cw-14,y+27,cs,navy,'700','right');
  }
- y+=290;
+ y+=40;
+ for(let i=0;i<consumption.length;i++){
+  const row=consumption[i],rh=29,col=Math.floor(i/consRows),r=i%consRows,x=M+col*(cw+cg),yy=y+r*rh;
+  if(r%2===1)rect(x,yy,cw,rh,'#f8fafc');
+  write(i+1,x+15,yy+22,cs,muted);
+  write(trim(row.name||'—',nameW,cs),x+nameX,yy+22,cs,ink);
+  write(trim(row.value||'—',valueW,cs),x+cw-14,yy+22,cs,ink,'600','right');
+  rule(x,yy+rh,cw);
+ }
+ y+=consRows*29;
  }
  if(waste.length){
   y+=23;write('DESPERDICIOS',M,y,23,navy,'700');y+=14;
@@ -523,7 +533,7 @@ function historyDetailsTable(section,products,rec){
 }
 function historyExtraBlock(kind,title,rec){
  const existing=Array.isArray(rec[kind])?rec[kind]:[];
- const rows=kind==='consumption'?Array.from({length:10},(_,i)=>existing[i]||{}):
+ const rows=kind==='consumption'?Array.from({length:historyConsumptionCount(rec)},(_,i)=>existing[i]||{}):
   existing.filter(r=>r&&(String(r.name||'').trim()||String(r.value||'').trim()));
  if(!rows.length||(kind==='waste'&&!rec.waste_visible))return '';
  return '<section class="gcm-hd-extra"><h3>'+title+'</h3><table><thead><tr>'+
@@ -531,7 +541,7 @@ function historyExtraBlock(kind,title,rec){
  rows.map((r,i)=>'<tr>'+(kind==='consumption'?'<td>'+(i+1)+'</td>':'')+
   '<td>'+esc(r.name||'—')+'</td><td>'+esc(r.value||'—')+'</td></tr>').join('')+
  '</tbody></table>'+
- (kind==='consumption'&&existing.length>10?
+ (kind==='consumption'&&activeLocal()!=='torcuato'&&existing.length>10?
   '<p>Existen '+(existing.length-10)+' registros adicionales de turnos anteriores, conservados en el historial original.</p>':'')+
  '</section>';
 }
@@ -560,7 +570,7 @@ function historyCorrectionPanel(rec){
   qty:p?.units_per_chapa>0?0:(Number(prev?.qty)||0)};
  const input=(field,label,max)=>'<label>'+label+'<input type="number" min="0" max="'+max+
   '" step="1" inputmode="numeric" data-gcm-history-number="'+field+'" value="'+value[field]+'" required></label>';
- const list=kind==='consumption'?Array.from({length:10},(_,i)=>rec.consumption?.[i]||{name:'',value:''}):
+ const list=kind==='consumption'?Array.from({length:historyConsumptionCount(rec)},(_,i)=>rec.consumption?.[i]||{name:'',value:''}):
   [...(Array.isArray(rec.waste)?rec.waste:[]),{name:'',value:''}].slice(0,60);
  const row=(r,i)=>'<div class="gcm-history-fix-row"><strong>'+(i+1)+'</strong>'+
   '<input data-gcm-history-extra-name placeholder="'+(kind==='consumption'?'Colaborador':'Producto')+'" maxlength="90" value="'+esc(r.name||'')+'" aria-label="Nombre fila '+(i+1)+'">'+
@@ -652,7 +662,7 @@ function historyDetailView(){
   // fila completa y distribuye sus numerosos productos en columnas legibles.
   historySummaryTable(rec)+
   historyCorrectionPanel(rec)+
-  (isEntry(rec.shift)?'':'<details class="gcm-hd-consumption"><summary>Consumos <span>10 colaboradores</span></summary>'+
+  (isEntry(rec.shift)?'':'<details class="gcm-hd-consumption"><summary>Consumos <span>'+historyConsumptionCount(rec)+' colaboradores</span></summary>'+
   '<div class="gcm-hd-consumption-body">'+historyExtraBlock('consumption','Consumos',rec)+'</div></details>')+
   (rec.waste_visible?'<details class="gcm-hd-consumption"><summary>Desperdicios</summary>'+
    '<div class="gcm-hd-consumption-body">'+historyExtraBlock('waste','Desperdicios',rec)+'</div></details>':'')+
@@ -1003,19 +1013,19 @@ function extraRow(kind,headA,headB,item,i,canWrite){
 }
 function extraTable(kind,title,headA,headB,rec,canWrite){
  const rows=Array.isArray(rec[kind])?rec[kind]:[];
- const morningExit=kind==='consumption'&&shift==='manana_salida';
- // Mañana salida: 3 colaboradores inicialmente. Nunca ocultar consumos existentes.
- // Noche salida conserva sus 10 espacios habituales.
- const minimum=kind==='consumption'?(morningExit?3:10):1;
+ // Las salidas de Torcuato arrancan con 5 filas editables; Munro conserva su política.
+ const minimum=kind==='consumption'?consumptionMinimum(shift):1;
  const count=Math.min(60,Math.max(minimum,rows.length));
- const canAdd=canWrite&&(kind!=='consumption'||morningExit);
+ const expandable=kind==='consumption'&&canAddConsumption(shift);
+ const canAdd=canWrite&&(kind!=='consumption'||expandable);
+ const addLabel=kind==='consumption'?(activeLocal()==='torcuato'?'colaboradores':'colaborador'):'desperdicio';
  return '<section class="gcm-extras" data-gcm-kind="'+kind+'"><div class="gcm-extra-header"><h3>'+title+'</h3>'+
   (canAdd?'<button type="button" data-gcm-extra-add="'+kind+'"'+(count>=60?' disabled':'')+
-   ' aria-label="Agregar '+(kind==='consumption'?'colaborador':'desperdicio')+'">+ Agregar '+(kind==='consumption'?'colaborador':'desperdicio')+'</button>':'')+
+   ' aria-label="Agregar '+addLabel+'">+ Agregar '+addLabel+'</button>':'')+
   '</div><table><thead><tr><th>'+headA+'</th><th>'+headB+'</th>'+(canWrite&&kind!=='consumption'?'<th class="gcm-remove-col">Acción</th>':'')+'</tr></thead><tbody>'+
   Array.from({length:count},(_,i)=>extraRow(kind,headA,headB,rows[i]||{},i,canWrite)).join('')+'</tbody></table>'+
   (kind==='consumption'?'<p class="gcm-extra-hint">'+
-   (morningExit?'3 espacios iniciales. Sumá más colaboradores con + cuando haga falta.':'10 espacios para colaboradores.')+
+   (expandable?minimum+' espacios iniciales. Sumá más colaboradores con + cuando haga falta.':'10 espacios para colaboradores.')+
    ' Cada cambio se guarda automáticamente.</p>':'')+
   '</section>';
 }
@@ -1641,7 +1651,7 @@ document.addEventListener('click',async e=>{
   const isAdd=el.hasAttribute('data-gcm-extra-add');
   const kind=isAdd?el.dataset.gcmExtraAdd:el.dataset.gcmExtraRemove;
   if(!['consumption','waste'].includes(kind))return;
-  if(kind==='consumption'&&(!isAdd||shift!=='manana_salida'))return;
+  if(kind==='consumption'&&(!isAdd||!canAddConsumption(shift)))return;
   const data=extrasList(kind);if(!data||kind==='waste'&&!data.rec.waste_visible)return;
   const vals=data.vals;
   if(kind==='consumption'){
