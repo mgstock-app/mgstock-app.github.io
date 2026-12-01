@@ -2192,7 +2192,8 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
  .gcm-count-screen .gcm-mode-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
  .gcm-count-screen .gcm-mode-nav button{padding-inline:4px;font-size:12px}
  .gcm-count-screen .gcm-mode-nav .gcm-category-toggle{font-size:11px;gap:1px}
- .gcm-count-screen .gcm-category-nav{top:var(--gcm-ruler-top)}
+ .gcm-count-screen .gcm-category-nav,
+ .gcm-count-screen .gcm-expiry-ruler{top:var(--gcm-ruler-top)}
 }
 .gcm-count-screen .gcm-expiry-ruler-grid .gcm-expiry-ruler-product{
  position:sticky;left:0;z-index:2;

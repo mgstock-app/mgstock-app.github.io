@@ -209,7 +209,7 @@ function conteoHistorialNav(mode){
  '<button type="button" data-gcm-history-exit'+(mode==='conteo'?' class="is-active" aria-current="page"':'')+'>Conteo</button>'+
  '<button type="button" data-gcm-history-open'+(mode==='historial'?' class="is-active" aria-current="page"':'')+'>Historial</button>'+
  // El acceso plegado pertenece a las pestañas fijas (no al encabezado de la tabla).
- (mode==='conteo'?'<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button>':'')+
+ (mode==='conteo'&&snapshot?'<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button>':'')+
  '</nav>';
 }
 function historyListView(){
