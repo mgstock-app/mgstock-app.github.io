@@ -42,6 +42,7 @@ const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
 let orderAlertHost,readyOrderAlertHost,humanAlertHost=null,lastHumanAlerts=new Set(),orderAlertButton,orderAlertScope,lastOrderAlerts=new Set(),lastReadyAlerts=new Set(),orderAlertInitialized=false,orderAudio=null;
+let drawerOpener=null,logoutDialog=null;
 let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,textarea,send,overlay,drawerBody,drawerTitle,drawerStatus;
 let workspace,orderBoard,orderBoardButton,orderBoardBadge,orderBoardGrid,orderBoardStatus,orderBoardPeriod,orderBoardMode,orderBoardState,orderBoardSearch,orderBoardSummary;
 let boardOpen=false,boardLoaded=false,boardError=false,boardSignature='',boardBusyKey=null,refreshPromise=null;
@@ -470,9 +471,20 @@ async function registerTrial(box){
  }catch(e){box.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void registerTrial(box)));}
 }
 function clearPrivate(){
+ logoutDialog?.remove();logoutDialog=null;drawerOpener=null;drawerKind='';
  generation++;connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
+function confirmLogout(){
+ if(logoutDialog)return;
+ const opener=document.activeElement,dialog=node('dialog',{class:'wai-context-menu','aria-label':'Confirmar cierre de sesión'});
+ logoutDialog=dialog;
+ const close=()=>{logoutDialog=null;dialog.remove();if(opener?.isConnected)opener.focus();};
+ dialog.append(node('h2',{},'¿Querés cerrar sesión?'),node('p',{class:'hint'},'Dejarás de recibir los avisos de este panel.'),node('div',{class:'wai-context-actions'},button('Cancelar',close),button('Cerrar sesión',()=>{close();void logout();},'btn danger')));
+ dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+ document.body.append(dialog);if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+ dialog.querySelector('button')?.focus();
+}
 function renderShell(){
  resetOrderAlerts();
  resetOrderBoard();
@@ -507,10 +519,10 @@ function renderShell(){
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
   orderBoardButton,
   button(puedeEditarLocal()?'⚙ Ajustes':'☰ Herramientas',()=>openDrawer('config'),'toolbar-btn',{'aria-label':puedeEditarLocal()?'Configuración del local':'Herramientas del local',title:puedeEditarLocal()?'Configuración':'Menú, exclusiones y sincronización'}),
-  button('Salir',()=>void logout(),'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,humanAlertHost,orderAlertHost,readyOrderAlertHost),
+  button('Salir',confirmLogout,'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,humanAlertHost,orderAlertHost,readyOrderAlertHost),
   workspace,orderBoard,overlay);
  shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
- root.replaceChildren(shell);renderList();renderThread(true);
+ root.replaceChildren(shell);updateOrderAlertButton();renderList();renderThread(true);
 }
 function selection(id){
  if(boardOpen)closeOrderBoard(false);
@@ -541,6 +553,14 @@ function resetOrderAlerts(){
  lastOrderAlerts=new Set();lastReadyAlerts=new Set();lastHumanAlerts=new Set();humanAlertHost=null;orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;readyOrderAlertHost=null;orderAlertButton=null;
  if(orderAudio){void orderAudio.close().catch(()=>{});orderAudio=null;}
 }
+function updateOrderAlertButton(){
+ if(!orderAlertButton)return;
+ const enabled=orderAlertsEnabled(),permission=typeof Notification==='undefined'?'unsupported':Notification.permission;
+ const text=!enabled?'🔔 Activar avisos':permission==='granted'?'🔔 Avisos ON':permission==='denied'?'🔔 Avisos bloqueados (solo WAI)':'🔔 Avisos solo en WAI';
+ if(orderAlertButton.textContent!==text)orderAlertButton.textContent=text;
+ orderAlertButton.setAttribute('aria-pressed',String(enabled&&permission==='granted'));
+ orderAlertButton.title=enabled&&permission!=='granted'?'Los avisos de escritorio no están habilitados. Permití las notificaciones en la configuración del navegador. El sonido y los carteles de WAI siguen disponibles.':'Avisos de pedidos en esta computadora';
+}
 async function toggleOrderAlerts(){
  if(!sessionLocal||!orderAlertScope)return;
  const scope=orderAlertScope,mine=generation,enable=!orderAlertsEnabled();
@@ -549,8 +569,7 @@ async function toggleOrderAlerts(){
   try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=orderAudio||new Audio();await orderAudio.resume();}}catch{}
   if(typeof Notification!=='undefined'&&Notification.permission==='default'){try{await Notification.requestPermission();}catch{}}
  }
- void syncWaiPush(enable);
- if(mine===generation&&scope===orderAlertScope&&orderAlertButton){orderAlertButton.textContent=enable?'🔔 Avisos ON':'🔔 Activar avisos';orderAlertButton.setAttribute('aria-pressed',String(enable));orderAlertButton.title=enable&&typeof Notification!=='undefined'&&Notification.permission!=='granted'?'Avisos en WAI; habilitá notificaciones en el navegador para el escritorio.':'Avisos de pedidos en esta computadora';}
+ if(mine===generation&&scope===orderAlertScope){void syncWaiPush(enable&&typeof Notification!=='undefined'&&Notification.permission==='granted');updateOrderAlertButton();}
 }
 /* Avisos con WAI cerrado: registra este equipo en el servidor de avisos de GESTLOK (gestlok-push).
  * Solo producción e instalación /wai/; el aviso no muestra datos del cliente. */
@@ -1135,21 +1154,26 @@ function renderOrder(c){
  }
  orderHost.replaceChildren(...content);
 }
+// Historical rows may share a transaction timestamp. Keep the server's order
+// for distinct timestamps and show the customer's message before tied replies.
+function orderedMessages(messages){
+ return [...messages].sort((a,b)=>a.fecha===b.fecha?Number(a.direccion!=='entrada')-Number(b.direccion!=='entrada'):0);
+}
 function renderThread(force=false){
  const c=chats.find(x=>x.id===selected);
  if(!c){cancelMessageAction();if(orderHost)orderHost.hidden=true;if(orderStatus)orderStatus.hidden=true;if(historyNotice)historyNotice.hidden=true;selected=null;shell.classList.remove('selected');head.replaceChildren(node('strong',{},'Atención por WhatsApp'));thread.replaceChildren(empty('Tu espacio de atención','Seleccioná una conversación o vinculá el WhatsApp del local. Los clientes siguen escribiendo desde su WhatsApp.'));compose.hidden=true;return;}
  renderOrder(c);
- const saved=historyLabel(c);if(historyNotice){historyNotice.hidden=!saved;historyNotice.textContent=saved;}
+ const saved=historyLabel(c);if(historyNotice){historyNotice.hidden=!saved;if(historyNotice.textContent!==saved)historyNotice.textContent=saved;}
  const sig=JSON.stringify([c.mensajes,c.alias,c.nombre_agenda,c.cliente,c.archivado,c.conexion_activa,c.vence_at,c.ciclos,c.cerrado_at,c.postventa_hasta,Date.parse(c.postventa_hasta||'')>Date.now()]);
  if(force||sig!==lastThreadSignature){
    const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<100;lastThreadSignature=sig;
    head.replaceChildren(button('‹',()=>selection(null),'icon-btn back-mobile',{'aria-label':'Volver a chats'}),node('span',{class:'avatar'},'WA'),node('div',{class:'contact-heading'},node('strong',{},displayName(c)),node('small',{},(displayName(c)!==c.cliente?c.cliente+' · ':'')+(c.alias?'Alias de WAI'+(c.nombre_agenda?' · Agenda: '+c.nombre_agenda:''):c.nombre_agenda?'Nombre sincronizado de WhatsApp':'Contacto de ensayo')+(c.vence_at?(rows.some(r=>r.id===c.linea&&r.recepcion_prueba)?' · recepción de prueba':' · ensayo hasta '+time(c.vence_at)):' · historial'))),button(c.alias?'Editar alias':'Asignar alias',()=>openAlias(c),'btn alias-btn',{'aria-label':c.alias?'Editar alias del contacto':'Asignar alias al contacto'}));
    const elements=[];let cycle=null;
    for(const m of c.mensajes||[]){
-    if(m.ciclo_id&&m.ciclo_id!==cycle){cycle=m.ciclo_id;const info=(c.ciclos||[]).find(x=>x.id===cycle);elements.push(node('div',{class:'cycle-divider'},'Nueva atención'+(info?' · '+time(info.inicio_at):'')));}
+    if(m.ciclo_id&&m.ciclo_id!==cycle){cycle=m.ciclo_id;const info=(c.ciclos||[]).find(x=>x.id===cycle);elements.push(node('div',{class:'cycle-divider'},'Nueva atención'+(info?' · '+messageTime(info.inicio_at):'')));}
     elements.push(renderMessage(c,m));
    }
-   if(c.cerrado_at)elements.push(node('div',{class:'cycle-divider'},'Atención finalizada · '+time(c.cerrado_at)));
+   if(c.cerrado_at)elements.push(node('div',{class:'cycle-divider'},'Atención finalizada · '+messageTime(c.cerrado_at)));
    thread.replaceChildren(...(elements.length?elements:[empty('Esperando mensaje','El contacto de prueba debe escribir primero desde WhatsApp.')]));
    if(force||nearBottom)thread.scrollTop=thread.scrollHeight;
  }
@@ -1245,7 +1269,7 @@ function refresh(withConnection=true){
  refreshPromise=(async()=>{try{
   const b=await rpc('wai_bandeja',{p_sucursal:id});
   if(mine!==generation||destroyed)return false;
-  chats=Array.isArray(b?.chats)?b.chats:[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
+  chats=Array.isArray(b?.chats)?b.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])})):[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastSignature=sig;renderList();}
   if(!boardOpen){renderThread();void markVisibleRead();}showNotice(connectionReadError||!connectionKnown);if(drawerKind==='conexion')renderConnection();
@@ -1254,7 +1278,7 @@ function refresh(withConnection=true){
  finally{if(mine===generation){running=false;refreshPromise=null;}}})();return refreshPromise;
 }
 function openDrawer(kind,section=''){
- settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;connectionRefreshHost=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;drawerKind=kind;overlay.hidden=false;
+ settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;connectionRefreshHost=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;if(!drawerKind)drawerOpener=document.activeElement;drawerKind=kind;overlay.hidden=false;workspace.inert=true;orderBoard.inert=true;shell.querySelector('.topbar').inert=true;overlay.querySelector('.icon-btn')?.focus();
  drawerTitle.textContent=kind==='config'?(puedeEditarLocal()?'Configuración del local':'Herramientas del local'):'Vinculación de WhatsApp';
  if(kind==='config'){
   const slot=node('div'),tabs=node('div',{class:'wai-config-tabs'});
@@ -1519,9 +1543,9 @@ async function renderMenuSettings(host){
   if(!data||!alive())return;
   toolbar.replaceChildren(data.administradora?ctrl('+ Categoría',()=>edit(null,null),'admin'):node('span',{class:'hint'},'Edición del catálogo reservada a la administradora.'));
   const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-  const q=norm(search.value.trim());
+  const q=norm(search.value.trim());const terms=q.split(/\s+/).filter(Boolean);
   const cards=data.categorias.map(c=>{
-   const products=c.productos.filter(p=>!q||norm(p.nombre+' '+p.nota+' '+c.nombre).includes(q));
+   const products=c.productos.filter(p=>!q||terms.every(term=>norm(p.nombre+' '+p.nota+' '+c.nombre).includes(term)));
    if(q&&!products.length)return null;
    const count=c.productos.filter(p=>p.disponible).length,filtered=!!q&&products.length<c.productos.length;
    const header=node('div',{class:'menu-category-head','data-color':names[c.color]?c.color:'azul'},
@@ -1881,7 +1905,7 @@ async function renderAttentionSettings(host){
   host.replaceChildren(form);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
-function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;void markVisibleRead();}
+function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
 let connectionBusy=false;
 async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
@@ -2033,8 +2057,9 @@ async function authorize(id,cancel=false,tester=null){
  }catch(e){if(mine===generation){if(authorizationDraft)authorizationDraft.status.textContent=e.message;else drawerStatus.textContent=e.message;}}
  finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(photoViewer){e.preventDefault();closePhotoViewer();}else if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
+document.addEventListener('keydown',e=>{if(logoutDialog)return;if(e.key==='Tab'&&drawerKind&&!photoViewer){const focusable=[...overlay.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]')].filter(x=>x.getClientRects().length);const first=focusable[0],last=focusable[focusable.length-1];if(first&&((e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last))){e.preventDefault();(e.shiftKey?last:first).focus();}}if(e.key==='Escape'){if(photoViewer){e.preventDefault();closePhotoViewer();}else if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateOrderAlertButton();void refresh();}});
+window.addEventListener('focus',()=>updateOrderAlertButton());
 setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.parse(im.dataset.expira)<=Date.now())im.remove();},1000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();

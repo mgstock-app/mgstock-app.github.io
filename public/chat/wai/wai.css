@@ -466,3 +466,8 @@ a{color:#087a98}
 html.wai-install-on .shell{height:calc(100dvh - var(--wai-install-h,0px))}
 html.wai-install-on .overlay{bottom:var(--wai-install-h,0px)}
 @media(max-width:640px){.wai-install{left:0;right:0;bottom:0;border-radius:0;max-width:none;padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:8px}.wai-install span{font-size:13px;line-height:1.3}.wai-install .btn{padding:8px 10px;font-size:13px}}
+
+/* QA: estado visible sin depender del color y contraste legible. */
+.wai-config-tabs button[aria-pressed=true],.wai-subtabs button[aria-pressed=true],.wai-board-tab[aria-pressed=true]{font-weight:800;text-decoration:underline;text-underline-offset:3px}
+.preview small,.chat-head small,.bubble small,.history-label,.brand small,.hint{color:#445e70}
+.chat-row[aria-current=true]{outline:2px solid #225c74;outline-offset:-2px}
