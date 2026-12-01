@@ -1,3 +1,5 @@
+-- Enlaces externos por sucursal: aplicar wai-enlace-pedidos-gratuito.sql al final,
+-- después de wai-menu-disponibilidad.sql. Conserva el fallback de cada entorno.
 -- Test-only interactive WAI menu. A link is limited to one authorized WhatsApp
 -- pilot/cycle. The web can prepare a quote, never confirm a request by itself.
 create table if not exists gestlok_chat_private.wai_menu_accesos (
