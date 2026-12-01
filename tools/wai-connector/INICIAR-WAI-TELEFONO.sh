@@ -16,8 +16,17 @@ if ! flock -n 9; then
 fi
 trap 'exit 0' INT TERM
 termux-wake-lock 2>/dev/null || true
+# Las instalaciones nuevas incluyen el supervisor. Las antiguas que solo
+# actualizaron este iniciador conservan el conector original hasta que se
+# actualicen los archivos del programa, sin tocar configuraciones privadas.
+motor=connector.mjs
+if [ -f engine-service.mjs ] && [ -f engine-supervisor.mjs ] && [ -f engine-worker.mjs ] && [ -f auto-update.mjs ]; then
+  motor=engine-service.mjs
+else
+  echo "Motor anterior: actualizá los archivos de WAI para recibir correcciones automáticas."
+fi
 while true; do
-  node connector.mjs produccion
+  node "$motor" produccion
   echo "El conector se detuvo. Reintenta en 10 segundos (Ctrl+C para salir)."
   sleep 10
 done
