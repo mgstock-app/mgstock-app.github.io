@@ -314,3 +314,4 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .wai-pagos-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .wai-pagos-add select{min-width:0;width:100%}
 .wai-pago-quitar{padding:6px 9px;color:#a52222}
+.ajustes small.ayuda{display:block;color:var(--gris);font-size:13px;margin:-4px 0 10px}

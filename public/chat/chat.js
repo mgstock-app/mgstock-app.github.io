@@ -1405,13 +1405,25 @@ for (const input of [$('foto-galeria'),$('foto-camara')]) {
 
 
 // ---------------------------------------------------------------------------------------------- inicio
-function pantallaFija(titulo, detalle) {
+function pantallaFija(titulo, detalle, extra) {
   $('app').setAttribute('aria-busy', 'false');
   $('redactar').hidden = true;
   $('barra-pedido').hidden = true;
   $('whatsapp-local').hidden = true;
   $('btn-carta').disabled = true;
-  lista.replaceChildren(el('div', {class: 'pausado'}, el('h2', {text: titulo}), el('p', {text: detalle})));
+  // QA B7: el encabezado nunca queda en «Cargando…».
+  if ($('titulo').textContent === 'Cargando…') { $('titulo').textContent = 'GESTLOK Chat'; document.title = titulo + ' · GESTLOK Chat'; }
+  lista.replaceChildren(el('div', {class: 'pausado'}, el('h2', {text: titulo}), el('p', {text: detalle}), ...(extra || [])));
+}
+/* QA U5: con el chat en pausa, el cliente ve el horario, la próxima apertura y cómo escribirle al local. */
+function extrasPausa(s) {
+  const out = [];
+  const a = s?.atencion;
+  if (a?.habilitado && !a.abierto && a.proximo_texto) out.push(el('p', {class: 'pausado-dato', text: 'Próxima apertura del local: ' + a.proximo_texto + '.'}));
+  if (s?.horario) out.push(el('p', {class: 'pausado-dato', text: 'Horario: ' + s.horario + '.'}));
+  const tel = String(s?.whatsapp_local || '').replace(/\D/g, '');
+  if (/^[1-9][0-9]{7,14}$/.test(tel)) out.push(el('a', {class: 'boton principal pausado-wa', href: 'https://wa.me/' + tel, target: '_blank', rel: 'noopener noreferrer', text: 'Escribir al local por WhatsApp'}));
+  return out;
 }
 async function iniciar() {
   if (!SLUG) return pantallaFija('Chat no encontrado', 'Revisá el enlace que te compartió el local.');
@@ -1423,7 +1435,9 @@ async function iniciar() {
   if (!r.ok) {
     if (r.motivo === 'pausado') {
       $('titulo').textContent = [r.sucursal?.empresa, r.sucursal?.nombre].filter(Boolean).join(' · ') || 'Chat en pausa';
-      return pantallaFija('Chat en pausa', r.sucursal?.mensaje || 'Ahora no estamos tomando pedidos por chat. Volvé a intentar más tarde.');
+      document.title = $('titulo').textContent + ' · Chat';
+      $('avatar').textContent = (r.sucursal?.empresa || r.sucursal?.nombre || 'G').trim().charAt(0).toUpperCase();
+      return pantallaFija('Chat en pausa', r.sucursal?.mensaje || 'Ahora no estamos tomando pedidos por chat. Volvé a intentar más tarde.', extrasPausa(r.sucursal));
     }
     return pantallaFija('Chat no encontrado', r.error && r.status !== 404 ? r.error : 'Revisá el enlace que te compartió el local.');
   }

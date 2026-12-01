@@ -37,9 +37,21 @@ describe('WAI · Menú y disponibilidad',()=>{
    cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Apagar').click());
    cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Encender').should('be.visible'));
    cy.contains('.menu-category','Empanadas').within(()=>cy.contains('button','Apagar todo').click());
+   // QA B3: siempre confirma con la cantidad real antes de apagar.
+   cy.contains('.menu-category','Empanadas').within(()=>{cy.contains('.menu-confirm-text','¿Apagar los 2 productos de Empanadas?').should('be.visible');cy.contains('button','Sí, apagar').click();});
    cy.contains('.menu-category','Empanadas').find('.menu-dot.off').should('have.length',2);
    cy.contains('.menu-category','Empanadas').within(()=>cy.contains('button','Encender todo').click());
+   cy.contains('.menu-category','Empanadas').within(()=>cy.contains('button','Sí, encender').click());
    cy.contains('.menu-category','Empanadas').find('.menu-dot.on').should('have.length',2);
+   // Con una búsqueda activa, la acción masiva solo toca lo que se ve.
+   cy.get('[aria-label="Buscar en Menú"]').type('Picante');
+   cy.contains('.menu-category','Empanadas').within(()=>{cy.contains('.menu-count','2/2 · viendo 1');cy.contains('button','Apagar todo').should('not.exist');cy.contains('button','Apagar este').click();});
+   cy.contains('.menu-category','Empanadas').within(()=>{cy.contains('.menu-confirm-text','¿Apagar el producto que estás viendo de Empanadas?');cy.contains('button','Sí, apagar').click();});
+   cy.get('[aria-label="Buscar en Menú"]').clear();
+   cy.contains('.menu-product','CP - Carne Picante').find('.menu-dot.off').should('exist');
+   cy.contains('.menu-product','CS - Carne Suave').find('.menu-dot.on').should('exist');
+   cy.contains('.menu-product','CP - Carne Picante').within(()=>cy.contains('button','Encender').click());
+   cy.contains('.menu-product','CP - Carne Picante').find('.menu-dot.on').should('exist');
    cy.get('[aria-label="Buscar en Menú"]').type('Coca Cola');
    cy.get('.menu-product').should('have.length',1).and('contain','Coca Cola');
    cy.window().then(win=>{expect(win.menuCalls.every(c=>c.p_sucursal==='local-ficticio')).to.eq(true);expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth);});

@@ -41,3 +41,5 @@ supabase/migrations/20261126181000_gestlok_chat_whatsapp_bandeja_piloto.sql
 
 # El módulo Scanner es opcional: nunca bloquea la confirmación de correo del entorno de Chat.
 entornos/sql/auth-scanner-opcional.sql
+entornos/sql/qa-chat-pausa-datos.sql
+entornos/sql/qa-wai-carta-vencida.sql

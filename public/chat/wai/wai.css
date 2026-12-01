@@ -300,6 +300,7 @@ a{color:#087a98}
 .menu-category-head h3{margin:0;font-size:14px;font-weight:750}.menu-count{font-size:12px;font-weight:650;background:#0002;padding:3px 8px;border-radius:20px}
 .menu-category-head[data-color=celeste]{background:#047cae}.menu-category-head[data-color=naranja]{background:#b85b04}.menu-category-head[data-color=brillante]{background:#176fba}.menu-category-head[data-color=rojo]{background:#d41f2a}.menu-category-head[data-color=verde]{background:#17734e}.menu-category-head[data-color=violeta]{background:#7753a6}
 .menu-category-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:9px 12px;border-bottom:1px solid #e4edf3;background:#f7fafc}
+.menu-confirm{background:#fff8e6;border-bottom-color:#f0d48a}.menu-confirm-text{flex:1 1 100%;font:600 13px/1.35 system-ui,sans-serif;color:#5b4300}
 .menu-control{font:600 12px/1.2 system-ui,sans-serif;border:1px solid #bbcbd5;background:#fff;color:#244662;border-radius:6px;padding:7px 10px;min-height:32px;cursor:pointer;white-space:nowrap}
 .menu-control.on{background:#e3f5e7;border-color:#87c896;color:#176238}.menu-control.off{background:#fce9e9;border-color:#e7a2a2;color:#a42525}.menu-control.admin{background:#fff;border-color:#c5d6e5;color:#28516d}.menu-control:disabled{opacity:.5;cursor:wait}.menu-control:focus-visible{outline:3px solid #87b9df;outline-offset:2px}
 .menu-products{padding:0 12px}.menu-product{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid #e7edf2;padding:7px 0;min-height:43px}.menu-product:last-child{border-bottom:0}
@@ -455,3 +456,13 @@ a{color:#087a98}
 .wa-admin-password-reset h3{margin:2px 0 0;font-size:17px;color:#17354c}
 .wa-admin-password-reset p{margin:0;line-height:1.5}
 .wa-admin-reset-confirm:not([hidden]){display:grid;gap:10px;padding:12px;border:1px solid #b9cddb;background:#f0f6fa;border-radius:9px}
+
+/* QA U4 (29/11): margen en las pestañas cuyo contenido va directo en el panel. */
+.wai-tab-pad{padding:4px 18px 22px;color:#17334c}.wai-tab-pad>h2{margin:12px 0 6px}.wai-tab-pad>.hint{margin:0 0 10px}.wai-tab-pad .wai-settings{padding-left:0;padding-right:0}.wai-tab-pad .wai-menu-settings{padding-left:0;padding-right:0}
+.wai-subtabs{padding-left:18px;padding-right:18px}
+@media(max-width:540px){.wai-tab-pad{padding:4px 12px 18px}.wai-subtabs{padding-left:12px;padding-right:12px}}
+.wai-install .wai-install-close{color:#fff;background:transparent;border:1px solid #ffffff70;border-radius:8px;padding:7px 9px;font:600 12px/1.1 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.wai-install.wai-install-typing{display:none}
+html.wai-install-on .shell{height:calc(100dvh - var(--wai-install-h,0px))}
+html.wai-install-on .overlay{bottom:var(--wai-install-h,0px)}
+@media(max-width:640px){.wai-install{left:0;right:0;bottom:0;border-radius:0;max-width:none;padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:8px}.wai-install span{font-size:13px;line-height:1.3}.wai-install .btn{padding:8px 10px;font-size:13px}}
