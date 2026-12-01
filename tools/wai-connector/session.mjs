@@ -70,7 +70,7 @@ export function createPairingVersion({lookup,now=Date.now,ttl=30*60*1000,timeout
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
 export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false,monitor=()=>{}}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
-  let pairingRequested=false,wasConnected=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
+  let pairingRequested=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
   const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
@@ -102,7 +102,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         }else if(event.type==='open'){
           const key=phoneKey(event.number);
           if(key!==wanted){monitor('whatsapp_wrong_account');mark('desconectado');retryAt=Infinity;void end().catch(()=>{});return;}
-          mark('conectado');wasConnected=true;actual=event.number;attempt=0;retryAt=0;publishSoon();
+          mark('conectado');actual=event.number;attempt=0;retryAt=0;publishSoon();
         }else if(event.type==='close'){
           if(state==='conectado'&&!paused)monitor('whatsapp_disconnected');
           // WhatsApp can require a new socket immediately after a successful QR scan.
