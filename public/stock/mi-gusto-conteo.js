@@ -13,7 +13,7 @@ const localLabel=()=>activeLocal()==='torcuato'?'Don Torcuato':'Munro';
 const onlyMunroHistoricalCorrection=rec=>activeLocal()==='munro'&&rec?.day==='2026-11-14'&&rec?.shift==='manana_entrada';
 const SHIFTS=[['manana_entrada','Mañana · entrada'],['manana_salida','Mañana · salida'],['noche_salida','Noche · salida']];
 const TORCUATO_SHIFTS=[...SHIFTS.slice(0,2),['noche_entrada','Noche · entrada'],SHIFTS[2]];
-const shiftsFor=(date,local=activeLocal())=>local==='torcuato'&&date>='2026-11-30'?TORCUATO_SHIFTS:SHIFTS;
+const shiftsFor=(date,local=activeLocal())=>local==='torcuato'&&date>='2026-12-01'?TORCUATO_SHIFTS:SHIFTS;
 const isEntry=turn=>turn==='manana_entrada'||turn==='noche_entrada';
 const RESPONSABLES=['Cami','Shuli','Tizi'];
 const RESPONSABLES_TORCUATO=['Cami','Caro','Gabi'];
@@ -80,11 +80,19 @@ function readDrafts(){
  try{
   const items=JSON.parse(window.localStorage?.getItem(key)||'[]');
   const today=arDay();
-  if(Array.isArray(items))for(const item of items){
+  let remapped=false;
+  if(Array.isArray(items))for(let item of items){
    if(!item||typeof item.key!=='string'||typeof item.day!=='string'||item.day>plusDays(today,1)||item.day<plusDays(today,-7))continue;
+   // Solo el borrador nocturno excepcional de Torcuato del 30/11 cambia de clave.
+   if(activeLocal()==='torcuato'&&item.day==='2026-11-30'&&item.shift==='noche_entrada'){
+    const old=item;item={...old,shift:'noche_salida',key:[old.day,'noche_salida',old.kind,old.pid,old.index].join('|')};
+    remapped=true;
+    if(items.some(x=>x?.key===item.key&&x?.shift==='noche_salida'))continue;
+   }
    if(!shiftsFor(item.day).some(x=>x[0]===item.shift)||!item.pid||!['cell','decomiso'].includes(item.kind))continue;
    pendingDrafts.set(item.key,item);
   }
+  if(remapped)persistDrafts();
  }catch(_){/* No interrumpir el conteo por un borrador local inválido. */}
 }
 function noteDraft(kind,d,s,pid,i,value){
