@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSession} from './session.mjs';
+import {createSession,createPairingVersion} from './session.mjs';
 function fixture(number='+5491100000001',id='a'){
  let rev='initial',order='reconectar',enabled=true,t=1000,handler,fail=false;
  const reports=[],actions=[];
@@ -187,4 +187,25 @@ test('después del QR y restartRequired abre otro socket con credenciales guarda
  assert.equal(reports.at(-1).p_estado,'conectado');
  assert.equal(reports.at(-1).p_numero,number);
  await s.close();
+});
+
+test('consulta de versión de emparejamiento es única, valida la respuesta y usa caché',async()=>{
+ let calls=0,t=0;const get=createPairingVersion({lookup:async()=>{calls++;return {isLatest:true,version:[2,3000,1054953954]};},now:()=>t,ttl:1000});
+ const [a,b]=await Promise.all([get(),get()]);assert.deepEqual(a,[2,3000,1054953954]);assert.deepEqual(a,b);assert.equal(calls,1);
+ t=999;await get();assert.equal(calls,1);t=1000;await get();assert.equal(calls,2);
+});
+test('si la versión no se puede verificar usa el valor incluido de Baileys, no inventa versiones',async()=>{
+ for(const result of [null,{isLatest:false,version:[2,3000,1054953954]},{isLatest:true,version:[2,3000,-1]},{isLatest:true,version:[3,1,1054953954]}]){
+  const get=createPairingVersion({lookup:async()=>result});assert.equal(await get(),null);
+ }
+ let aborted=false;const get=createPairingVersion({timeout:5,lookup:({signal})=>new Promise(()=>{signal.addEventListener('abort',()=>{aborted=true;});})});
+ assert.equal(await get(),null);assert.equal(aborted,true);
+});
+
+test('la consulta de compatibilidad solo se solicita al pedir explícitamente QR',async()=>{
+ let revision='initial',orden='reconectar';const requests=[];
+ const s=createSession({id:'a',number:'+5491100000001',exchange:async()=>({habilitada:true,revision,orden,numero:'+5491100000001'}),transport:async({pairingRequested})=>{requests.push(pairingRequested);return{close:async()=>{}};}});
+ await s.tick();assert.deepEqual(requests,[false]);
+ revision='new';orden='qr';await s.tick();assert.deepEqual(requests,[false,true]);
+ revision='force';orden='qr_forzado';await s.tick();assert.deepEqual(requests,[false,true,true]);
 });

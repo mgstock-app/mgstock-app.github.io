@@ -41,11 +41,36 @@ export function createWaiMonitor({environment,role,send=globalThis.fetch,now=Dat
  return {report,heartbeat};
 }
 
+// Fresh pairing uses the current public WhatsApp Web protocol version. Cache one
+// lookup per engine; a failed or slow lookup leaves Baileys' bundled default.
+// This never changes an already-open socket or bypasses explicit account denial.
+export function createPairingVersion({lookup,now=Date.now,ttl=30*60*1000,timeout=4000}={}){
+ let cached=null,expires=0,pending=null;
+ return async function pairingVersion(){
+  if(now()<expires)return cached;
+  if(pending)return pending;
+  pending=(async()=>{
+   let timer;
+   const controller=new AbortController();
+   try{
+    if(typeof lookup!=='function')return null;
+    const timeoutResult=new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(null);},timeout);});
+    const result=await Promise.race([Promise.resolve().then(()=>lookup({signal:controller.signal,redirect:'error'})),timeoutResult]);
+    const v=result?.version;
+    cached=result?.isLatest===true&&Array.isArray(v)&&v.length===3&&v[0]===2&&v[1]===3000&&Number.isSafeInteger(v[2])&&v[2]>=1000000000&&v[2]<=2147483647?Object.freeze([...v]):null;
+    return cached;
+   }catch{cached=null;return null;}
+   finally{clearTimeout(timer);expires=now()+(cached?ttl:Math.min(ttl,60000));}
+  })();
+  try{return await pending;}finally{pending=null;}
+ };
+}
+
 // Connection management; optional bounded test transport runs only after a verified heartbeat.
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
 export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false,monitor=()=>{}}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
-  let wasConnected=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
+  let pairingRequested=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
   const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
@@ -69,7 +94,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
     const current=++epoch;
     mark('reconectando');
     const start=(async()=>{try{
-      const nextSocket=await transport({reset,revision,onEvent:event=>{
+      const nextSocket=await transport({reset,revision,pairingRequested,onEvent:event=>{
         if(closed||current!==epoch)return;
         if(event.type==='qr'){
           if(typeof event.qr==='string'&&event.qr.length>=16&&event.qr.length<=2048){mark('qr');qr=event.qr;qrAt=now();publishSoon();}
@@ -77,7 +102,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         }else if(event.type==='open'){
           const key=phoneKey(event.number);
           if(key!==wanted){monitor('whatsapp_wrong_account');mark('desconectado');retryAt=Infinity;void end().catch(()=>{});return;}
-          mark('conectado');wasConnected=true;actual=event.number;attempt=0;retryAt=0;publishSoon();
+          mark('conectado');actual=event.number;attempt=0;retryAt=0;publishSoon();
         }else if(event.type==='close'){
           if(state==='conectado'&&!paused)monitor('whatsapp_disconnected');
           // WhatsApp can require a new socket immediately after a successful QR scan.
@@ -92,7 +117,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       }});
       if(closed||current!==epoch){await nextSocket?.close();return;}
       socket=nextSocket;
-    }catch{if(current===epoch){if(wasConnected&&!paused)monitor('whatsapp_connect_failed');mark('desconectado');retryAt=now()+Math.min(60000,2000*2**Math.min(attempt++,5));}}})();
+    }catch{if(current===epoch){if(!paused)monitor('whatsapp_connect_failed');mark('desconectado');retryAt=now()+Math.min(60000,2000*2**Math.min(attempt++,5));}}})();
     connecting=start;try{await start;}finally{if(connecting===start)connecting=null;}
   }
   async function tick(){
@@ -117,6 +142,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         mark('sin_senal');await end();revision=null;return;
       }
       if(typeof result.revision!=='string')throw Error('Respuesta de control inválida');
+      pairingRequested=result.orden==='qr'||result.orden==='qr_forzado';
       if(result.revision!==revision){
         const forced=result.orden==='qr_forzado';
         const reset=forced||(result.orden==='qr'&&revision!==null&&state!=='conectado');

@@ -1,9 +1,10 @@
 import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers,generateMessageIDV2,decryptPollVote,downloadMediaMessage,initAuthCreds,BufferJSON,proto} from '@whiskeysockets/baileys';
+import * as baileys from '@whiskeysockets/baileys';
 import pino from 'pino';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {createSession,phoneKey,createWaiMonitor} from './session.mjs';
+import {createSession,phoneKey,createWaiMonitor,createPairingVersion} from './session.mjs';
 import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
@@ -29,6 +30,7 @@ const root=await protectDirectory(config.local?localRoot(config.entorno):private
 const url=new URL(config.url);
 const telemetry=createWaiMonitor({environment:config.entorno,role:config.local?'local':config.central?'central':'standalone'});
 const monitor=telemetry.report;
+const pairingVersion=createPairingVersion({lookup:baileys.fetchLatestWaWebVersion});
 async function remote(name,args){
  const started=Date.now();
  try{const r=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'});
@@ -61,7 +63,8 @@ async function receiveAuthorizedImage(message,metadata){
  }finally{clearTimeout(timer);}
 }
 function transportFor(s){
- return async({reset,revision,onEvent})=>{
+ let requestedVersion=null;
+ return async({reset,revision,pairingRequested,onEvent})=>{
   const path=join(root,s.id);
   await mkdir(path,{recursive:true,mode:0o700});
   const pointer=join(path,'active-directory');
@@ -83,7 +86,9 @@ function transportFor(s){
   const initialGrants=initial?.ensayos||[];
   // Preparar el almacenamiento ANTES de abrir el socket: no perder QR, creds.update ni open mientras se espera una RPC.
   const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
-  const sock=makeWASocket({auth:state,logger:pino({level:'silent'}),browser:Browsers.appropriate('Chrome'),
+  if(pairingRequested)requestedVersion=await pairingVersion()??requestedVersion;
+  const version=requestedVersion;
+  const sock=makeWASocket({auth:state,logger:pino({level:'silent'}),browser:Browsers.appropriate('Chrome'),...(version?{version:[...version]}:{}),
     markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,
     shouldIgnoreJid:jid=>typeof jid==='string'&&(jid.endsWith('@g.us')||jid.endsWith('@broadcast')||jid.endsWith('@newsletter')),
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
@@ -114,6 +119,11 @@ function transportFor(s){
     if(update.connection==='close'){
       verified=false;pilot?.reset();
       const status=update.lastDisconnect?.error?.output?.statusCode;
+      if(status!==DisconnectReason.restartRequired){
+       // Never log raw WhatsApp errors, QR data, phone numbers or credentials.
+       console.log('[WAI] Conexión WhatsApp cerrada · código '+(Number.isInteger(status)&&status>=100&&status<=599?status:'no disponible'));
+       if(!state.creds.registered)monitor('whatsapp_connect_failed');
+      }
       const retryable=[DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.restartRequired].includes(status);
       onEvent({type:'close',retryable,restartRequired:status===DisconnectReason.restartRequired});void close().catch(()=>{});
     }
