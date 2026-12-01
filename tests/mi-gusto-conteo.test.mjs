@@ -82,22 +82,25 @@ test('Conteo identifica el turno activo del servidor, sin modificar cantidades',
  }
 });
 
-test('Torcuato: cuatro turnos desde el 30/11, Munro y días anteriores conservan tres',()=>{
- const d='2026-11-30', old='2026-11-29';
+test('Torcuato: tres turnos el 30/11, cuatro desde 1/12; Munro conserva tres',()=>{
+ const d='2026-11-30', old='2026-11-29', normal='2026-12-01';
  const turns=(date,local)=>Array.from(mod._test.shiftsFor(date,local),s=>s[0]);
- assert.deepEqual(turns(d,'torcuato'),['manana_entrada','manana_salida','noche_entrada','noche_salida']);
+ assert.deepEqual(turns(d,'torcuato'),['manana_entrada','manana_salida','noche_salida']);
+ assert.deepEqual(turns(normal,'torcuato'),['manana_entrada','manana_salida','noche_entrada','noche_salida']);
+ assert.deepEqual(turns(normal,'munro'),['manana_entrada','manana_salida','noche_salida']);
  assert.deepEqual(turns(d,'munro'),['manana_entrada','manana_salida','noche_salida']);
  assert.deepEqual(turns(old,'torcuato'),['manana_entrada','manana_salida','noche_salida']);
- assert.equal(mod._test.nextTurn(d,'manana_salida','torcuato').shift,'noche_entrada');
- assert.equal(mod._test.nextTurn(d,'noche_entrada','torcuato').shift,'noche_salida');
+ assert.equal(mod._test.nextTurn(d,'manana_salida','torcuato').shift,'noche_salida');
+ assert.equal(mod._test.nextTurn(normal,'noche_entrada','torcuato').shift,'noche_salida');
  assert.equal(mod._test.nextTurn(d,'noche_salida','torcuato').day,'2026-12-01');
+ assert.equal(mod._test.nextTurn(normal,'manana_salida','torcuato').shift,'noche_entrada');
  assert.equal(mod._test.nextTurn(d,'manana_salida','munro').shift,'noche_salida');
 });
-test('Torcuato: turno de noche entrada se muestra al cerrar ambas planillas de mañana',async()=>{
+test('Torcuato: noche salida excepcional conserva cantidades y habilita Consumo el 30/11',async()=>{
  const win={};
  class Today extends Date {constructor(...args){super(...(args.length?args:['2026-11-30T15:00:00Z']));}}
  const counts=['manana_entrada','manana_salida'].map(shift=>({day:'2026-11-30',shift,status:'finalizado',data:{}}));
- counts.push({day:'2026-11-30',shift:'noche_entrada',status:'borrador',data:{emp:{v1:{chapas:1,sueltas:4}}}});
+ counts.push({day:'2026-11-30',shift:'noche_salida',status:'borrador',data:{emp:{v1:{chapas:1,sueltas:4}}}});
  const state={products:[{id:'emp',name:'Carne',section:'EMPANADAS',active:true,units_per_chapa:27}],counts,history:[],settings:{locked:true,hidden_sections:[]}};
  const called=[];
  win.GestLokSupabase={rpc:async(name)=>{called.push(name);return {error:null,data:JSON.parse(JSON.stringify(state))};}};
@@ -107,14 +110,15 @@ test('Torcuato: turno de noche entrada se muestra al cerrar ambas planillas de m
  instance.view();
  for(let i=0;i<9;i++)await Promise.resolve();
  const html=instance.view();
- assert.match(html,/Turno de conteo<\/span><strong>Noche · entrada/);
- assert.match(html,/Planilla activa<\/span><strong>Noche · entrada/);
- assert.doesNotMatch(html,/data-gcm-kind="consumption"/);
+ assert.match(html,/Turno de conteo<\/span><strong>Noche · salida/);
+ assert.match(html,/Planilla activa<\/span><strong>Noche · salida/);
+ assert.match(html,/data-gcm-kind="consumption"/);
+ assert.equal((html.match(/data-gcm-extra="consumption"[^>]*data-field="name"/g)||[]).length,10);
  assert.ok(called.includes('gestlok_torcuato_conteo_state'));
 });
-test('Gisela: historial permite ver el borrador Noche entrada sin editarlo',async()=>{
+test('Gisela: historial permite ver el borrador Noche salida del 30/11 sin editarlo',async()=>{
  const win={}; class Today extends Date {constructor(...args){super(...(args.length?args:['2026-11-30T15:00:00Z']));}}
- const rec={day:'2026-11-30',shift:'noche_entrada',status:'borrador',data:{}};
+ const rec={day:'2026-11-30',shift:'noche_salida',status:'borrador',data:{}};
  win.GestLokSupabase={rpc:async(name)=>({error:null,data:name.endsWith('_history')?[rec]:{products:[],counts:[rec],history:[],settings:{}}})};
  vm.runInNewContext(source,{window:win,document:{addEventListener(){}},navigator:{onLine:true},Date:Today,Intl,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
  const instance=win.GestLokMunroConteo;
@@ -123,6 +127,37 @@ test('Gisela: historial permite ver el borrador Noche entrada sin editarlo',asyn
  for(let i=0;i<20;i++)await Promise.resolve();
  const html=instance.view();
  assert.match(html,/1 turno abierto/);
- assert.equal(instance._test.historyShiftLabel(rec),'Noche · entrada');
+ assert.equal(instance._test.historyShiftLabel(rec),'Noche · salida');
  assert.doesNotMatch(html,/data-gcm-finalize/);
+});
+
+test('Torcuato conserva los borradores locales pendientes del 30/11 bajo Noche salida',async()=>{
+ const win={}; const d='2026-11-30';
+ class Today extends Date {constructor(...args){super(...(args.length?args:['2026-11-30T23:00:00Z']));}}
+ const legacy={key:d+'|noche_entrada|cell|emp|1',day:d,shift:'noche_entrada',kind:'cell',pid:'emp',index:1,cell:{chapas:1,sueltas:7,qty:0}};
+ let persisted=JSON.stringify([legacy]); let savedKey;
+ win.localStorage={getItem:()=>persisted,setItem:(key,value)=>{savedKey=key;persisted=value;}};
+ const counts=['manana_entrada','manana_salida'].map(shift=>({day:d,shift,status:'finalizado',data:{}}));
+ counts.push({day:d,shift:'noche_salida',status:'borrador',data:{emp:{v1:{chapas:1,sueltas:4,qty:0}}}});
+ win.GestLokSupabase={rpc:async()=>({error:null,data:{products:[{id:'emp',name:'Carne',section:'EMPANADAS',active:true,units_per_chapa:27}],counts,history:[],settings:{}}})};
+ vm.runInNewContext(source,{window:win,document:{addEventListener(){}},navigator:{onLine:true},Date:Today,Intl,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
+ const instance=win.GestLokMunroConteo;
+ instance.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670',id:'tester'},local:'torcuato',view:'conteo-munro',ro:false,offline:false},miRol:()=> 'gerente',misLocales:()=>['torcuato'],render(){},toast(){}});
+ instance.view();for(let i=0;i<12;i++)await Promise.resolve();
+ assert.match(instance.view(),/Planilla activa<\/span><strong>Noche · salida/);
+ const rows=JSON.parse(persisted);assert.equal(rows.length,1);
+ assert.equal(rows[0].shift,'noche_salida');assert.equal(rows[0].key,d+'|noche_salida|cell|emp|1');
+ assert.deepEqual(rows[0].cell,legacy.cell);assert.match(savedKey,/:torcuato:/);
+});
+test('Torcuato 1/12: Noche entrada vuelve a ser el tercer turno y no muestra Consumo',async()=>{
+ const win={};const d='2026-12-01';
+ class Today extends Date {constructor(...args){super(...(args.length?args:['2026-12-01T15:00:00Z']));}}
+ const counts=['manana_entrada','manana_salida'].map(shift=>({day:d,shift,status:'finalizado',data:{}}));
+ counts.push({day:d,shift:'noche_entrada',status:'borrador',data:{}});
+ win.GestLokSupabase={rpc:async()=>({error:null,data:{products:[{id:'emp',name:'Carne',section:'EMPANADAS',active:true,units_per_chapa:27}],counts,history:[],settings:{}}})};
+ vm.runInNewContext(source,{window:win,document:{addEventListener(){}},navigator:{onLine:true},Date:Today,Intl,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
+ const instance=win.GestLokMunroConteo;
+ instance.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670',id:'tester'},local:'torcuato',view:'conteo-munro',ro:false,offline:false},miRol:()=> 'gerente',misLocales:()=>['torcuato'],render(){},toast(){}});
+ instance.view();for(let i=0;i<12;i++)await Promise.resolve();
+ const html=instance.view();assert.match(html,/Planilla activa<\/span><strong>Noche · entrada/);assert.doesNotMatch(html,/data-gcm-kind="consumption"/);
 });
