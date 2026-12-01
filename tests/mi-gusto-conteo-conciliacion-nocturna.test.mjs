@@ -46,7 +46,7 @@ test('Los turnos de entrada no tienen Consumos pero las salidas siguen intactas'
  assert.match(main,/isEntry\(shift\)\?'':'<button type="button" data-gcm-nav-extras="consumption"/);
  assert.match(main,/if\(kind==='consumption'&&isEntry\(shift\)\)return/);
  assert.match(main,/isEntry\(rec.shift\)\?'':/);
- assert.match(main,/if\(hasConsumption\)write\('10 ESPACIOS DE CONSUMO'/);
+ assert.match(main,/if\(hasConsumption\)write\(consumption\.length\+' ESPACIOS DE CONSUMO'/);
 });
 test('Se resaltan productos en rojo y se priorizan empanadas y pizzas',()=>{
  assert.match(main,/data-gcm-morning-row/);
