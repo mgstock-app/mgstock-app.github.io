@@ -113,7 +113,8 @@ test('Torcuato: noche salida excepcional conserva cantidades y habilita Consumo 
  assert.match(html,/Turno de conteo<\/span><strong>Noche · salida/);
  assert.match(html,/Planilla activa<\/span><strong>Noche · salida/);
  assert.match(html,/data-gcm-kind="consumption"/);
- assert.equal((html.match(/data-gcm-extra="consumption"[^>]*data-field="name"/g)||[]).length,10);
+ assert.match(html,/\+ Agregar colaboradores/);
+ assert.equal((html.match(/data-gcm-extra="consumption"[^>]*data-field="name"/g)||[]).length,5);
  assert.ok(called.includes('gestlok_torcuato_conteo_state'));
 });
 test('Gisela: historial permite ver el borrador Noche salida del 30/11 sin editarlo',async()=>{
