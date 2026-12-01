@@ -24,7 +24,7 @@ function fixture(t) {
   }
   for (const name of ['INICIAR-WAI-TELEFONO.sh', 'ACTIVAR-AUTOARRANQUE-WAI-TELEFONO.sh']) copyFileSync(join(source, name), join(install, name));
   stub('termux-wake-lock', 'echo wake >> "$LOG"');
-  stub('node', 'echo "$PWD $*" >> "$LOG"\nif [ "$(grep -c "connector.mjs produccion" "$LOG")" -ge 2 ]; then kill -TERM "$PPID"; fi');
+  stub('node', 'echo "$PWD $*" >> "$LOG"\nif [ "$(grep -Ec "(connector|engine-service).mjs produccion" "$LOG")" -ge 2 ]; then kill -TERM "$PPID"; fi');
   stub('sleep', 'echo "sleep $*" >> "$LOG"');
   const run = (args) => spawnSync('bash', args, { env, encoding: 'utf8', timeout: 10000 });
   return { home, install, env, run };
@@ -86,4 +86,18 @@ test('Google Play 2026: actualiza solo el iniciador, prepara arranque y conserva
   env.SOURCE_LAUNCHER=conf;
   assert.notEqual(run([join(source,'ACTIVAR-AUTOARRANQUE-WAI-TELEFONO.sh'),'--actualizar']).status,0);
   assert.equal(readFileSync(launcher,'utf8'),existing);
+});
+
+test('el teléfono usa el supervisor de actualizaciones en una instalación compatible', { skip: !canTest }, t => {
+  const { home, install, env, run } = fixture(t);
+  for (const name of ['engine-service.mjs', 'engine-supervisor.mjs', 'engine-worker.mjs', 'auto-update.mjs']) {
+    writeFileSync(join(install, name), '// supervisor instalado');
+  }
+  const secret = join(home, 'configuracion-existente.json');
+  writeFileSync(secret, 'no cambiar');
+  const result = run([join(install, 'INICIAR-WAI-TELEFONO.sh')]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /Motor anterior/);
+  assert.equal(readFileSync(secret, 'utf8'), 'no cambiar');
+  assert.equal(readFileSync(env.LOG,'utf8'), 'wake\n' + install + ' engine-service.mjs produccion\nsleep 10\n' + install + ' engine-service.mjs produccion\n');
 });
