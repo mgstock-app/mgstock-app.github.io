@@ -18,8 +18,8 @@ if [ "${1:-}" = "--actualizar" ]; then
   nuevo="$(mktemp .iniciar-wai-actualizado.XXXXXX)"
   trap 'rm -f -- "$nuevo"' EXIT
   # Revisión fija y verificación antes de reemplazar, nunca descargar credenciales.
-  curl -fsSL https://raw.githubusercontent.com/mgstock-app/mgstock-app.github.io/6783365d179798f9c261353031b5c65779239499/tools/wai-connector/INICIAR-WAI-TELEFONO.sh -o "$nuevo"
-  printf '%s  %s\n' "3a294f02fcd658f989a71a585a5af6f5649d015cfb3c26b0f838f4de9f1726a3" "$nuevo" | sha256sum -c - >/dev/null
+  curl -fsSL https://raw.githubusercontent.com/mgstock-app/mgstock-app.github.io/66248386877ca032550bb1431a7e9c042a916bef/tools/wai-connector/INICIAR-WAI-TELEFONO.sh -o "$nuevo"
+  printf '%s  %s\n' "c926ffcbe07c3b6090f222a899ff5f9beba2d152f5644aed62b5c72451faf2bc" "$nuevo" | sha256sum -c - >/dev/null
   bash -n "$nuevo"
   chmod 700 "$nuevo"
   mv -f -- "$nuevo" INICIAR-WAI-TELEFONO.sh
