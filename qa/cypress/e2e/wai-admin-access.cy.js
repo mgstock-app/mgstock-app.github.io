@@ -8,7 +8,7 @@ rpc:async(n,a={})=>{
  if(n==='gestlok_chat_local_account_admin'){if(a.p_accion==='listar')return {data:window.accessAccounts};window.accessCalls.push(a);return {data:{ok:true}};}
  if(n==='gestlok_chat_wai_portal_inicio')return {data:{administradora:true,locales:[]}};
  if(n==='gestlok_chat_wai_admin_comercial')return {data:stores};
- if(n==='gestlok_chat_wai_admin_organizacion'||n==='gestlok_chat_wai_admin_cuotas')return {data:[]};
+ if(n==='gestlok_chat_wai_admin_organizacion'||n==='gestlok_chat_wai_admin_enlace_pedidos')return {data:[]};
  if(n==='gestlok_chat_wai_respaldo_panel')return {error:{message:'Could not find the function public.gestlok_chat_wai_respaldo_panel in the schema cache'}};
  return {data:[]};
 }}}};

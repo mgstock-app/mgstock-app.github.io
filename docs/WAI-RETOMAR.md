@@ -181,3 +181,9 @@ La descarga quedó corregida y publicada con #679. Los instaladores autónomos e
 - Antes de abrir un hilo por primera vez, los motores actualizados notifican únicamente metadatos de salidas humanas directas y recientes. No ingresan contactos ni importan historial por esas salidas; se registra una huella por línea para evitar que la primera respuesta del cliente active el saludo. Un aviso de otra sucursal no pausa este hilo.
 - Un acuse simple (p. ej. «Ok. Gracias») fuera de un pedido guiado no genera saludo ni menú, incluso en un motor anterior. Las consultas reales mantienen el flujo normal.
 - SQL: `entornos/sql/wai-prioridad-humana.sql`. QA real en Prueba: `qa/wai/flujo-prioridad-humana.sql`, con dos sucursales sintéticas y rollback; regresión de fotos y pedidos aprobada. Los tests del motor simulan eventos entrantes y salientes; no envían WhatsApp reales. Las salidas de un teléfono para contactos todavía desconocidos requieren motor actualizado y conectado. 
+
+## Enlace de pedidos por sucursal y WAI gratuito (01/12/2026)
+- Administradora → Empresas y locales → empresa → responsable → tarjeta del local: «Enlace para realizar pedidos», URL y «Guardar enlace». Vacío restaura el comportamiento anterior.
+- Migración final `entornos/sql/wai-enlace-pedidos-gratuito.sql`: tabla privada con RLS, RPC exclusiva de administradora que valida empresa/local y HTTP(S), y `wai_menu_invitar` conserva vigencia, atención manual, deduplicación y URL de fallback del entorno. No se heredan enlaces a otras sucursales.
+- Se retiran cuotas del panel y ambos triggers de bloqueo WAI. La RPC anterior rechaza modificaciones incluso desde páginas cacheadas. Se conserva el historial y no se modifican suscripciones de otros productos, accesos habilitados ni sesiones WhatsApp.
+- QA real reversible en Prueba: `qa/wai/flujo-enlace-pedidos-gratuito.sql`; el error intencional ZX009 / QA_OK certifica éxito y deshace todos los datos sintéticos.

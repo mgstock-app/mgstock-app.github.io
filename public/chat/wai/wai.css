@@ -474,3 +474,5 @@ html.wai-install-on .overlay{bottom:var(--wai-install-h,0px)}
 .wai-config-tabs button[aria-pressed=true],.wai-subtabs button[aria-pressed=true],.wai-board-tab[aria-pressed=true]{font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .preview small,.chat-head small,.bubble small,.history-label,.brand small,.hint{color:#445e70}
 .chat-row[aria-current=true]{outline:2px solid #225c74;outline-offset:-2px}
+
+.wa-admin-order-link{display:grid;gap:.65rem;margin:1rem 0;padding:1rem;border:1px solid var(--border,#d8dee8);border-radius:12px;min-width:0}.wa-admin-order-link label{display:grid;gap:.4rem}.wa-admin-order-link input{width:100%;min-width:0;box-sizing:border-box}.wa-admin-order-link h4,.wa-admin-order-link p{margin:0}
