@@ -14,7 +14,7 @@ const date=()=>{
 const yesterday=today=>{
  const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);
 };
-function app(role='dueno'){
+function app(role='dueno',local='munro'){
  const listeners=new Map(),calls=[],drawn=[],placed=[],canvases=[];
  const window={confirm:()=>true};
  const canvasContext={fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},
@@ -36,13 +36,13 @@ function app(role='dueno'){
  const rows=[old,todayExit,todayEntry];
  window.GestLokSupabase={rpc:async(name,args)=>{
   calls.push({name,args});
-  if(name==='gestlok_munro_conteo_state')return {data:{products,counts:[todayEntry,todayExit],history:[todayExit],settings:{locked:true,hidden_sections:[]}},error:null};
-  if(name==='gestlok_munro_conteo_history')return {data:rows,error:null};
+  if(name==='gestlok_'+local+'_conteo_state')return {data:{products,counts:[todayEntry,todayExit],history:[todayExit],settings:{locked:true,hidden_sections:[]}},error:null};
+  if(name==='gestlok_'+local+'_conteo_history')return {data:rows,error:null};
   return {data:{ok:true},error:null};
  }};
  const module=window.GestLokMunroConteo;
- module.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670'},local:'munro',view:'conteo-munro',ro:false,offline:false},
-  miRol:()=>role,misLocales:()=>['munro'],render:()=>{},toast:()=>{}});
+ module.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670'},local,view:'conteo-munro',ro:false,offline:false},
+  miRol:()=>role,misLocales:()=>[local],render:()=>{},toast:()=>{}});
  const click=async(attr,value)=>{
   const button={dataset:{},hasAttribute:x=>x===attr};
   button.dataset[attr.split('-').slice(1).map((p,i)=>i?p[0].toUpperCase()+p.slice(1):p).join('')]=value;
@@ -599,4 +599,20 @@ test('migración conserva el aislamiento de ambas sucursales y bloquea la escrit
  assert.equal((sql.match(/'counts',case when public\.mi_rol\(\)='dueno' then '\[\]'::jsonb/g)||[]).length,2);
  assert.equal((sql.match(/s\.status='finalizado'/g)||[]).length,2);
  assert.doesNotMatch(sql,/insert into|delete from|truncate /i);
+});
+
+test('Torcuato: el historial y el A4 conservan las filas de Consumo adicionales',async()=>{
+ const m=app('dueno','torcuato');
+ const exit=m.rows.find(r=>r.shift==='manana_salida');
+ exit.consumption=Array.from({length:12},(_,i)=>({name:'Empleado '+(i+1),value:'Producto '+(i+1)}));
+ const original=JSON.stringify(exit.consumption);
+ m.module.view();await tick();await tick();
+ await m.click('data-gcm-history-day',m.today);
+ const html=await m.click('data-gcm-history',m.today+'|manana_salida');
+ assert.match(html,/12 colaboradores/);
+ assert.match(html,/<td>Empleado 12<\/td><td>Producto 12<\/td>/);
+ assert.ok(m.drawn.includes('CONSUMOS  ·  12 COLABORADORES'));
+ assert.ok(m.drawn.includes('Empleado 12'));
+ assert.equal(JSON.stringify(exit.consumption),original);
+ assert.doesNotMatch(html,/data-gcm-history-fix-toggle/);
 });
