@@ -21,8 +21,8 @@ describe('WAI · respaldo de Windows y Android y gestión iOS',()=>{
   cy.contains('button','Sincronización y descarga').click();
   cy.contains('iPhone / iPad · App de gestión').should('be.visible');
   cy.contains('iOS no permite un servidor continuo').should('be.visible');
-  cy.contains('No requieren Termux ni descargar componentes adicionales').should('be.visible');
-  cy.contains('Windows se inicia al ingresar a su sesión').should('be.visible');
+  cy.contains('La PC se autoriza automáticamente, sin copiar códigos.').should('be.visible');
+  cy.contains('El motor inicia al ingresar a Windows').should('be.visible');
   cy.contains('button','Código para PC Windows').should('be.visible');
   cy.contains('button','Código para Android').should('not.exist');
   cy.window().then(win=>{win.androidEnabled=true;});
