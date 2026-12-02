@@ -169,8 +169,7 @@ jobs:
           $dest = Join-Path $env:LOCALAPPDATA $folder
           $uninstall = Get-ChildItem $dest -Filter 'unins*.exe' | Select-Object -First 1
           if (-not $uninstall) { throw "Falta desinstalador" }
-          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
-          $proc.WaitForExit()
+          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Falló desinstalación" }
           Start-Sleep -Seconds 3
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) $startupName)) { throw "Quedó el inicio automático" }
