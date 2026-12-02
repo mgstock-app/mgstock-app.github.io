@@ -1678,7 +1678,7 @@ async function renderBackupSettings(host,local){
  const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
  const status=node('p',{role:'status',class:'hint'}),list=node('div',{class:'wai-settings'}),codeHost=node('div');
  const heading=node('h2',{},local?'Servidor y vinculación':'Equipos de respaldo por sucursal');
- const url=local?new URL(portalHref(slug),location.origin).href:'';
+ const url=local?(trialEnvironment()?new URL(portalHref(slug),location.origin).href:'https://gestlok.com.ar/wai/'):'';
  const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
  const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Acceso directo al panel · '+sessionLocal.nombre),node('p',{class:'hint'},'Es un acceso directo (archivo .html) para abrir el panel en otra PC o teléfono e ingresar con tu usuario y contraseña. No es el instalador del respaldo, no contiene claves ni el servidor global.'),node('a',{class:'btn',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Acceso directo (.html)'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone / iPad · App de gestión: en Safari, Compartir → Agregar a inicio. iOS no permite un servidor continuo con la pantalla apagada.')):null;
  host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Instalá GESTLOK WAI una sola vez en la PC Windows de tu sucursal. Abrí WAI, ingresá con tu usuario y escaneá el QR de WhatsApp. La PC se autoriza automáticamente, sin copiar códigos. El motor inicia al ingresar a Windows y recupera la conexión cuando vuelve internet si WhatsApp conserva la sesión. Mantené la PC encendida y con internet para atender.'),status,list,codeHost));
@@ -1705,13 +1705,13 @@ async function renderBackupSettings(host,local){
    const paired=pairField&&codeHost.contains(pairField)&&(d.equipos||[]).some(x=>x.tipo===pairType&&x.aprobado&&!x.revocado);
    if(quiet&&!paired)return;
    const isAdmin=d.administradora===true;
-   // Only expose the production installer after administration explicitly enables the feature.
+   // Download is available to every local; server-side authorization remains unchanged.
    const installURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe';
    const androidURL=trialEnvironment()?'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk':'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-android-v1/GESTLOK-WAI-Android.apk';
    const actions=node('div',{class:'actions'},button('Actualizar equipos',()=>void update(),'btn'),
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe',download:'',rel:'noopener noreferrer'},'⬇ Windows · ensayo (.exe)'):null,
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk',download:'',rel:'noopener noreferrer'},'⬇ Android · ensayo (.apk)'):null,
-    local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Instalador de ensayo para Windows':'⬇ Descargar GESTLOK WAI para Windows'):null,
+    local?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Instalador de ensayo para Windows':'⬇ Descargar GESTLOK WAI para Windows'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ APK de ensayo para Android':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado&&!(d.equipos||[]).some(x=>x.tipo==='android'&&x.aprobado&&!x.revocado)?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
     isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
@@ -1728,7 +1728,7 @@ async function renderBackupSettings(host,local){
       node('div',{class:'actions'},
       !x.revocado?button('Revocar equipo',()=>{ask('¿Desvincular este equipo? No es necesario revocarlo para actualizarlo. Dejará de sincronizar. Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.','Sí, desvincular',()=>void update('revocar',x.id));},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Instalá la edición con actualización automática una sola vez: las próximas mejoras compatibles del motor se descargan solas cuando no hay envíos en curso. F5 actualiza el panel; no hace falta otro código ni QR. La atención local requiere que la PC permanezca encendida y con internet.':'El instalador Windows aparecerá aquí cuando se habilite.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Instalá la edición con actualización automática una sola vez: las próximas mejoras compatibles del motor se descargan solas cuando no hay envíos en curso. F5 actualiza el panel; no hace falta otro código ni QR. La atención local requiere que la PC permanezca encendida y con internet.':'Podés descargar el instalador Windows. La autorización del equipo requiere habilitar el respaldo local.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    if(paired){
