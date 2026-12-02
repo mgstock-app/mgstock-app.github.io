@@ -1,5 +1,9 @@
 import {createServer} from 'node:http';
-import {pairWindows} from '../local-setup.mjs';
+import {existsSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const setup=new URL('./local-setup.mjs',import.meta.url);
+const {pairWindows}=await import(existsSync(setup)?setup:new URL('../local-setup.mjs',import.meta.url));
 const origins=new Map([['https://gestlok.com.ar','P'],['https://gestlok-prueba.vercel.app','T']]);
 export function pairingServer({pair=pairWindows,port=17483}={}){
  let busy=false;
@@ -34,4 +38,14 @@ export function startPairingServer(options={}){
  server.requestTimeout=15000;
  server.headersTimeout=5000;
  return server.listen(options.port??17483,'127.0.0.1');
+}
+
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
+ const server=startPairingServer({pair:async code=>{
+  const env=await pairWindows(code);
+  const child=spawn(process.execPath,[fileURLToPath(new URL('./local-service.mjs',import.meta.url)),env],{windowsHide:true,detached:true,stdio:'ignore'});
+  child.unref();
+  return env;
+ }});
+ server.on('error',()=>{process.exitCode=1;});
 }
