@@ -2049,7 +2049,7 @@ function paintRisk(){
  const check=node('input',{type:'checkbox'}),status=node('p',{class:'hint',role:'status'});
  const accept=button('Aceptar y continuar',async()=>{
   if(!check.checked||riesgoBusy)return;riesgoBusy=true;accept.disabled=true;
-  try{riesgo=await rpc('wai_riesgo',{p_sucursal:sessionLocal.id,p_accion:'aceptar'});paintRisk();drawerStatus.textContent='Listo. En unos segundos aparece el QR para vincular el WhatsApp del local.';void refresh();}
+  try{riesgo=await rpc('wai_riesgo',{p_sucursal:sessionLocal.id,p_accion:'aceptar'});paintRisk();try{await enrollLocalPC(sessionLocal.id);}catch(e){drawerStatus.textContent='No se pudo vincular la PC automáticamente: '+e.message;void refresh();return;}drawerStatus.textContent='Listo. En unos segundos aparece el QR para vincular el WhatsApp del local.';void refresh();}
   catch(e){status.textContent=e.message;accept.disabled=false;}finally{riesgoBusy=false;}
  },'btn primary',{disabled:true});
  check.onchange=()=>{accept.disabled=!check.checked;};
