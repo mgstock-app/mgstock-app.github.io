@@ -15,6 +15,7 @@
   #define Inicio "GESTLOK WAI respaldo"
   #define Menu "GESTLOK WAI"
   #define Panel "https://gestlok.com.ar/wai/"
+  #define Entorno "produccion"
 #else
   #define Id "GESTLOK-WAI-Local-Ensayo"
   #define Nombre "GESTLOK WAI Â· Respaldo local Â· ENSAYO"
@@ -23,6 +24,7 @@
   #define Inicio "GESTLOK WAI respaldo (ensayo)"
   #define Menu "GESTLOK WAI (ensayo)"
   #define Panel "https://gestlok-prueba.vercel.app/chat/wai/prueba/"
+  #define Entorno "prueba"
 #endif
 
 [Setup]
@@ -66,13 +68,13 @@ Type: files; Name: "{userprograms}\GESTLOK WAI - Abrir panel.url"
 [Icons]
 Name: "{userprograms}\{#Menu}\Vincular esta PC"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--vincular"; WorkingDir: "{app}"
 Name: "{userprograms}\{#Menu}\Estado del respaldo"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--estado"; WorkingDir: "{app}"
-Name: "{userprograms}\{#Menu}\Abrir panel WAI"; Filename: "{#Panel}"
+Name: "{userprograms}\{#Menu}\Abrir panel WAI"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--abrir-wai {#Entorno}"; WorkingDir: "{app}"
 Name: "{userstartup}\{#Inicio}"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; WorkingDir: "{app}"
 
 [Run]
 ; ActualizaciÃ³n: si la PC ya estaba vinculada, el respaldo vuelve a iniciarse solo.
 Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Flags: nowait runasoriginaluser
-Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--vincular"; Description: "Vincular esta PC a mi sucursal"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--abrir-wai {#Entorno}"; Description: "Abrir GESTLOK WAI"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--detener"; Flags: runhidden waituntilterminated; RunOnceId: "DetenerRespaldo"
