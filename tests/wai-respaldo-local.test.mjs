@@ -218,3 +218,50 @@ test('código automático: caducidad, revocación, local pausado y reemplazo aut
   await ownerOf(S);assert.equal((await panel(S)).equipos.filter(x=>x.aprobado&&!x.revocado).length,1);
  }finally{await db.close();}
 });
+
+async function exclusive(db){
+ for(let i=0;i<2;i++){
+  await db.exec(read('entornos/sql/wai-local-exclusivo.sql'));
+  await db.exec(read('entornos/sql/wai-local-recepcion.sql'));
+ }
+}
+test('local exclusivo: alta sin central, caída sin toma central y recuperación sin perder sesión',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync,auth}=await preparar();
+ try{
+  await exclusive(db);await admin();await panel(null,'habilitar');
+  await ownerOf(S);const code=(await panel(S,'codigo')).codigo;
+  await anon();await call('wai_respaldo_vincular',code,token,pem,'PC autónoma');
+  const fresh=(await sync(token,L)).sessions;assert.deepEqual(fresh.map(x=>x.id),[H]);
+  await auth(token,L,H,'guardar',null,null,JSON.stringify([{t:'creds',k:'session',v:'YQ=='}]));
+  await admin();const central=(await call('wai_central_admin','preparar')).clave;
+  await raw();await db.exec("update gestlok_chat_private.wai_respaldo_turnos set vence_at=clock_timestamp()-interval '1 second'");
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id),[I]);
+  assert.equal(await auth(central,C,H,'leer','creds',['session']),null);
+  const resumed=(await sync(token,R)).sessions;
+  assert.equal(resumed[0].encryption_key,fresh[0].encryption_key);
+  assert.equal((await auth(token,R,H,'leer','creds',['session'])).valores.session,'YQ==');
+  assert.equal(await auth(token,R,I,'leer','creds',['session']),null);
+ }finally{await db.close();}
+});
+test('local exclusivo: migración conserva credenciales existentes y espera confirmación local',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync,auth}=await preparar();
+ try{
+  await admin();await panel(null,'habilitar');const central=(await call('wai_central_admin','preparar')).clave;
+  await anon();await call('wai_central_sync',central,C,'sincronizar_v2');
+  await auth(central,C,H,'guardar',null,null,JSON.stringify([{t:'creds',k:'session',v:'YQ=='}]));
+  await raw();await exclusive(db);
+  await ownerOf(S);const code=(await panel(S,'codigo')).codigo;
+  await anon();const pc=await call('wai_respaldo_vincular',code,token,pem,'PC existente');
+  await raw();assert.equal((await db.query('select * from gestlok_chat_private.wai_local_exclusivo')).rows.length,0);
+  await anon();await call('wai_respaldo_provisionar',central,C,pc.id,H,envelope);
+  assert.equal((await sync(token,L)).sessions.length,0);
+  assert.equal((await auth(central,C,H,'leer','creds',['session'])).valores.session,'YQ==');
+  await call('wai_central_sync',central,C,'sincronizar_v2');await call('wai_central_sync',central,C,'ceder:'+H);
+  await sync(token,L);
+  await raw();assert.equal((await db.query('select * from gestlok_chat_private.wai_local_exclusivo')).rows.length,0);
+  await db.query("update gestlok_chat_private.wai_sesiones set estado='conectado',senal_at=clock_timestamp(),wa_verificada_at=clock_timestamp() where habilitacion_id=$1",[H]);
+  await anon();await sync(token,L);
+  assert.equal((await auth(token,L,H,'leer','creds',['session'])).valores.session,'YQ==');
+  await raw();assert.deepEqual((await db.query('select sucursal_id,activo from gestlok_chat_private.wai_local_exclusivo')).rows,[{sucursal_id:S,activo:true}]);
+ }finally{await db.close();}
+});

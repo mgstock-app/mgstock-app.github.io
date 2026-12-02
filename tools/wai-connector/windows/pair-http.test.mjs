@@ -19,3 +19,16 @@ test('pairing rejects foreign origins and cross-environment codes',async()=>{
   assert.equal(calls,1);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+test('status is scoped to origin and exposes only identity, never private credentials',async()=>{
+ const port=17485,server=pairingServer({port,environment:'P',load:async()=>({deviceId:'pc',sucursal:'local',token:'private',privateKey:'secret'})});
+ await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
+ try{
+  const send=(origin,body='{}',path='/status')=>fetch('http://127.0.0.1:'+port+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body});
+  assert.equal((await send('https://gestlok-prueba.vercel.app')).status,403);
+  assert.equal((await send('https://evil.example')).status,403);
+  assert.deepEqual(await (await send('https://gestlok.com.ar')).json(),{ok:true,paired:true,deviceId:'pc',sucursal:'local'});
+  assert.equal((await send('https://gestlok.com.ar','x'.repeat(1025))).status,413);
+  const preflight=await fetch('http://127.0.0.1:'+port+'/status',{method:'OPTIONS',headers:{Origin:'https://gestlok.com.ar','Access-Control-Request-Private-Network':'true'}});
+  assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-private-network'),'true');
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

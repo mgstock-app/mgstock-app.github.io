@@ -66,7 +66,7 @@ Type: files; Name: "{userprograms}\GESTLOK WAI - Vincular PC.lnk"
 Type: files; Name: "{userprograms}\GESTLOK WAI - Abrir panel.url"
 
 [Icons]
-Name: "{userprograms}\{#Menu}\Vincular esta PC"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--vincular"; WorkingDir: "{app}"
+Name: "{userprograms}\{#Menu}\Vincular esta PC"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--abrir-wai {#Entorno}"; WorkingDir: "{app}"
 Name: "{userprograms}\{#Menu}\Estado del respaldo"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--estado"; WorkingDir: "{app}"
 Name: "{userprograms}\{#Menu}\Abrir panel WAI"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; Parameters: "--abrir-wai {#Entorno}"; WorkingDir: "{app}"
 Name: "{userstartup}\{#Inicio}"; Filename: "{app}\GESTLOK-WAI-Respaldo.exe"; WorkingDir: "{app}"

@@ -98,7 +98,7 @@ async function init(){
   navigatorTimer=setInterval(()=>{
    const t=Date.now(),visible=!document.hidden,enabled=!document.hidden||orderAlertsEnabled();
    const pairing=visible&&(drawerKind==='conexion'||rows.some(r=>r.habilitada&&['qr','reconectando','verificando','qr_vencido'].includes(r.estado)));
-   if(enabled&&t-lastConn>=(pairing?1000:4000)){lastConn=t;void refreshConnection();}
+   if(enabled&&t-lastConn>=(pairing?1000:4000)){lastConn=t;void refreshConnection().then(autoEnrollLocalPC);}
    if(enabled&&!running&&t-lastInboxRequest>=inboxPollDelay(t,visible))void refresh(false);
   },500);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
@@ -1700,7 +1700,7 @@ async function renderBackupSettings(host,local){
  const url=local?new URL(portalHref(slug),location.origin).href:'';
  const html=local?'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GESTLOK WAI</title><h1>GESTLOK WAI</h1><p>Ingresá con tu cuenta autorizada para esta sucursal.</p><a href="'+url+'">Abrir GESTLOK WAI</a>':'';
  const instructions=local?node('section',{class:'wai-setting-card wai-download-card'},node('strong',{},'Acceso directo al panel · '+sessionLocal.nombre),node('p',{class:'hint'},'Es un acceso directo (archivo .html) para abrir el panel en otra PC o teléfono e ingresar con tu usuario y contraseña. No es el instalador del respaldo, no contiene claves ni el servidor global.'),node('a',{class:'btn',href:'data:text/html;charset=utf-8,'+encodeURIComponent(html),download:'GESTLOK-WAI-'+slug+'.html'},'⬇ Acceso directo (.html)'),node('a',{class:'btn',href:url,target:'_blank',rel:'noopener'},'Abrir WAI'),node('p',{class:'hint'},'iPhone / iPad · App de gestión: en Safari, Compartir → Agregar a inicio. iOS no permite un servidor continuo con la pantalla apagada.')):null;
- host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Instalá GESTLOK WAI una sola vez en la PC Windows de tu sucursal e ingresá el código privado de vinculación. El código autoriza automáticamente el equipo para tu sucursal; no requiere aprobación adicional. La PC es el conector principal. Windows se inicia al ingresar a su sesión; el central queda como respaldo. Si ambos están apagados no hay atención automática. La conexión se recupera cuando vuelve internet si WhatsApp conserva la sesión. Android es un respaldo adicional solo cuando está habilitado. No requieren Termux ni descargar componentes adicionales. Nunca se descarga el servidor global.'),status,list,codeHost));
+ host.replaceChildren(heading,instructions,node('section',{class:'wai-setting-card'},node('strong',{},'Respaldo autónomo'),node('p',{class:'hint'},'Instalá GESTLOK WAI una sola vez en la PC Windows de tu sucursal. Abrí WAI, ingresá con tu usuario y escaneá el QR de WhatsApp. La PC se autoriza automáticamente, sin copiar códigos. El motor inicia al ingresar a Windows y recupera la conexión cuando vuelve internet si WhatsApp conserva la sesión. Mantené la PC encendida y con internet para atender.'),status,list,codeHost));
  let busy=false,pairTimer=0,pairField=null,pairType=null;
  const stopPairPoll=()=>{clearInterval(pairTimer);pairTimer=0;pairField=null;pairType=null;};
  // Confirmación dentro del panel: algunos navegadores integrados no muestran confirm().
@@ -1731,7 +1731,6 @@ async function renderBackupSettings(host,local){
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe',download:'',rel:'noopener noreferrer'},'⬇ Windows · ensayo (.exe)'):null,
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk',download:'',rel:'noopener noreferrer'},'⬇ Android · ensayo (.apk)'):null,
     local&&d.habilitado?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Instalador de ensayo para Windows':'⬇ Descargar GESTLOK WAI para Windows'):null,
-    local&&d.habilitado&&!(d.equipos||[]).some(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado)?button('Código para PC Windows',()=>void update('codigo'),'btn primary'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ APK de ensayo para Android':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado&&!(d.equipos||[]).some(x=>x.tipo==='android'&&x.aprobado&&!x.revocado)?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
     isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
@@ -1748,7 +1747,7 @@ async function renderBackupSettings(host,local){
       node('div',{class:'actions'},
       !x.revocado?button('Revocar equipo',()=>{ask('¿Desvincular este equipo? No es necesario revocarlo para actualizarlo. Dejará de sincronizar. Se conserva el historial. Si ya no es confiable, revisá también los dispositivos vinculados de WhatsApp.','Sí, desvincular',()=>void update('revocar',x.id));},'btn danger'):null));
    });
-   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Instalá la edición con actualización automática una sola vez: las próximas mejoras compatibles del motor se descargan solas cuando no hay envíos en curso. F5 actualiza el panel; no hace falta otro código ni QR. Si la PC pierde conexión, el central toma el turno y lo devuelve cuando la PC regresa.':'El instalador Windows aparecerá aquí cuando se habilite.'),
+   list.replaceChildren(node('p',{class:'hint'},d.habilitado?'Windows sincroniza en segundo plano al iniciar sesión. Instalá la edición con actualización automática una sola vez: las próximas mejoras compatibles del motor se descargan solas cuando no hay envíos en curso. F5 actualiza el panel; no hace falta otro código ni QR. La atención local requiere que la PC permanezca encendida y con internet.':'El instalador Windows aparecerá aquí cuando se habilite.'),
     
     actions,...(cards.length?cards:[node('p',{class:'hint'},'Todavía no hay equipos registrados.')]));
    if(paired){
@@ -1937,20 +1936,48 @@ async function renderAttentionSettings(host){
 }
 function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
 let connectionBusy=false;
-// Enrollment is attempted only during an explicit WhatsApp linking flow.
+// Only the installed PC may enroll. Never replace another PC or reset WhatsApp.
+async function localPCRequest(path,payload={}){
+ const port=trialEnvironment()?17484:17483;
+ let response;
+ try{response=await fetch('http://127.0.0.1:'+port+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(path==='/status'?3000:20000)});}
+ catch{throw Error('Abrí WAI desde la aplicación instalada en la PC del local. Si el navegador solicita acceso a la red local, permitilo.');}
+ const result=await response.json();
+ if(!response.ok||result.ok!==true)throw Error('No se pudo comprobar la PC instalada. Se conserva su vinculación.');
+ return result;
+}
 async function enrollLocalPC(local){
+ const mine=generation,current=()=>mine===generation&&sessionLocal?.id===local&&!destroyed;
+ const device=await localPCRequest('/status');
+ if(!current())return false;
  const args={p_sucursal:local,p_dispositivo:null};
  const state=await rpc('wai_respaldo_panel',{...args,p_accion:'listar'});
- if((state.equipos||[]).some(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado))return;
+ if(!current())return false;
+ const authorized=(state.equipos||[]).filter(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado);
+ if(device.paired){
+  if(device.sucursal!==local||!authorized.some(x=>x.id===device.deviceId))throw Error('Esta PC no corresponde al equipo autorizado de este local. Se conserva la conexión existente.');
+  return true;
+ }
+ if(authorized.length)throw Error('El local ya tiene otra PC autorizada. Ingresá desde esa PC; no se reemplazó su conexión.');
  if(!state.habilitado)throw Error('La administración debe habilitar la PC de este local.');
  const d=await rpc('wai_respaldo_panel',{...args,p_accion:'codigo'});
- const codigo=(trialEnvironment()?'T-':'P-')+d.codigo;
- const response=await fetch('http://127.0.0.1:17483/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
- if(!response.ok||(await response.json()).ok!==true)throw Error('No se pudo autorizar la PC instalada.');
+ if(!current())return false;
+ await localPCRequest('/pair',{codigo:(trialEnvironment()?'T-':'P-')+d.codigo});
+ return current();
+}
+let localEnrollment=null,localEnrollmentAt=0,localEnrollmentDone=-1;
+function autoEnrollLocalPC(){
+ if(!sessionLocal||destroyed||localEnrollmentDone===generation||localEnrollment||Date.now()-localEnrollmentAt<30000)return;
+ if(!rows.some(r=>r.habilitada&&r.estado!=='pendiente_aceptacion'))return;
+ const mine=generation,local=sessionLocal.id;localEnrollmentAt=Date.now();
+ localEnrollment=enrollLocalPC(local).then(ok=>{
+  if(ok&&mine===generation&&!destroyed){localEnrollmentDone=mine;if(!rows.some(r=>r.estado==='conectado'))openDrawer('conexion');}
+ }).catch(e=>{if(mine===generation&&drawerKind==='conexion')drawerStatus.textContent=e.message;})
+ .finally(()=>{localEnrollment=null;});
 }
 async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
- try{if(action==='qr')await enrollLocalPC(sessionLocal.id);const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
+ try{if(action==='qr'&&!await enrollLocalPC(sessionLocal.id))return;const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
  finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
