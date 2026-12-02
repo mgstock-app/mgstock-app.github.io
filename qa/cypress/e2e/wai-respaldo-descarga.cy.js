@@ -13,7 +13,8 @@ window.supabase={createClient(){return{auth:{
  }
  return {data:({
   gestlok_chat_wai_portal_inicio:{administradora:${admin},locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa de ensayo',nivel:'configurar'}],piloto_disponible:true},
-  gestlok_chat_wai_conexiones:[{id:'linea',estado:'conectado'}],gestlok_chat_wai_bandeja:{chats:[]}
+  gestlok_chat_wai_riesgo:{aceptado:true},
+  gestlok_chat_wai_conexiones:[{id:'linea',numero:'+12025550188',habilitada:!!window.mockAutoPC,preparada:true,estado:window.mockAutoPC?(window.mockPaired?'qr':'sin_senal'):'conectado',qr:window.mockPaired?'qr-ficticio':null,qr_vence:new Date(Date.now()+40000).toISOString()}],gestlok_chat_wai_bandeja:{chats:[]}
  })[name]};
 }}}};`;
 const openSync = (path, admin, onBeforeLoad) => {
@@ -41,18 +42,27 @@ describe('WAI · descarga del respaldo (#676)', () => {
     cy.contains('a','Acceso directo (.html)');
     cy.window().then(win => expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth));
   });
-  it('Producción: código autoriza automáticamente y el panel confirma sin gestión administrativa', () => {
+  it('Producción: entrar autoriza esta PC y muestra QR sin códigos ni botones adicionales', () => {
     cy.viewport(375, 820);
-    openSync('/wai/', false, win => { win.mockHabilitado = true; });
-    cy.contains('button','Código para PC Windows').click();
-    cy.get('input[aria-label="Código de vinculación"]').should('have.value','P-'+'a'.repeat(64));
-    cy.window().then(win => { win.mockRespaldo.equipos = [{id:'pc-ficticia',nombre:'PC Munro',empresa:'Empresa ficticia',local:'Munro',tipo:'windows',aprobado:true,revocado:false,preparado:true,senal_at:new Date().toISOString(),atendiendo:false}]; });
-    cy.contains('¡Equipo vinculado y autorizado automáticamente!',{timeout:10000}).should('be.visible');
-    cy.contains('Equipo autorizado').should('be.visible');
+    cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock(false)});
+    cy.visit('/wai/?local=mi-gusto-munro',{onBeforeLoad(win){
+      win.mockHabilitado=true;win.mockAutoPC=true;
+      const original=win.fetch.bind(win);
+      cy.stub(win,'fetch').callsFake((url,options)=>{
+        if(String(url)==='http://127.0.0.1:17483/status')return Promise.resolve(new win.Response(JSON.stringify({ok:true,paired:false}),{status:200}));
+        if(String(url)==='http://127.0.0.1:17483/pair'){
+          expect(JSON.parse(options.body).codigo).to.eq('P-'+'a'.repeat(64));
+          win.mockPaired=true;
+          win.mockRespaldo.equipos=[{id:'pc-ficticia',tipo:'windows',aprobado:true,revocado:false}];
+          return Promise.resolve(new win.Response(JSON.stringify({ok:true}),{status:200}));
+        }
+        return original(url,options);
+      });
+    }});
+    cy.get('img[alt="QR privado de WhatsApp"]',{timeout:12000}).should('be.visible');
+    cy.window().its('mockCalls').should('include','codigo').and('not.include','aprobar');
     cy.get('input[aria-label="Código de vinculación"]').should('not.exist');
     cy.contains('button','Código para PC Windows').should('not.exist');
-    cy.contains('button','Aprobar equipo').should('not.exist');
-    cy.window().its('mockCalls').should('not.include','aprobar');
   });
   it('Prueba (portal de administración): habilitar pide confirmación en la página, no con confirm()', () => {
     cy.viewport(1280, 900);
