@@ -1716,6 +1716,19 @@ async function renderBackupSettings(host,local){
     const code=(android?'A':'')+(trialEnvironment()?'T-':'P-')+d.codigo;
     const field=node('input',{type:'text',readonly:true,value:code,'aria-label':'Código de vinculación'});
     codeHost.replaceChildren(node('div',{class:'wai-setting-card'},node('strong',{},(android?'Android':'Windows')+' · Código privado · vence en 10 minutos'),node('p',{class:'hint'},'Pegalo en '+(android?'la aplicación Android':'el instalador de esta PC')+'. Autoriza automáticamente el equipo. No compartas el código. Se usa una sola vez y únicamente para esta sucursal.'),field,button('Copiar código',async()=>{try{await navigator.clipboard.writeText(code);status.textContent='Código copiado.';}catch{field.select();}},'btn'),button('Ocultar código',()=>{stopPairPoll();codeHost.replaceChildren();},'btn')));
+    if(!android){
+     const auto=button('Vincular automáticamente esta PC',async()=>{
+      auto.disabled=true;status.textContent='Conectando con el programa instalado…';
+      try{
+       const response=await fetch('http://127.0.0.1:17483/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:code}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
+       const result=await response.json();
+       if(!response.ok||result.ok!==true)throw Error('pair');
+       if(alive()){status.textContent='PC autorizada. Comprobando estado…';void update('listar');}
+      }catch{if(alive())status.textContent='No se pudo conectar automáticamente. Abrí el programa instalado o utilizá el código manual.';}
+      finally{auto.disabled=false;}
+     },'btn primary');
+     codeHost.firstElementChild.prepend(auto);
+    }
     pairField=field;pairType=android?'android':'windows';
     pairTimer=setInterval(()=>{if(!alive()||!codeHost.contains(field)){stopPairPoll();return;}if(!document.hidden)void update('listar',null,true);},4000);
     setTimeout(()=>{if(alive()&&codeHost.contains(field)){stopPairPoll();codeHost.replaceChildren();}},600000);
