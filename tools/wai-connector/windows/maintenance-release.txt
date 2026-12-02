@@ -1,1 +1,1 @@
-2026-12-02 · identificación automática de la PC, puente local aislado por entorno y conservación de sesiones
+2026-11-30 · confirmación automática de WhatsApp después del QR y recuperación de vinculación
