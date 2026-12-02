@@ -123,6 +123,8 @@ static class Respaldo
             Application.Run(new Ventana(modo == "--vincular"));
             return 0;
         }
+        try { Process.Start(Info("pair-http.mjs", "")).Dispose(); }
+        catch (Exception) { }
         IniciarTodo();
         return 0;
     }
