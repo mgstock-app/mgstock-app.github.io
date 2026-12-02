@@ -116,6 +116,13 @@ static class Respaldo
     {
         string modo = args.Length > 0 ? args[0] : "";
         if (modo == "--detener") { Detener(); return 0; }
+        if (modo == "--abrir-wai")
+        {
+            try { Process.Start(Info("pair-http.mjs", "")).Dispose(); } catch (Exception) { }
+            IniciarTodo();
+            try { Process.Start(Panel(args.Length > 1 && args[1] == "prueba" ? "prueba" : "produccion")); } catch (Exception) { }
+            return 0;
+        }
         if (modo == "--vincular" || modo == "--estado")
         {
             Application.EnableVisualStyles();
