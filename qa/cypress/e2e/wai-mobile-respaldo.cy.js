@@ -13,7 +13,7 @@ window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'
  }
 }}};`;
 describe('WAI · respaldo de Windows y Android y gestión iOS',()=>{
- it('respeta el apagado inicial de Android, códigos por plataforma y acceso iPhone',()=>{
+ it('respeta el apagado inicial de Android, vinculación Windows sin código manual, Android y acceso iPhone',()=>{
   cy.viewport(375,850);
   cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
   cy.visit('/wai/?local=mi-gusto-munro');
@@ -23,7 +23,7 @@ describe('WAI · respaldo de Windows y Android y gestión iOS',()=>{
   cy.contains('iOS no permite un servidor continuo').should('be.visible');
   cy.contains('La PC se autoriza automáticamente, sin copiar códigos.').should('be.visible');
   cy.contains('El motor inicia al ingresar a Windows').should('be.visible');
-  cy.contains('button','Código para PC Windows').should('be.visible');
+  cy.contains('button','Código para PC Windows').should('not.exist');
   cy.contains('button','Código para Android').should('not.exist');
   cy.window().then(win=>{win.androidEnabled=true;});
   cy.contains('button','Actualizar equipos').click();
@@ -31,7 +31,7 @@ describe('WAI · respaldo de Windows y Android y gestión iOS',()=>{
   cy.contains('button','Código para Android').click();
   cy.get('[aria-label="Código de vinculación"]').should('have.value','AP-'+'a'.repeat(64));
   cy.window().then(win=>{const call=win.backupCalls.find(c=>c.args?.p_accion==='codigo_android');expect(call.args.p_sucursal).to.eq('local-ficticio');});
-  cy.contains('button','Código para PC Windows').click();
-  cy.get('[aria-label="Código de vinculación"]').should('have.value','P-'+'b'.repeat(64));
+  cy.contains('button','Código para PC Windows').should('not.exist');
+  cy.window().then(win=>{expect(win.backupCalls.some(c=>c.args?.p_accion==='codigo')).to.eq(false);});
  });
 });
