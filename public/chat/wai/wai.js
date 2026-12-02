@@ -194,25 +194,6 @@ function renderAdminDashboard(mine){
  const localHref=r=>valid(r.slug)?portalHref(r.slug):null;
  const orgAction=(r,action,extra={})=>rpc('wai_admin_organizacion',{p_accion:action,p_tenant:r.tenant,p_local:r.local_id,...extra});
  const commercialAction=(r,action,extra={})=>rpc('wai_admin_comercial',{p_accion:action,p_tenant:r.tenant,p_local:r.local_id,...extra});
- function orderLinkForm(r){
-  const current=enlaces.find(x=>x.tenant===r.tenant&&x.local_id===r.local_id)?.url||'';
-  const input=node('input',{type:'url',value:current,maxlength:2048,placeholder:'https://…',disabled:disabled()||!r.id,'aria-label':'Enlace para realizar pedidos de '+r.nombre});
-  const feedback=node('p',{role:'status','aria-live':'polite',class:'hint'});
-  const save=node('button',{type:'submit',class:'btn primary',disabled:disabled()||!r.id},'Guardar enlace');
-  return node('form',{class:'wa-admin-order-link',onsubmit:async e=>{
-   e.preventDefault();if(save.disabled)return;
-   const url=input.value.trim();
-   if(url){try{const parsed=new URL(url);if(!['https:','http:'].includes(parsed.protocol)||!parsed.hostname||parsed.username||parsed.password||/\s|\\/.test(url))throw Error();}catch{feedback.textContent='Ingresá una URL válida que empiece con https:// o http://.';return;}}
-   save.disabled=input.disabled=true;feedback.textContent='Guardando enlace…';
-   try{
-    const result=await rpc('wai_admin_enlace_pedidos',{p_accion:'guardar',p_tenant:r.tenant,p_local:r.local_id,p_url:url});
-    if(!Array.isArray(result))throw Error('No se confirmó el guardado.');
-    enlaces=result;input.value=result.find(x=>x.tenant===r.tenant&&x.local_id===r.local_id)?.url||'';
-    feedback.textContent='Enlace guardado exitosamente.';
-   }catch(err){feedback.textContent=err.message||'No se pudo guardar el enlace.';}
-   finally{save.disabled=input.disabled=false;}
-  }},node('h4',{},'Enlace para realizar pedidos'),node('label',{},'URL externa de pedidos',input),node('p',{class:'hint'},'El bot enviará este enlace al elegir Hacer un pedido. Dejalo vacío para usar la opción actual.'),save,feedback);
- }
  function localCard(r){
   const account=accountFor(r),o=orgFor(r),rub=o.rubro||r.rubro||'',numbers=registered(r);
   const rubro=node('select',{required:true,disabled:disabled()||r.activo,'aria-label':'Rubro de '+r.nombre},node('option',{value:''},'Elegí el rubro'),...Object.entries(RUBROS).map(([k,v])=>node('option',{value:k,selected:k===rub},v)));
@@ -232,7 +213,7 @@ function renderAdminDashboard(mine){
    accountsError?null:node('div',{class:'wa-admin-access-overview'},node('span',{},'Usuario WAI'),node('strong',{},account?.username||'Sin usuario asignado')),
    node('div',{class:'actions'},!account?button(r.activo?'Pausar local':'Habilitar local',()=>confirmAction(r.activo?'¿Pausar WAI en '+r.nombre+'? Se conserva toda la configuración.':'¿Habilitar WAI en '+r.nombre+'?',()=>commercialAction(r,'local',{p_activo:!r.activo,p_rubro:rub})),r.activo?'btn':'btn primary',{disabled:disabled()||(!r.activo&&(!Object.hasOwn(RUBROS,rub)))}):null,href&&r.activo?node('a',{class:'btn',href},'Abrir espacio de atención'):null,button(account?'Ver usuario / cambiar contraseña':'Crear usuario y contraseña',()=>openAccess(r),'btn primary',{disabled:disabled()})),
    node('details',{class:'wa-admin-config'},node('summary',{},'Configuración del local y responsable'),rubroForm,ownerForm,r.id&&rub?button('Usar configuración como base de la empresa',()=>confirmAction('¿Usar los ajustes de este local como base para futuros locales?',()=>orgAction(r,'plantilla')),'btn',{disabled:disabled()}):null),
-   orderLinkForm(r),node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!account?register:null);
+   orderLinkForm(r,enlaces,{disabled,onSaved:result=>{enlaces=result;}}),node('h4',{},'WhatsApp del local'),...rows,rows.length?null:node('p',{class:'hint'},'Todavía no hay un número asignado.'),r.activo&&!account?register:null);
  }
  const dashboard=node('main',{class:'wa-admin-dashboard'}),summary=node('div',{class:'wa-admin-metrics'}),tabs=node('nav',{class:'wa-admin-tabs','aria-label':'Administración WAI'}),topNotice=node('p',{class:'wa-admin-status',role:'status','aria-live':'polite'}),localHost=node('section',{class:'wa-admin-content'}),accessHost=node('section',{class:'wa-admin-content',hidden:true}),syncHost=node('section',{class:'wa-admin-content',hidden:true}),connectionHost=node('section',{class:'wa-admin-content',hidden:true}),trialHost=node('section',{class:'wa-admin-content',hidden:true}),central=node('section',{class:'connection-card wa-admin-central'}),health=node('section',{class:'wai-admin-health connection-card wa-admin-health-card'}),alertBadge=node('span',{class:'wa-admin-counter','aria-live':'polite'},'…');
  const heading=node('div',{class:'wa-admin-title'},node('div',{},node('div',{class:'wa-admin-kicker'},'ADMINISTRACIÓN · PRODUCCIÓN'),node('h1',{},'Panel de GESTLOK WAI'),node('p',{},'Gestioná empresas, accesos y números desde un solo lugar.')));
@@ -1893,6 +1874,38 @@ async function renderCartaEditor(host){
   host.replaceChildren(node('h2',{},'Botones y respuestas'),node('p',{class:'hint'},'Cada comercio edita su propia carta visual (hasta 6 botones activos). El nombre será la opción que recibe el cliente; podés asociar una foto, elegir productos, ordenar o archivar. Los precios se toman del catálogo del local. Para consultas o servicios sin pedido, usá Editar respuestas de atención.'),photos,node('h3',{},'Todos los botones de la carta'),header,status,list);show();
  }catch(err){if(alive())host.replaceChildren(node('p',{class:'error'},err.message));}
 }
+function orderLinkForm(r,enlaces,{disabled=()=>false,onSaved=()=>{}}={}){
+  const current=enlaces.find(x=>x.tenant===r.tenant&&x.local_id===r.local_id)?.url||'';
+  const input=node('input',{type:'url',value:current,maxlength:2048,placeholder:'https://…',disabled:disabled()||!r.id,'aria-label':'Enlace para realizar pedidos de '+r.nombre});
+  const feedback=node('p',{role:'status','aria-live':'polite',class:'hint'});
+  const save=node('button',{type:'submit',class:'btn primary',disabled:disabled()||!r.id},'Guardar enlace');
+  return node('form',{class:'wa-admin-order-link',onsubmit:async e=>{
+   e.preventDefault();if(save.disabled)return;
+   const url=input.value.trim();
+   if(url){try{const parsed=new URL(url);if(!['https:','http:'].includes(parsed.protocol)||!parsed.hostname||parsed.username||parsed.password||/\s|\\/.test(url))throw Error();}catch{feedback.textContent='Ingresá una URL válida que empiece con https:// o http://.';return;}}
+   save.disabled=input.disabled=true;feedback.textContent='Guardando enlace…';
+   try{
+    const result=await rpc('wai_admin_enlace_pedidos',{p_accion:'guardar',p_tenant:r.tenant,p_local:r.local_id,p_url:url});
+    if(!Array.isArray(result))throw Error('No se confirmó el guardado.');
+    enlaces=result;onSaved(result);input.value=result.find(x=>x.tenant===r.tenant&&x.local_id===r.local_id)?.url||'';
+    feedback.textContent='Enlace guardado exitosamente.';
+   }catch(err){feedback.textContent=err.message||'No se pudo guardar el enlace.';}
+   finally{save.disabled=input.disabled=false;}
+  }},node('h4',{},'Enlace para realizar pedidos'),node('label',{},'URL externa de pedidos',input),node('p',{class:'hint'},'El bot enviará este enlace al elegir Hacer un pedido. Dejalo vacío para usar la opción actual.'),save,feedback);
+ }
+async function renderOrderLinkSettings(host){
+ if(portal?.administradora!==true)return;
+ const mine=generation,local=sessionLocal?.id;
+ const current=()=>mine===generation&&sessionLocal?.id===local&&drawerKind==='config'&&host.isConnected;
+ host.replaceChildren(node('p',{class:'hint'},'Cargando enlace de pedidos…'));
+ try{
+  const [stores,links]=await Promise.all([rpc('wai_admin_comercial'),rpc('wai_admin_enlace_pedidos')]);
+  if(!current())return;
+  const store=stores.find(r=>r.id===local);
+  if(!store||!Array.isArray(links))throw Error('No se pudo consultar el enlace de este local.');
+  host.replaceChildren(orderLinkForm(store,links,{disabled:()=>!current()}));
+ }catch(e){if(current())host.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void renderOrderLinkSettings(host),'btn'));}
+}
 async function renderAttentionSettings(host){
  host.classList.add('wai-tab-pad');
  const me=generation,local=sessionLocal?.id,identity=Symbol();host.waiSettings=identity;
@@ -1931,7 +1944,9 @@ async function renderAttentionSettings(host){
     await rpc('wai_atencion_config',{p_sucursal:local,p_config:config});if(me===generation&&host.waiSettings===identity){status.textContent='Configuración guardada para este local.';void refresh();}
    }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
   }},node('h2',{},'Asistente y pedidos'),node('p',{class:'hint'},'La bienvenida, los menús, los botones y sus respuestas se editan en Bot → Bienvenida y menús.'),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Si lo apagás, el bot solo envía la bienvenida y sus botones; el resto lo atiende una persona.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'El chat del cliente termina con el aviso de Listo para retirar o En camino (con la invitación a la reseña, si está activa). Después tiene 4 horas para volver con Tuve un problema, otro pedido o hablar con una persona. Ustedes cierran el pedido con «Finalizar pedido», sin aviso al cliente. Los reclamos pendientes no se cierran solos y el historial se conserva.'),submit,status);
-  host.replaceChildren(form);
+  const linkHost=node('section',{class:'wai-settings-order-link'});
+  host.replaceChildren(linkHost,form);
+  void renderOrderLinkSettings(linkHost);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
 function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
