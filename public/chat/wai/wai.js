@@ -1977,7 +1977,7 @@ function autoEnrollLocalPC(){
 }
 async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
- try{if(action==='qr'&&!await enrollLocalPC(sessionLocal.id))return;const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
+ try{const mine=generation,local=sessionLocal.id;if(action==='qr'){try{await enrollLocalPC(local);}catch{/* Local enrollment is optional for requesting a server-authorized QR. */}if(mine!==generation||sessionLocal?.id!==local||destroyed)return;}const r=await rpc('wai_conexiones',{p_sucursal:local,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
  finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
