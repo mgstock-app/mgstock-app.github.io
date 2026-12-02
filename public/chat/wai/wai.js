@@ -1712,6 +1712,7 @@ async function renderBackupSettings(host,local){
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Windows.exe',download:'',rel:'noopener noreferrer'},'⬇ Windows · ensayo (.exe)'):null,
     trialEnvironment()&&portal?.administradora===true?node('a',{class:'btn',href:'https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk',download:'',rel:'noopener noreferrer'},'⬇ Android · ensayo (.apk)'):null,
     local?node('a',{class:'btn primary',href:installURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ Instalador de ensayo para Windows':'⬇ Descargar GESTLOK WAI para Windows'):null,
+    local&&d.habilitado&&!(d.equipos||[]).some(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado)?button('Generar código de vinculación',()=>void update('codigo'),'btn'):null,
     local&&d.android_habilitado?node('a',{class:'btn primary',href:androidURL,target:'_blank',rel:'noopener noreferrer'},trialEnvironment()?'⬇ APK de ensayo para Android':'⬇ Descargar GESTLOK WAI para Android'):null,
     local&&d.android_habilitado&&!(d.equipos||[]).some(x=>x.tipo==='android'&&x.aprobado&&!x.revocado)?button('Código para Android',()=>void update('codigo_android'),'btn primary'):null,
     isAdmin&&!local&&d.habilitado&&(trialEnvironment()||d.android_habilitado)?button(d.android_habilitado?'Pausar respaldo Android':'Habilitar respaldo Android',()=>{
