@@ -1,3 +1,4 @@
+import {parsePairRequest} from './pair-request.mjs';
 import {createServer} from 'node:http';
 import {existsSync} from 'node:fs';
 import {spawn} from 'node:child_process';
@@ -26,7 +27,7 @@ export function pairingServer({pair=pairWindows,port=17483}={}){
    let body='';
    for await(const chunk of req){body+=chunk;if(body.length>1024)return finish(413,{ok:false});}
    const {codigo}=JSON.parse(body);
-   if(typeof codigo!=='string'||codigo.length!==66||!new RegExp('^'+origins.get(origin)+'-[a-f0-9]{64}$').test(codigo))return finish(400,{ok:false});
+   parsePairRequest(codigo,origins.get(origin));
    const entorno=await pair(codigo);
    return finish(200,{ok:true,entorno});
   }catch{return finish(400,{ok:false});}
