@@ -23,6 +23,8 @@ permissions:
   contents: read
 jobs:
   installer:
+    # Source-only changes reuse the existing updater; never publish a new EXE from a PR.
+    if: github.event_name != 'pull_request'
     runs-on: windows-2025
     timeout-minutes: 25
     strategy:
