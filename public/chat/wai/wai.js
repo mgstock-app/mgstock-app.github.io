@@ -1937,9 +1937,20 @@ async function renderAttentionSettings(host){
 }
 function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
 let connectionBusy=false;
+// Enrollment is attempted only during an explicit WhatsApp linking flow.
+async function enrollLocalPC(local){
+ const args={p_sucursal:local,p_dispositivo:null};
+ const state=await rpc('wai_respaldo_panel',{...args,p_accion:'listar'});
+ if((state.equipos||[]).some(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado))return;
+ if(!state.habilitado)throw Error('La administración debe habilitar la PC de este local.');
+ const d=await rpc('wai_respaldo_panel',{...args,p_accion:'codigo'});
+ const codigo=(trialEnvironment()?'T-':'P-')+d.codigo;
+ const response=await fetch('http://127.0.0.1:17483/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
+ if(!response.ok||(await response.json()).ok!==true)throw Error('No se pudo autorizar la PC instalada.');
+}
 async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
- try{const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
+ try{if(action==='qr')await enrollLocalPC(sessionLocal.id);const r=await rpc('wai_conexiones',{p_sucursal:sessionLocal.id,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
  finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
