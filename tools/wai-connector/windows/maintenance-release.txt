@@ -1,1 +1,1 @@
-2026-12-03 · consultar la versión vigente de WhatsApp Web también al recuperar sesiones guardadas
+2026-12-03 · reintento acotado de verificación de WhatsApp ante fallos breves
