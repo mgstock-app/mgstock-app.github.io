@@ -125,7 +125,11 @@ function transportFor(s){
        console.log('[WAI] Conexión WhatsApp cerrada · código '+(Number.isInteger(status)&&status>=100&&status<=599?status:'no disponible'));
        if(!state.creds.registered)monitor('whatsapp_connect_failed');
       }
-      const retryable=[DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.restartRequired].includes(status);
+      // Transport failures can close without a status code. Only reuse an
+      // already registered session in that case, with the normal retry delay.
+      const transientStatus=[DisconnectReason.connectionClosed,DisconnectReason.connectionLost,
+        DisconnectReason.timedOut,DisconnectReason.restartRequired,503].includes(status);
+      const retryable=transientStatus||(status==null&&state.creds.registered===true);
       onEvent({type:'close',retryable,restartRequired:status===DisconnectReason.restartRequired});void close().catch(()=>{});
     }
   });
