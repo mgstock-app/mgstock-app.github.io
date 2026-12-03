@@ -66,6 +66,7 @@ function transportFor(s){
  let requestedVersion=null;
  // Preserve recent upserts while WhatsApp reconnects and WAI verifies the line.
  const pendingUpserts=[];
+ let pendingMessageCount=0;
  return async({reset,revision,onEvent})=>{
   const path=join(root,s.id);
   await mkdir(path,{recursive:true,mode:0o700});
@@ -82,7 +83,7 @@ function transportFor(s){
   // Servidor central: la sesión vive cifrada en GESTLOK, así la PC y el teléfono de respaldo
   // usan la misma vinculación (solo el equipo con el turno puede usarla).
   const remoteStore=(config.central||config.local)?createRemoteStore({call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
-  if(reset)pendingUpserts.length=0;
+  if(reset){pendingUpserts.length=0;pendingMessageCount=0;}
   if(remoteStore&&reset)await remoteStore.clear();
   const {state,saveCreds}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
   const initial=config.enableTestMessages===true&&revision?await rpc(s,'gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:false}).catch(()=>null):null;
@@ -103,11 +104,11 @@ function transportFor(s){
    if(ended||!['notify','append'].includes(event?.type))return;
    if(receptionReady&&verified&&!updating&&!drainingUpserts&&!pendingUpserts.length)return pilot.receive(event);
    const cutoff=Date.now()/1000-90;
-   for(const message of event.messages??[]){
-    if(Number(message?.messageTimestamp)<cutoff||!Number.isFinite(Number(message?.messageTimestamp)))continue;
-    if(pendingUpserts.length>=200)pendingUpserts.shift();
-    pendingUpserts.push({type:event.type,messages:[message]});
-   }
+   const messages=(event.messages??[]).filter(message=>Number.isFinite(Number(message?.messageTimestamp))&&Number(message.messageTimestamp)>=cutoff).slice(-200);
+   if(!messages.length)return;
+   while(pendingMessageCount+messages.length>200)pendingMessageCount-=pendingUpserts.shift().messages.length;
+   pendingUpserts.push({type:event.type,messages});
+   pendingMessageCount+=messages.length;
   };
   const pilotTick=async revision=>{
    if(!pilot||!await pilot.tick(revision))return;
@@ -116,7 +117,9 @@ function transportFor(s){
    try{
     while(!ended&&verified&&!updating&&pendingUpserts.length){
      const event=pendingUpserts.shift();
-     if(Number(event.messages[0].messageTimestamp)>=Date.now()/1000-90)await pilot.receive(event);
+     pendingMessageCount-=event.messages.length;
+     const messages=event.messages.filter(message=>Number(message.messageTimestamp)>=Date.now()/1000-90);
+     if(messages.length)await pilot.receive({...event,messages});
     }
    }finally{drainingUpserts=false;}
   };
