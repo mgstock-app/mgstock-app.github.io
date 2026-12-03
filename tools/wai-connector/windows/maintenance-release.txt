@@ -1,1 +1,1 @@
-2026-12-03 · publicar las correcciones de vinculación QR y recuperación de señal de WAI
+2026-12-03 · consultar la versión vigente de WhatsApp Web también al recuperar sesiones guardadas
