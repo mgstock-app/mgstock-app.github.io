@@ -1962,14 +1962,15 @@ async function localPCRequest(path,payload={}){
  if(!response.ok||result.ok!==true)throw Error('No se pudo comprobar la PC instalada. Se conserva su vinculación.');
  return result;
 }
-async function enrollLocalPC(local){
+async function enrollLocalPC(local,{skipIfAuthorized=false}={}){
  const mine=generation,current=()=>mine===generation&&sessionLocal?.id===local&&!destroyed;
- const device=await localPCRequest('/status');
- if(!current())return false;
  const args={p_sucursal:local,p_dispositivo:null};
  const state=await rpc('wai_respaldo_panel',{...args,p_accion:'listar'});
  if(!current())return false;
  const authorized=(state.equipos||[]).filter(x=>x.tipo==='windows'&&x.aprobado&&!x.revocado);
+ if(skipIfAuthorized&&authorized.length)return 'authorized';
+ const device=await localPCRequest('/status');
+ if(!current())return false;
  if(device.paired){
   if(device.sucursal!==local||!authorized.some(x=>x.id===device.deviceId))throw Error('Esta PC no corresponde al equipo autorizado de este local. Se conserva la conexión existente.');
   return true;
@@ -1986,14 +1987,14 @@ function autoEnrollLocalPC(){
  if(!sessionLocal||destroyed||localEnrollmentDone===generation||localEnrollment||Date.now()-localEnrollmentAt<30000)return;
  if(!rows.some(r=>r.habilitada&&r.estado!=='pendiente_aceptacion'))return;
  const mine=generation,local=sessionLocal.id;localEnrollmentAt=Date.now();
- localEnrollment=enrollLocalPC(local).then(ok=>{
-  if(ok&&mine===generation&&!destroyed){localEnrollmentDone=mine;if(!rows.some(r=>r.estado==='conectado'))openDrawer('conexion');}
+ localEnrollment=enrollLocalPC(local,{skipIfAuthorized:true}).then(result=>{
+  if(result&&mine===generation&&!destroyed){localEnrollmentDone=mine;if(result===true&&!rows.some(r=>r.estado==='conectado'))openDrawer('conexion');}
  }).catch(e=>{if(mine===generation&&drawerKind==='conexion')drawerStatus.textContent=e.message;})
  .finally(()=>{localEnrollment=null;});
 }
 async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
- try{const mine=generation,local=sessionLocal.id;if(action==='qr'){try{await enrollLocalPC(local);}catch{/* Local enrollment is optional for requesting a server-authorized QR. */}if(mine!==generation||sessionLocal?.id!==local||destroyed)return;}const r=await rpc('wai_conexiones',{p_sucursal:local,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
+ try{const mine=generation,local=sessionLocal.id;if(action==='qr'){try{await enrollLocalPC(local,{skipIfAuthorized:true});}catch{/* Local enrollment is optional for requesting a server-authorized QR. */}if(mine!==generation||sessionLocal?.id!==local||destroyed)return;}const r=await rpc('wai_conexiones',{p_sucursal:local,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
  finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
