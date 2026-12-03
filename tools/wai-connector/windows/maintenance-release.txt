@@ -1,1 +1,1 @@
-2026-12-03 · procesar mensajes recientes recibidos mientras WAI confirma la reconexión
+2026-12-03 · incluir e iniciar el puente local desde el instalador Windows
