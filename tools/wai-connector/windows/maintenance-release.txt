@@ -1,1 +1,1 @@
-2026-12-03 · recuperación automática ante indisponibilidad temporal y cierres sin código de transporte
+2026-12-03 · procesar mensajes recientes recibidos mientras WAI confirma la reconexión
