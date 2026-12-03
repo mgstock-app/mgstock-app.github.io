@@ -11,7 +11,7 @@ import {createPollStore} from './poll-store.mjs';
 import {loadMenuImage} from './menu-media.mjs';
 import {loadConfig,defaultConfig,protectDirectory,privateRoot} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
-import {loadLocalConfig,localRoot} from './local-config.mjs';
+import {loadLocalConfig,localRoot,startLocalStatus} from './local-config.mjs';
 import {provisionLocalBackups,decodeLocalInventory,decodeCentralInventory} from './local-backup.mjs';
 
 // Historic central launchers (including the pinned Termux starter) still work.
@@ -25,6 +25,7 @@ const arg=process.argv[2];
 const localMode=/^local:(produccion|prueba)$/.exec(arg||'');
 const configFile=resolve(arg==='produccion'?defaultConfig('produccion'):!arg||arg==='prueba'?defaultConfig('prueba'):arg);
 const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(configFile);
+if(localMode&&process.platform==='win32')startLocalStatus(config);
 if(arg==='produccion'&&config.entorno!=='produccion')throw Error('La configuración importada no es de producción.');
 const root=await protectDirectory(config.local?localRoot(config.entorno):privateRoot(config.entorno));
 const url=new URL(config.url);

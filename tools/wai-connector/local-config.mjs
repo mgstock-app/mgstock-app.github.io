@@ -1,3 +1,4 @@
+import {createServer} from 'node:http';
 import {lstat,readFile,writeFile,rename} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
@@ -26,4 +27,38 @@ export async function loadLocalConfig(e){
  const root=await protectDirectory(localRoot(e)),file=join(root,'equipo.private.json'),s=await lstat(file);
  if(!s.isFile()||s.isSymbolicLink()||(process.platform!=='win32'&&(s.mode&0o077)))throw Error('Archivo privado inválido');
  return validateLocalConfig(JSON.parse(await readFile(file,'utf8')));
+}
+
+// Already-paired Windows installs can expose read-only status through an engine update.
+export function startLocalStatus(config){
+ const production=environment(config.entorno)==='produccion';
+ const port=production?17483:17484;
+ const origin=production?'https://gestlok.com.ar':'https://gestlok-prueba.vercel.app';
+ const server=createServer({requestTimeout:5000,headersTimeout:5000},(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.headers.host!=='127.0.0.1:'+port||req.headers.origin!==origin||req.url!=='/status'){
+   res.writeHead(403).end();
+   return;
+  }
+  res.setHeader('Access-Control-Allow-Origin',origin);
+  res.setHeader('Vary','Origin');
+  if(req.method==='OPTIONS'){
+   res.setHeader('Access-Control-Allow-Methods','POST');
+   res.setHeader('Access-Control-Allow-Headers','Content-Type');
+   if(req.headers['access-control-request-private-network']==='true')res.setHeader('Access-Control-Allow-Private-Network','true');
+   res.writeHead(204).end();
+   return;
+  }
+  if(req.method!=='POST'||req.headers['content-type']!=='application/json'){
+   res.writeHead(415).end();
+   return;
+  }
+  req.resume();
+  res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
+   ok:true,paired:true,deviceId:config.deviceId,sucursal:config.sucursal
+  }));
+ });
+ // A full installer may already be serving the port. Either listener is valid.
+ server.on('error',error=>{if(error.code!=='EADDRINUSE')console.warn('[WAI] Puente local de estado no disponible.');});
+ return server.listen(port,'127.0.0.1').unref();
 }
