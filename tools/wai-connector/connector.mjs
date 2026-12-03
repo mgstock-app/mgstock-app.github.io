@@ -64,7 +64,7 @@ async function receiveAuthorizedImage(message,metadata){
 }
 function transportFor(s){
  let requestedVersion=null;
- return async({reset,revision,pairingRequested,onEvent})=>{
+ return async({reset,revision,onEvent})=>{
   const path=join(root,s.id);
   await mkdir(path,{recursive:true,mode:0o700});
   const pointer=join(path,'active-directory');
@@ -86,7 +86,8 @@ function transportFor(s){
   const initialGrants=initial?.ensayos||[];
   // Preparar el almacenamiento ANTES de abrir el socket: no perder QR, creds.update ni open mientras se espera una RPC.
   const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
-  if(pairingRequested)requestedVersion=await pairingVersion()??requestedVersion;
+  // Saved sessions also need the current Web protocol when reopening a socket.
+  requestedVersion=await pairingVersion()??requestedVersion;
   const version=requestedVersion;
   const sock=makeWASocket({auth:state,logger:pino({level:'silent'}),browser:Browsers.appropriate('Chrome'),...(version?{version:[...version]}:{}),
     markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,
