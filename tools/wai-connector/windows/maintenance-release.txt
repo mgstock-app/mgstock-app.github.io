@@ -1,1 +1,1 @@
-2026-11-30 · confirmación automática de WhatsApp después del QR y recuperación de vinculación
+2026-12-03 · publicar las correcciones de vinculación QR y recuperación de señal de WAI
