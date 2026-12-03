@@ -131,11 +131,16 @@ function transportFor(s){
   });
   // Test the authenticated WhatsApp Web transport, not only the Node process or a cached open event.
   const verify=async()=>{
-   if(ended||!verified||!sock.ws.isOpen)return false;
-   try{
-    const r=await sock.query({tag:'iq',attrs:{to:'s.whatsapp.net',type:'get',xmlns:'w:p'},content:[{tag:'ping',attrs:{}}]},4000);
-    return !ended&&verified&&sock.ws.isOpen&&r?.tag==='iq'&&r.attrs?.type==='result';
-   }catch{return false;}
+   const active=()=>!ended&&verified&&sock.ws.isOpen;
+   for(let attempt=0;attempt<2&&active();attempt++){
+    try{
+     const r=await sock.query({tag:'iq',attrs:{to:'s.whatsapp.net',type:'get',xmlns:'w:p'},content:[{tag:'ping',attrs:{}}]},4000);
+     if(active()&&r?.tag==='iq'&&r.attrs?.type==='result')return true;
+    }catch{
+     // Retry a missed reply once while the authenticated socket is still open.
+    }
+   }
+   return false;
   };
   return {close,verify,pilotTick:revision=>pilot?.tick(revision),idle:()=>!pilot||pilot.idle(),pauseForUpdate:()=>{updating=true;}};
  };
