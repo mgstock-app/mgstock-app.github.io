@@ -61,7 +61,8 @@ jobs:
           $exe = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK-WAI.exe' } else { 'GESTLOK-WAI-ENSAYO.exe' }
           $folder = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK-WAI' } else { 'GESTLOK-WAI-Ensayo' }
           $startupName = if ($env:WAI_EDICION -eq 'comercial') { 'GESTLOK WAI respaldo.lnk' } else { 'GESTLOK WAI respaldo (ensayo).lnk' }
-          $proc = Start-Process -FilePath (Resolve-Path "windows-output/$exe").Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          $proc = Start-Process -FilePath (Resolve-Path "windows-output/$exe").Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+          $proc.WaitForExit()
           if ($proc.ExitCode -ne 0) { throw "Falló instalación: $($proc.ExitCode)" }
           $dest = Join-Path $env:LOCALAPPDATA $folder
           foreach ($name in @('node.exe','GESTLOK-WAI-Respaldo.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','pair-http.mjs','pair-request.mjs','auto-update.mjs','engine-supervisor.mjs','engine-baseline.txt','local-public-config.json','edicion.json','node_modules\@whiskeysockets\baileys\package.json')) {
@@ -108,12 +109,13 @@ jobs:
           if ($target -ne (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe')) { throw "El inicio automático no apunta al lanzador: $target" }
           $menu = Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Recurse -Filter 'Vincular esta PC.lnk'
           if (-not $menu) { throw "Falta el acceso «Vincular esta PC»" }
-          # Sin vinculación: el lanzador termina sin iniciar ningún proceso.
-          $p = Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -Wait -PassThru
+          # Sin vinculación solo debe quedar un puente, incluso al reabrir el lanzador.
+          $p = Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru
+          $p.WaitForExit()
           if ($p.ExitCode -ne 0) { throw "El lanzador falló" }
           Start-Sleep -Seconds 2
           $running = @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $dest 'node.exe') })
-          if ($running.Count -ne 0) { throw "Un equipo sin vincular inició el respaldo" }
+          if ($running.Count -ne 1) { throw "Se esperaba solo el puente local; hay $($running.Count) procesos" }
           # Vinculación sin consola: el código viaja por stdin y solo vuelve un marcador.
           $out = 'no-json' | & (Join-Path $dest 'node.exe') (Join-Path $dest 'local-setup.mjs') --stdin
           if ($out -ne 'GESTLOK_PAIR_FAILED:codigo') { throw "Respuesta inesperada: $out" }
@@ -147,11 +149,11 @@ jobs:
           $count = { @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $node }).Count }
           (Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru).WaitForExit()
           Start-Sleep -Seconds 6
-          if ((& $count) -ne 2) { throw "Se esperaban supervisor y conector ocultos; hay $(& $count)" }
+          if ((& $count) -ne 3) { throw "Se esperaban puente, supervisor y conector ocultos; hay $(& $count)" }
           # Doble inicio (por ejemplo, reabrir sesión): nunca duplica el respaldo.
           (Start-Process -FilePath (Join-Path $dest 'GESTLOK-WAI-Respaldo.exe') -PassThru).WaitForExit()
           Start-Sleep -Seconds 4
-          if ((& $count) -ne 2) { throw "El respaldo quedó duplicado: $(& $count)" }
+          if ((& $count) -ne 3) { throw "El puente o el respaldo quedaron duplicados: $(& $count)" }
           # Caída abrupta del conector: el supervisor lo vuelve a levantar.
           $worker = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq $node -and $_.CommandLine -match 'local-worker' } | Select-Object -First 1
           if (-not $worker) { throw "No se encontró el conector" }
