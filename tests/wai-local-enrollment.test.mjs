@@ -13,7 +13,7 @@ function harness(device,equipos=[]){
 }
 test('new PC enrolls with private one-use code, without a UI action',async()=>{
  const {c,calls}=harness({paired:false});assert.equal(await c.enrollLocalPC('store'),true);
- assert.deepEqual(calls.map(x=>x.path||x.args.p_accion),['/status','listar','codigo','/pair']);
+ assert.deepEqual(calls.map(x=>x.path||x.args.p_accion),['listar','/status','codigo','/pair']);
  assert.equal(calls[3].payload.codigo,'P-'+'a'.repeat(64));
 });
 test('same approved PC is idempotent and never requests a new QR or code',async()=>{
@@ -28,9 +28,15 @@ test('foreign, revoked or missing local configuration cannot replace an authoris
 });
 test('logout during the probe cannot generate or redeem enrollment codes',async()=>{
  const {c,calls}=harness({paired:false});c.localPCRequest=async()=>{c.generation++;return {paired:false};};
- assert.equal(await c.enrollLocalPC('store'),false);assert.equal(calls.length,0);
+ assert.equal(await c.enrollLocalPC('store'),false);assert.deepEqual(calls.map(x=>x.args.p_accion),['listar']);
 });
 test('an absent bridge cannot generate server enrollment codes',async()=>{
  const {c,calls}=harness({});c.localPCRequest=async()=>{throw Error('offline');};
- await assert.rejects(c.enrollLocalPC('store'),/offline/);assert.equal(calls.length,0);
+ await assert.rejects(c.enrollLocalPC('store'),/offline/);assert.deepEqual(calls.map(x=>x.args.p_accion),['listar']);
+});
+
+test('automatic enrollment does not probe loopback if a Windows PC is already approved',async()=>{
+ const {c,calls}=harness({},[{id:'pc',tipo:'windows',aprobado:true}]);
+ assert.equal(await c.enrollLocalPC('store',{skipIfAuthorized:true}),'authorized');
+ assert.deepEqual(calls.map(x=>x.args.p_accion),['listar']);
 });
