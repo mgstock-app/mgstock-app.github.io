@@ -64,7 +64,7 @@ jobs:
           $proc = Start-Process -FilePath (Resolve-Path "windows-output/$exe").Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Falló instalación: $($proc.ExitCode)" }
           $dest = Join-Path $env:LOCALAPPDATA $folder
-          foreach ($name in @('node.exe','GESTLOK-WAI-Respaldo.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','auto-update.mjs','engine-supervisor.mjs','engine-baseline.txt','local-public-config.json','edicion.json','node_modules\@whiskeysockets\baileys\package.json')) {
+          foreach ($name in @('node.exe','GESTLOK-WAI-Respaldo.exe','connector.mjs','local-setup.mjs','local-config.mjs','local-service.mjs','local-worker.mjs','process-lock.mjs','pair-http.mjs','pair-request.mjs','auto-update.mjs','engine-supervisor.mjs','engine-baseline.txt','local-public-config.json','edicion.json','node_modules\@whiskeysockets\baileys\package.json')) {
             if (-not (Test-Path (Join-Path $dest $name))) { throw "Falta $name" }
           }
           foreach ($old in @('VINCULAR-WAI-LOCAL.cmd','INICIAR-WAI-LOCAL.vbs','config.private.json')) {
@@ -77,6 +77,18 @@ jobs:
           foreach ($envName in $names) {
             $props = $config.$envName.PSObject.Properties.Name
             if ($props.Count -ne 2 -or $props -notcontains 'anonKey' -or $props -notcontains 'url') { throw "Configuración no pública" }
+          }
+          foreach ($envName in $expected) {
+            $port = if ($envName -eq 'produccion') { 17483 } else { 17484 }
+            $origin = if ($envName -eq 'produccion') { 'https://gestlok.com.ar' } else { 'https://gestlok-prueba.vercel.app' }
+            $status = $null
+            for ($attempt = 0; $attempt -lt 12; $attempt++) {
+              try {
+                $status = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/status" -Method Post -Headers @{ Origin = $origin } -ContentType 'application/json' -Body '{}' -TimeoutSec 2
+                break
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            if ($status.ok -ne $true -or $status.paired -ne $false) { throw "El puente local de $envName no inició correctamente en el puerto $port" }
           }
           $check = @'
           const c=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));for(const v of Object.values(c)){const k=JSON.parse(Buffer.from(v.anonKey.split('.')[1],'base64url'));if(k.role!=='anon'||!v.url.startsWith('https://'))process.exit(3);}
