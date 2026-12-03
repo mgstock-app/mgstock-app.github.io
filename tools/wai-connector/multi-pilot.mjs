@@ -144,12 +144,15 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   working=true;const mine=epoch,snapshot=sequence;lastRevision=revision;
   try{
    const result=await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:true});
-   if(!active()||mine!==epoch)return;
-   open=result?.recepcion_entrante===true;
-   reconcile(result?.ensayos,snapshot);
+   if(!active()||mine!==epoch||!Array.isArray(result?.ensayos))return false;
+   open=result.recepcion_entrante===true;
+   reconcile(result.ensayos,snapshot);
    const batch=[...children.values()];let i=0;
    await Promise.allSettled(Array.from({length:Math.min(batch.length,8)},async()=>{while(i<batch.length&&active()&&mine===epoch)await batch[i++].worker.tick(revision);}));
-  }catch{/* Workers revalidate every control call; never send on unverified control. */}
+   return active()&&mine===epoch;
+  }catch{/* Workers revalidate every control call; never send on unverified control. */
+   return false;
+  }
   finally{working=false;}
  }
  // One bounded, inexpensive poll per connected line. Only wake workers with
