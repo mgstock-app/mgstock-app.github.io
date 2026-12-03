@@ -60,7 +60,9 @@ test('una señal local no mantiene el estado conectado si el transporte no respo
  const reports=[];
  const s=createSession({id:'probe',number:'+5491100000001',transport:async({onEvent})=>{handler=onEvent;return {verify:async()=>healthy,close:async()=>{}}},exchange:async r=>{reports.push(r);return {habilitada:true,revision:'r',orden:'reconectar',numero:'+5491100000001'}}});
  await s.tick();handler({type:'open',number:'+5491100000001'});await s.tick();assert.equal(reports.at(-1).p_estado,'conectado');
- healthy=false;await s.tick();assert.equal(reports.at(-1).p_estado,'desconectado');assert.equal(s.state(),'desconectado');
+ healthy=false;await s.tick();assert.equal(reports.at(-1).p_estado,'desconectado');assert.equal(s.state(),'conectado');
+ healthy=true;await s.tick();assert.equal(reports.at(-1).p_estado,'conectado');
+ healthy=false;await s.tick();await s.tick();assert.equal(reports.at(-1).p_estado,'desconectado');assert.equal(s.state(),'desconectado');
 });
 
 test('carga simulada: diez sesiones, 60 ciclos, caída parcial y reconexión aislada',async()=>{

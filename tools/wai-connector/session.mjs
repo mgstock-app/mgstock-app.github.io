@@ -70,10 +70,11 @@ export function createPairingVersion({lookup,now=Date.now,ttl=30*60*1000,timeout
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
 export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false,monitor=()=>{}}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
+  let missedProbes=0;
   let pairingRequested=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
-  const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;};
+  const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;missedProbes=0;};
   // QR and real open events should not wait an entire heartbeat to reach the panel.
   function publishSoon(){
     if(!immediate||closed||paused)return;
@@ -125,16 +126,21 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
     busy=true;publishPending=false;
     try{
       // A control heartbeat is not proof of a live WhatsApp connection.
+      let verified=true;
       if(state==='conectado'&&typeof socket?.verify==='function'){
         const current=epoch;
         const ok=await socket.verify().catch(()=>false);
         if(closed)return;
-        if(current===epoch&&state==='conectado'&&!ok){
-          monitor('whatsapp_signal_lost');mark('desconectado');retryAt=now()+2000;await end();
-          logger('WhatsApp no confirmó la señal; intentando recuperar la conexión.');
+        if(current===epoch&&state==='conectado'){
+          verified=ok;
+          missedProbes=ok?0:missedProbes+1;
+          if(missedProbes>=2){
+            monitor('whatsapp_signal_lost');mark('desconectado');retryAt=now()+2000;await end();
+            logger('WhatsApp no confirmó dos señales consecutivas; intentando recuperar la conexión.');
+          }
         }
       }
-      const report={p_id:id,p_revision:revision,p_estado:state==='sin_senal'?null:state,p_numero:actual,p_qr:qr&&now()-qrAt<40000?qr:null};
+      const report={p_id:id,p_revision:revision,p_estado:state==='sin_senal'?null:!verified&&state==='conectado'?'desconectado':state,p_numero:verified?actual:null,p_qr:qr&&now()-qrAt<40000?qr:null};
       if(report.p_estado==='qr'&&!report.p_qr){report.p_estado='desconectado';}
       const result=await exchange(report);
       if(closed)return;
@@ -151,7 +157,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       }else if((state==='desconectado'||state==='reconectando'&&!socket&&!connecting)&&now()>=retryAt){
         await end();await connect(false);
       }
-      if(state==='conectado'&&report.p_estado==='conectado'&&report.p_revision===revision){
+      if(verified&&state==='conectado'&&report.p_estado==='conectado'&&report.p_revision===revision){
         // The per-line transport serializes its own jobs. A slow send must not
         // block the verified heartbeat or discovery of a different line.
         const current=socket,rev=revision;
