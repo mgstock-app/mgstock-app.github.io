@@ -165,12 +165,13 @@ function transportFor(s){
   // Test the authenticated WhatsApp Web transport, not only the Node process or a cached open event.
   const verify=async()=>{
    const active=()=>!ended&&verified&&sock.ws.isOpen;
-   for(let attempt=0;attempt<2&&active();attempt++){
+   if(active()){
     try{
-     const r=await sock.query({tag:'iq',attrs:{to:'s.whatsapp.net',type:'get',xmlns:'w:p'},content:[{tag:'ping',attrs:{}}]},4000);
+     // A single request can wait for a late reply on the same socket.
+     const r=await sock.query({tag:'iq',attrs:{to:'s.whatsapp.net',type:'get',xmlns:'w:p'},content:[{tag:'ping',attrs:{}}]},12000);
      if(active()&&r?.tag==='iq'&&r.attrs?.type==='result')return true;
     }catch{
-     // Retry a missed reply once while the authenticated socket is still open.
+     // The session controller handles repeated failures and closed sockets.
     }
    }
    receptionReady=false;
