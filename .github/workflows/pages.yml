@@ -62,6 +62,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Incidente 05/12/2026: un re-run de la publicación del 05/11 volvió a subir esa
+      # versión y Munro y Torcuato perdieron Conteo, Historial y Staff del menú.
+      # Solo se publica el commit que hoy es la punta de main.
+      - name: Publicar solo la versión vigente de main
+        run: |
+          head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)
+          if [ -z "$head" ] || [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::Este run es de ${GITHUB_SHA:0:7} y main está en ${head:0:7}: no se publica una versión vieja."
+            exit 1
+          fi
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Deploy
