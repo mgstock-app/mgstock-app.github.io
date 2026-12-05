@@ -110,8 +110,12 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
           // Preserve credentials, await their save and open automatically (no new QR order).
           const paired=event.restartRequired===true&&event.retryable===true&&(state==='qr'||state==='reconectando');
           mark(paired?'reconectando':'desconectado');
-          // Auth revoked / account mismatch / replacement: never silently force a new QR.
-          retryAt=event.retryable?now()+(paired&&attempt===0?(attempt++,0):Math.min(60000,2000*2**Math.min(attempt++,5))):Infinity;
+          // Auth revoked (loggedOut) / account mismatch: never silently force a new QR.
+          // Any other close (replaced, bad session, unknown code) retries the SAME saved
+          // session by itself: 30 s, 1, 2 and then every 4 min. It never asks for a QR.
+          if(event.retryable)retryAt=now()+(paired&&attempt===0?(attempt++,0):Math.min(60000,2000*2**Math.min(attempt++,5)));
+          else if(event.loggedOut===true)retryAt=Infinity;
+          else{const delay=Math.min(300000,30000*2**Math.min(attempt++,3));retryAt=now()+delay;logger('WhatsApp cerró la conexión; nuevo intento automático con la misma sesión en '+Math.round(delay/1000)+' s.');}
           void end().catch(()=>{});
           if(paired)publishSoon();
         }
