@@ -31,15 +31,16 @@ describe('WAI · descarga del respaldo (#676)', () => {
     cy.contains('a','Android · ensayo (.apk)').should('have.attr','href','https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-ensayo/GESTLOK-WAI-ENSAYO-Android.apk');
     cy.get('a[href*="/actions/"]').should('not.exist');
     cy.contains('.wai-download-card','No es el instalador del respaldo');
-    cy.contains('a','Acceso directo (.html)');
+    cy.contains('a','Descargar acceso web (.html)');
   });
-  it('Producción sin respaldo publicado: sin enlaces rotos ni instaladores', () => {
+  it('Producción sin respaldo publicado: solo el instalador Windows publicado, sin enlaces rotos', () => {
     cy.viewport(375, 820);
     openSync('/wai/', false, win => { win.mockSinRespaldo = true; });
     cy.contains('Respaldo autónomo pendiente de publicación').should('be.visible');
-    cy.get('a[href*="releases/download"]').should('not.exist');
+    // Desde el 02/12 cada local ve siempre el instalador Windows publicado (wai-local-v1).
+    cy.contains('a','Descargar instalador Windows (.exe)').should('have.attr','href','https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-local-v1/GESTLOK-WAI.exe');
     cy.get('a[href*="/actions/"]').should('not.exist');
-    cy.contains('a','Acceso directo (.html)');
+    cy.contains('a','Descargar acceso web (.html)');
     cy.window().then(win => expect(win.document.documentElement.scrollWidth).to.be.at.most(win.innerWidth));
   });
   it('Producción: entrar autoriza esta PC y muestra QR sin códigos ni botones adicionales', () => {
