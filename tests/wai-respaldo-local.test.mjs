@@ -265,3 +265,71 @@ test('local exclusivo: migración conserva credenciales existentes y espera conf
   await raw();assert.deepEqual((await db.query('select sucursal_id,activo from gestlok_chat_private.wai_local_exclusivo')).rows,[{sucursal_id:S,activo:true}]);
  }finally{await db.close();}
 });
+
+// 05/12/2026: el central atiende siempre; la PC del local es respaldo y nunca bloquea la línea.
+async function central24(db){for(let i=0;i<2;i++)await db.exec(read('entornos/sql/wai-central-principal-24h.sql'));}
+const conectar=(db,line)=>db.query("update gestlok_chat_private.wai_sesiones set estado='conectado',senal_at=clock_timestamp(),wa_verificada_at=clock_timestamp() where habilitacion_id=$1",[line]);
+const exclusivas=async db=>(await db.query('select 1 from gestlok_chat_private.wai_local_exclusivo where activo')).rows.length;
+test('central principal 24 h: Munro apagada vuelve al central sin QR y la PC queda de respaldo',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync,auth}=await preparar();
+ try{
+  await admin();await panel(null,'habilitar');const central=(await call('wai_central_admin','preparar')).clave;
+  await anon();await call('wai_central_sync',central,C,'sincronizar_v2');
+  await auth(central,C,H,'guardar',null,null,JSON.stringify([{t:'creds',k:'session',v:'YQ=='}]));
+  await raw();await exclusive(db);
+  // Estado de producción del 05/12: la PC de Munro tomó la línea y la dejó exclusiva.
+  await ownerOf(S);const code=(await panel(S,'codigo')).codigo;
+  await anon();const pc=await call('wai_respaldo_vincular',code,token,pem,'PC MUNRO');
+  await call('wai_respaldo_provisionar',central,C,pc.id,H,envelope);
+  await sync(token,L);await call('wai_central_sync',central,C,'sincronizar_v2');await call('wai_central_sync',central,C,'ceder:'+H);
+  await sync(token,L);await raw();await conectar(db,H);await anon();await sync(token,L);
+  await raw();assert.equal(await exclusivas(db),1);
+  // La PC se apaga sin avisar: con la marca exclusiva el central no podía tomar Munro.
+  await db.exec("update gestlok_chat_private.wai_respaldo_turnos set vence_at=clock_timestamp()-interval '1 second'");
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id),[I]);
+  // Arreglo: el central toma Munro con la sesión guardada, sin QR nuevo.
+  await raw();await central24(db);assert.equal(await exclusivas(db),0);
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id).sort(),[H,I].sort());
+  assert.equal((await auth(central,C,H,'leer','creds',['session'])).valores.session,'YQ==');
+  // La PC vuelve a prender: queda de respaldo y no le saca la línea al central.
+  const back=await sync(token,R);assert.equal(back.sessions.length,0);assert.equal(back.cede_central,false);
+  const keep=await call('wai_central_sync',central,C,'sincronizar_v2');
+  assert.deepEqual(keep.sessions.map(x=>x.id).sort(),[H,I].sort());assert.deepEqual(keep.ceder,[]);
+  assert.equal(await auth(token,R,H,'leer','creds',['session']),null);
+  // Se corta el central: la PC toma solo su línea con la misma sesión y no vuelve a quedar exclusiva.
+  await raw();await db.exec("update gestlok_chat_private.wai_servidor_central set vence_at=clock_timestamp()-interval '1 second' where id");
+  await anon();assert.deepEqual((await sync(token,R)).sessions.map(x=>x.id),[H]);
+  assert.equal((await auth(token,R,H,'leer','creds',['session'])).valores.session,'YQ==');
+  assert.equal(await auth(token,R,I,'leer','creds',['session']),null);
+  await raw();await conectar(db,H);await anon();await sync(token,R);
+  await raw();assert.equal(await exclusivas(db),0);
+  // Vuelve el central: no pisa a la PC; la PC cierra, libera y el central retoma Munro.
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id),[I]);
+  const yieldBack=await sync(token,R);assert.equal(yieldBack.sessions.length,0);assert.equal(yieldBack.cede_central,true);
+  await sync(token,R,'liberar');
+  assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id).sort(),[H,I].sort());
+  assert.equal((await auth(central,C,H,'leer','creds',['session'])).valores.session,'YQ==');
+ }finally{await db.close();}
+});
+test('central principal 24 h: una PC nueva no queda exclusiva y entrega su línea al central',async()=>{
+ const {db,call,admin,ownerOf,anon,raw,panel,sync,auth}=await preparar();
+ try{
+  await exclusive(db);await central24(db);await admin();await panel(null,'habilitar');
+  await ownerOf(S);const code=(await panel(S,'codigo')).codigo;
+  await anon();await call('wai_respaldo_vincular',code,token,pem,'PC nueva');
+  await raw();assert.equal(await exclusivas(db),0);
+  // Sin central, la PC arranca sola su línea nueva.
+  await anon();const fresh=(await sync(token,L)).sessions;assert.deepEqual(fresh.map(x=>x.id),[H]);
+  await auth(token,L,H,'guardar',null,null,JSON.stringify([{t:'creds',k:'session',v:'YQ=='}]));
+  await raw();await conectar(db,H);await anon();await sync(token,L);
+  await raw();assert.equal(await exclusivas(db),0);
+  // Aparece el central: la PC entrega la línea y el central la atiende con la misma sesión.
+  await admin();const central=(await call('wai_central_admin','preparar')).clave;
+  await anon();assert.deepEqual((await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.map(x=>x.id),[I]);
+  const handoff=await sync(token,L);assert.equal(handoff.sessions.length,0);assert.equal(handoff.cede_central,true);
+  await sync(token,L,'liberar');
+  const taken=(await call('wai_central_sync',central,C,'sincronizar_v2')).sessions.find(s=>s.id===H);
+  assert.equal(taken.encryption_key,fresh[0].encryption_key);
+  assert.equal((await auth(central,C,H,'leer','creds',['session'])).valores.session,'YQ==');
+ }finally{await db.close();}
+});
