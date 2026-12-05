@@ -40,7 +40,7 @@ test('QR real de transporte temporal, rotación dirigida, nunca aceptar teléfon
 test('deshabilitar, perder control o revocar autenticación no deja sesión activa',async()=>{
  const a=fixture();await a.s.tick();a.event({type:'open',number:'+5491100000001'});
  a.net(true);await a.s.tick();assert.equal(a.s.state(),'sin_senal');assert.deepEqual(a.actions.at(-1),['close']);
- a.net(false);await a.s.tick();a.event({type:'close',retryable:false});a.advance(60000);await a.s.tick();assert.equal(a.s.state(),'desconectado');
+ a.net(false);await a.s.tick();a.event({type:'close',retryable:false,loggedOut:true});a.advance(600000);await a.s.tick();assert.equal(a.s.state(),'desconectado');
  a.command('recover','reconectar');await a.s.tick();a.event({type:'open',number:'+5491100000001'});
  a.disable();await a.s.tick();assert.equal(a.s.state(),'sin_senal');assert.deepEqual(a.actions.at(-1),['close']);
 });
@@ -75,7 +75,7 @@ test('carga simulada: diez sesiones, 60 ciclos, caída parcial y reconexión ais
   if(i===10){
    sessions[1].event({type:'close',retryable:true});
    sessions[3].net(true);
-   sessions[5].event({type:'close',retryable:false});
+   sessions[5].event({type:'close',retryable:false,loggedOut:true});
   }
   if(i===12){sessions[3].net(false);}
   sessions.forEach(v=>v.advance(1000));
@@ -210,4 +210,27 @@ test('la consulta de compatibilidad solo se solicita al pedir explícitamente QR
  await s.tick();assert.deepEqual(requests,[false]);
  revision='new';orden='qr';await s.tick();assert.deepEqual(requests,[false,true]);
  revision='force';orden='qr_forzado';await s.tick();assert.deepEqual(requests,[false,true,true]);
+});
+
+test('un cierre no transitorio (reemplazo, sesión dañada, código desconocido) se reintenta solo, sin QR ni botón',async()=>{
+ const a=fixture(),b=fixture('+5491100000002','b');
+ await Promise.all([a.s.tick(),b.s.tick()]);
+ a.event({type:'open',number:'+5491100000001'});b.event({type:'open',number:'+5491100000002'});
+ await Promise.all([a.s.tick(),b.s.tick()]);
+ // Incidente del 05/12: los dos locales quedaron «desconectado» hasta tocar «reconectar».
+ a.event({type:'close',retryable:false});b.event({type:'close',retryable:false});
+ await Promise.all([a.s.tick(),b.s.tick()]);assert.equal(a.s.state(),'desconectado');
+ a.advance(29000);b.advance(29000);await Promise.all([a.s.tick(),b.s.tick()]);
+ assert.deepEqual(a.actions,[['start',false],['close']]);
+ a.advance(1000);b.advance(1000);await Promise.all([a.s.tick(),b.s.tick()]);
+ assert.deepEqual(a.actions,[['start',false],['close'],['start',false]]);assert.deepEqual(b.actions.at(-1),['start',false]);
+ a.event({type:'open',number:'+5491100000001'});await a.s.tick();assert.equal(a.reports.at(-1).p_estado,'conectado');
+ // Si vuelve a fallar sin abrir, espera más (1 min) y sigue sin pedir QR.
+ b.event({type:'close',retryable:false});await b.s.tick();
+ b.advance(59000);await b.s.tick();assert.equal(b.actions.filter(x=>x[0]==='start').length,2);
+ b.advance(1000);await b.s.tick();assert.deepEqual(b.actions.at(-1),['start',false]);
+ // Autenticación revocada en el teléfono: no reintenta ni genera QR por su cuenta.
+ const c=fixture('+5491100000003','c');await c.s.tick();c.event({type:'open',number:'+5491100000003'});await c.s.tick();
+ c.event({type:'close',retryable:false,loggedOut:true});c.advance(3600000);await c.s.tick();
+ assert.equal(c.s.state(),'desconectado');assert.equal(c.actions.filter(x=>x[0]==='start').length,1);
 });

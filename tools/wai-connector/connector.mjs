@@ -159,7 +159,7 @@ function transportFor(s){
       const transientStatus=[DisconnectReason.connectionClosed,DisconnectReason.connectionLost,
         DisconnectReason.timedOut,DisconnectReason.restartRequired,503].includes(status);
       const retryable=transientStatus||(status==null&&state.creds.registered===true);
-      onEvent({type:'close',retryable,restartRequired:status===DisconnectReason.restartRequired});void close().catch(()=>{});
+      onEvent({type:'close',retryable,restartRequired:status===DisconnectReason.restartRequired,loggedOut:status===DisconnectReason.loggedOut});void close().catch(()=>{});
     }
   });
   // Test the authenticated WhatsApp Web transport, not only the Node process or a cached open event.
