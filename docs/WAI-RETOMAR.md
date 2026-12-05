@@ -193,3 +193,15 @@ La descarga quedó corregida y publicada con #679. Los instaladores autónomos e
 - El instalador inicia el puente al ingresar a Windows y abre WAI al finalizar. Se mantiene el supervisor del motor, los bloqueos contra duplicados y la recuperación automática.
 - SQL en orden: `wai-local-exclusivo.sql`, `wai-local-recepcion.sql`. Nuevas líneas sin credenciales/señal empiezan locales; las sesiones anteriores solo pasan a exclusivas tras señal y WhatsApp verificados desde la PC autorizada. No se borran credenciales ni se cambia la clave de cifrado. Una sucursal exclusiva no vuelve al central ni Android al apagar la PC. Supabase sigue almacenando configuración y estado.
 - QA: tests de puente, alta, aislamiento y regresiones WAI; `qa/wai/flujo-local-exclusivo.sql` en Prueba, con reversión completa. La confirmación física en Windows y el escaneo de una línea de ensayo deben distinguirse de las pruebas automatizadas: no se escanearon Munro/Torcuato ni se enviaron mensajes reales.
+
+## Central principal 24 h · incidente Munro (05/12/2026)
+- **Incidente:** Munro figuraba «Sin señal» desde el 04/12 23:58 aunque la central estaba activa. Desde #732 la PC del local tomaba su línea y la base la marcaba «exclusiva» (`wai_local_exclusivo.activo=true`). Con esa marca el servidor central no podía volver a tomarla: cuando la PC de Munro se apagaba o perdía internet, nadie atendía la línea y «Vincular / revisar QR» desde la central no hacía nada. Torcuato no tenía la marca y lo atiende la central sin cortes.
+- **Regla vigente (acordada con la dueña el 29/11 y confirmada el 05/12):** el servidor central atiende todas las líneas, las 24 h. La PC de cada local (y el Android, si está habilitado) queda de respaldo: toma **solo su propia línea** cuando el central deja de dar señal por más de 45 s. Cuando el central vuelve, la PC cierra, libera el turno y el central retoma la línea con la misma sesión, sin QR.
+- **SQL:** `entornos/sql/wai-central-principal-24h.sql`, idempotente, aplicado en Prueba y en producción el 05/12 con el OK de la dueña. Hace tres cosas:
+  - En `gestlok_chat_wai_respaldo_sync`, la PC Windows espera mientras el central tiene señal, igual que Android.
+  - Ni la sincronización ni `gestlok_chat_wai_respaldo_vincular` vuelven a activar `wai_local_exclusivo`.
+  - Pone todas las marcas en `false`.
+  - No borra credenciales, sesiones, historial ni equipos.
+- **Pruebas:** dos casos nuevos en `tests/wai-respaldo-local.test.mjs` (Munro apagada → central sin QR → PC en espera → central caído → PC → central de vuelta; PC nueva sin exclusividad). QA real con deshacer en Prueba: `qa/wai/flujo-central-principal-24h.sql` (reemplaza a `flujo-local-exclusivo.sql`).
+- **No volver a activar** la exclusividad por PC sin pedido explícito de la dueña: deja al local sin atención cuando su PC se apaga.
+- **PC de Munro:** su programa no da señal desde el 04/12 23:58, aunque la PC esté prendida. El inicio automático depende de que alguien inicie sesión en Windows. Para que vuelva a quedar de respaldo: Inicio → GESTLOK WAI → «Estado del respaldo» → «Iniciar ahora».

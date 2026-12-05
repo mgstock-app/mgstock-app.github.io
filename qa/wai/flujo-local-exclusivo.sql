@@ -1,3 +1,5 @@
+-- REEMPLAZADO el 05/12/2026 por qa/wai/flujo-central-principal-24h.sql: la marca «PC exclusiva»
+-- se retiró (entornos/sql/wai-central-principal-24h.sql) y este QA ya no corresponde.
 -- Solo Prueba/Testing. El alta, los códigos y equipos ficticios se revierten.
 do $qa$
 declare admin_id uuid; admin_email text; root uuid; source uuid; u uuid:=gen_random_uuid(); alias text:='qa-pc-'||substr(replace(gen_random_uuid()::text,'-',''),1,10); r jsonb; s uuid; t uuid; code text; replacement text; device uuid; preexisting uuid[]; inventory jsonb; line uuid; first_key text; inst uuid:=gen_random_uuid(); second_inst uuid:=gen_random_uuid();
