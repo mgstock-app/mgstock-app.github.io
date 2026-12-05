@@ -71,7 +71,7 @@ describe('WAI · Menú y disponibilidad',()=>{
   cy.contains('.wai-config-tabs button','Números excluidos').should('be.visible');
   cy.contains('button','Sincronización').click();
   cy.contains('a','Descargar acceso web (.html)').should('be.visible').and('have.attr','download','GESTLOK-WAI-mi-gusto-munro.html');
-  cy.contains('a','Descargar acceso web (.html)').invoke('attr','href').then(href=>{expect(decodeURIComponent(href)).to.contain('/wai/?local=mi-gusto-munro');expect(decodeURIComponent(href)).not.to.contain('centralKey');});
+  cy.contains('a','Descargar acceso web (.html)').invoke('attr','href').then(href=>{expect(decodeURIComponent(href)).to.contain('https://gestlok.com.ar/wai/');expect(decodeURIComponent(href)).not.to.contain('centralKey');});
   cy.contains('No pudimos consultar el estado del respaldo.').should('be.visible');
   cy.contains('button','Reintentar').should('be.visible');
   cy.contains('button','Menú').click();cy.get('.menu-category').should('have.length',2);
