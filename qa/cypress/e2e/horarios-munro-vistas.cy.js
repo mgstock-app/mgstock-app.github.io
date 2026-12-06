@@ -5,7 +5,7 @@ const token="eyJhbGciOiJIUzI1NiJ9."+btoa(JSON.stringify({sub:user.id,exp:Math.fl
 const SEMANA="2026-11-09";
 const personas=()=>Array.from({length:8},(_,i)=>({id:i+1,nombre:"",modalidad:i<3?"turno":"hora",estado:"activo"}));
 const tabla=(value)=>({values:[["Colaborador","Lunes"],["Persona ficticia",value]],backgrounds:[["#1e2f52","#1e2f52"],["#ffffff","#ffffff"]],colors:[["#ffffff","#ffffff"],["#222222","#222222"]],headerRows:1,merges:[]});
-function iniciar({editable=true,precargados=[],diasFeriados=[]}={}){
+function iniciar({editable=true,precargados=[],diasFeriados=[],antesDeGuardar=()=>null,demoraGuardado=0}={}){
  let empleados=personas().map(p=>{const origen=precargados.find(r=>r.id===p.id);return {...p,nombre:origen?.nombre||"",estado:origen?.estado||p.estado,inactivo_desde:origen?.inactivo_desde||null};});
  let registros=[...precargados],ultimo=null,feriados=[...diasFeriados],feriadosVersion=feriados.length?1:0;
  let cierres=[],archivo=[],cierreEnviado=null;
@@ -47,13 +47,15 @@ function iniciar({editable=true,precargados=[],diasFeriados=[]}={}){
    }
    if(path.includes("/rpc/rm_munro_horarios_guardar")){
    ultimo=req.body;
+   const fallo=antesDeGuardar(req.body);
+   if(fallo)return req.reply({statusCode:503,body:{message:fallo}});
    const i=empleados.findIndex(x=>x.id===req.body.p_persona);
    empleados[i]={...empleados[i],nombre:req.body.p_nombre,estado:req.body.p_estado,
      inactivo_desde:req.body.p_estado==="inactivo"?req.body.p_datos?.[SEMANA]?.inactivo_desde:null};
    const registro={id:req.body.p_persona,semana:req.body.p_semana,datos:req.body.p_datos,nombre:req.body.p_nombre,
      modalidad:empleados[i].modalidad,version:(registros.find(x=>x.id===req.body.p_persona)?.version||0)+1};
    registros=[...registros.filter(x=>x.id!==registro.id),registro];
-   return req.reply({ok:true,version:registro.version,id:registro.id});
+   return req.reply({delay:demoraGuardado,body:{ok:true,version:registro.version,id:registro.id}});
   }
   if(path.includes("/rpc/rm_munro_horarios_agregar")){
    const nuevo={id:empleados.length+1,nombre:req.body.p_nombre,modalidad:"hora",estado:"activo"};
@@ -73,18 +75,62 @@ function iniciar({editable=true,precargados=[],diasFeriados=[]}={}){
 }
 describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
  Cypress.on("uncaught:exception",e=>e.message.includes("Minified React error #418")?false:undefined);
- it("semana abierta: sin Modificar ni Guardar, edición directa de todo el personal",()=>{
+ it("semana abierta: edición directa y Guardar manual para todo el personal",()=>{
   cy.viewport(1320,900);const ultimo=iniciar({precargados:[
    {id:1,nombre:"Lucía",modalidad:"turno",version:1,semana:SEMANA,datos:{}},
    {id:4,nombre:"Julieta",modalidad:"hora",version:1,semana:SEMANA,datos:{}}
   ]});
   cy.contains("button","Modificar").should("not.exist");
-  cy.contains("button","Guardar ahora").should("not.exist");
+  cy.get(".mhs-guardar").should("be.visible").and("be.enabled");
   cy.get(".mhs-tabla tbody tr").eq(0).find('input[type="time"]').first().should("be.enabled").type("09:00");
   cy.get(".mhs-tabla tbody tr").eq(3).find('input[type="time"]').first().should("be.enabled");
   cy.get(".mhs-guardado-flotante",{timeout:15000}).should("contain.text","Guardado automáticamente");
   cy.wrap(null).should(()=>expect(ultimo().p_persona).to.eq(1));
   cy.get(".mhs-tabla tbody tr").eq(0).find('input[type="time"]').first().should("be.enabled");
+ });
+ it("Guardar confirma el servidor y conserva los horarios al volver a abrir la semana",()=>{
+  cy.viewport(1320,900);
+  const ultimo=iniciar({precargados:[{id:1,nombre:"Lucía",modalidad:"turno",version:1,semana:SEMANA,datos:{}}]});
+  cy.get(".mhs-tabla tbody tr").first().find('input[type="time"]').first().type("09:00");
+  cy.get(".mhs-guardar").click();
+  cy.get(".mhs-guardado-flotante").should("contain.text","Guardado exitoso");
+  cy.wrap(null).should(()=>expect(ultimo().p_datos[SEMANA].tm_e).to.eq("09:00"));
+  cy.get('button[aria-label="Semana anterior"]').click();
+  cy.get(".mhs-semana").should("contain.text","02/11 al 08/11");
+  cy.get('button[aria-label="Semana siguiente"]').click();
+  cy.get(".mhs-tabla tbody tr").first().find('input[type="time"]').first().should("have.value","09:00");
+ });
+ it("Guardar no informa éxito si el servidor falla y permite reintentar sin perder datos",()=>{
+  cy.viewport(1320,900);
+  let fallo=true;
+  const ultimo=iniciar({precargados:[{id:1,nombre:"Lucía",modalidad:"turno",version:1,semana:SEMANA,datos:{}}],
+    antesDeGuardar:()=>fallo?"Conexión interrumpida":null});
+  cy.get(".mhs-tabla tbody tr").first().find('input[type="time"]').first().type("09:00");
+  cy.get(".mhs-guardar").click();
+  cy.get(".mhs-guardado-flotante--error").should("contain.text","Cambios sin guardar").and("not.contain.text","Guardado exitoso");
+  cy.get(".mhs-tabla tbody tr").first().find('input[type="time"]').first().should("have.value","09:00");
+  cy.then(()=>{fallo=false;});
+  cy.get(".mhs-guardar").click();
+  cy.get(".mhs-guardado-flotante").should("contain.text","Guardado exitoso");
+  cy.wrap(null).should(()=>expect(ultimo().p_datos[SEMANA].tm_e).to.eq("09:00"));
+ });
+ it("una edición posterior de otro colaborador no se pierde durante el guardado",()=>{
+  cy.viewport(1320,900);
+  const ultimo=iniciar({precargados:[
+   {id:1,nombre:"Lucía",modalidad:"turno",version:1,semana:SEMANA,datos:{}},
+   {id:2,nombre:"Julia",modalidad:"turno",version:1,semana:SEMANA,datos:{}}
+  ],demoraGuardado:2000});
+  cy.get(".mhs-tabla tbody tr").eq(0).find('input[type="time"]').first().type("09:00");
+  cy.get(".mhs-tabla tbody tr").eq(1).find('input[type="time"]').first().type("10:00");
+  cy.get(".mhs-guardar").click();
+  cy.get(".mhs-guardar").should("be.disabled");
+  cy.get(".mhs-tabla tbody tr").eq(1).find('input[type="time"]').eq(1).type("14:00");
+  cy.get(".mhs-guardado-flotante",{timeout:15000}).should("contain.text","Guardado exitoso");
+  cy.wrap(null).should(()=>{
+   expect(ultimo().p_persona).to.eq(2);
+   expect(ultimo().p_datos[SEMANA].tm_e).to.eq("10:00");
+   expect(ultimo().p_datos[SEMANA].tm_s).to.eq("14:00");
+  });
  });
  it("resumen de la semana abierta: OFF editable sin Modificar",()=>{
   cy.viewport(1320,900);const ultimo=iniciar({precargados:[
@@ -405,6 +451,7 @@ describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
   cy.viewport(1320,900);iniciar({editable:false});
   cy.contains("button","Modificar").should("not.exist");
   cy.contains("button","Agregar colaborador por hora").should("not.exist");
+  cy.get(".mhs-guardar").should("not.exist");
   cy.get(".mhs-tabla input[type=time]").first().should("be.disabled");
  });
  it("mantiene siete días visibles con diseño compacto y sin scroll vertical anidado",()=>{

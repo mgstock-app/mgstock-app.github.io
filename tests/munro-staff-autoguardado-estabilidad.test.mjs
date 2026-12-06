@@ -6,10 +6,10 @@ const read=path=>fs.readFileSync(new URL("../"+path,import.meta.url),"utf8");
 const ui=read("modules/empleados/components/schedules/MunroWeeklySchedule.tsx");
 const css=read("modules/empleados/components/schedules/munro-weekly-matrix.css");
 
-test("Semana abierta editable automáticamente, sin Modificar, Listo ni Guardar",()=>{
+test("Semana abierta editable automáticamente y con Guardar manual, sin Modificar ni Listo",()=>{
  assert.match(ui,/const editarPersona=\(id:number\)=>puedeEditar&&\(!semanaCerrada\|\|\(editando&&personaEnEdicion===id\)\)/);
  assert.match(ui,/if\(!puedeEditar\|\|!semanaCerrada\)return null;/);
- assert.doesNotMatch(ui,/Guardar ahora|<Save size/); // 'Listo' permanece únicamente en historial finalizado.
+ assert.match(ui,/className="mhs-primario mhs-guardar"[\s\S]*?onClick=\{\(\)=>void guardar\(true\)\}/); // Listo permanece únicamente en historial finalizado.
  assert.match(ui,/if\(!editarPersona\(id\)\)return;/);
  assert.match(ui,/if\(!puedeEditar\|\|\(semanaCerrada&&!editando\)\|\|guardadoEnCurso\.current\)return;/);
  assert.match(ui,/void guardar\(\);/);
@@ -29,4 +29,18 @@ test("Semana finalizada conserva botón Modificar y correcciones con auditoría"
  assert.match(ui,/onClick=\{\(\)=>empezarEdicionPersona\(f\.id\)\}/);
  assert.match(ui,/rm_munro_horarios_corregir_cierre/);
  assert.match(ui,/p_motivo:"Corrección de carga en semana finalizada"/);
+});
+
+test("Guardar conserva pendientes ante errores o cambios durante otro RPC",()=>{
+ const captura=ui.indexOf("const revisionesEnviadas={...revisiones.current}");
+ const envio=ui.indexOf("const resultado=semanaCerrada");
+ assert.ok(captura>=0&&captura<envio);
+ assert.match(ui,/const revision=revisionesEnviadas\[f.id\]\|\|0/);
+ assert.match(ui,/if\(revisiones.current\[f.id\]!==revision\)continue/);
+ assert.match(ui,/resultado.id!==f.id/);
+ assert.match(ui,/resultado.version<f.version/);
+ assert.match(ui,/setPendientes\(actual=>revisiones.current\[f.id\]===revision\?actual.filter/);
+ assert.match(ui,/else if\(!primerError&&objetivos.every/);
+ assert.match(ui,/Guardado exitoso/);
+ assert.match(ui,/Cambios sin guardar/);
 });
