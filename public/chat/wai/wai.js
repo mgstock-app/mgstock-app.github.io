@@ -1212,20 +1212,25 @@ async function manualConnectionRefresh(){
  connectionManualBusy=false;connectionFeedback=ok?'Estado consultado · '+time(Date.now()):'No se pudo consultar. Reintentando automáticamente.';
  showNotice(connectionReadError||!connectionKnown||boardError);paintConnectionRefresh();
 }
-function connectionNotice(cls,message,live=false){
- const sig=JSON.stringify([cls,message,live,connectionManualBusy,connectionBusy,connectionFeedback]);
+function connectionNotice(cls,message,live=false,warningId=null){
+ const sig=JSON.stringify([cls,message,live,warningId,connectionManualBusy,connectionBusy,connectionFeedback]);
  if(notice.dataset.connectionSig===sig&&notice.querySelector('[data-refresh-wai-connection]'))return;
  notice.dataset.connectionSig=sig;notice.className=cls;
- notice.replaceChildren(...(live?[node('span',{class:'status-dot'}),node('strong',{},message)]:[node('span',{},message)]),connectionRefreshTools());
+ notice.replaceChildren(...(live?[node('span',{class:'status-dot'}),node('strong',{},message)]:[node('span',{},message)]),...(warningId?[button('Revisar conversación',()=>selection(warningId),'btn',{'data-review-wai-sync':'','aria-label':'Revisar conversación con incidencia'})]:[]),connectionRefreshTools());
 }
 function showNotice(error){
  if(error){connectionNotice('notice bad',boardError&&connectionKnown&&!connectionReadError?'No se pudo actualizar la bandeja. La vinculación de WhatsApp se comprueba por separado. '+(rows.some(r=>r.habilitada&&r.estado==='conectado'&&r.wa_verificada_at)?'WhatsApp vinculado y verificado. ':'WhatsApp sin señal verificada. ')+'No se pueden enviar respuestas desde este panel.':'Sin acceso o sin señal verificable. No se pueden enviar respuestas.');return;}
  if(selected&&pendingUnknown.has(selected)){connectionNotice('notice bad','Verificando una respuesta incierta. No la repitas hasta comprobar el estado.');return;}
  const disconnected=rows.filter(r=>r.habilitada&&r.estado!=='conectado');
  if(disconnected.length){const waiting=disconnected.some(r=>['qr','reconectando','verificando'].includes(r.estado));connectionNotice('notice bad','⚠ WhatsApp sin señal verificada en '+disconnected.length+' número(s). '+(waiting?'Si ya escaneaste el QR, esperá la confirmación automática. No vuelvas a escanear mientras se confirma.':'Revisá Vincular; pueden quedar mensajes o selecciones sin sincronizar.'));return;}
- const warning=chats.filter(c=>c.alerta_sync&&c.alerta_sync_at).sort((a,b)=>Date.parse(b.alerta_sync_at)-Date.parse(a.alerta_sync_at))[0];
- if(warning){connectionNotice('notice bad','⚠ Incidencia de sincronización a las '+time(warning.alerta_sync_at)+'. '+(warning.alerta_sync.startsWith('voto_')?'Una selección de WhatsApp no pudo registrarse. Pedile al cliente que escriba su respuesta.':'Se detectó un problema al sincronizar mensajes. Revisá el chat y la conexión.'));return;}
- const live=rows.filter(r=>r.estado==='conectado').length;
+ const live=rows.filter(r=>r.habilitada&&r.estado==='conectado').length;
+ const warnings=chats.filter(c=>c.alerta_sync&&c.alerta_sync_at).sort((a,b)=>Date.parse(b.alerta_sync_at)-Date.parse(a.alerta_sync_at));
+ const warning=warnings[0];
+ if(warning){
+  const when=new Date(warning.alerta_sync_at).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' '+time(warning.alerta_sync_at);
+  const status=live?'WhatsApp conectado · ':'WhatsApp sin señal comprobada · ';
+  connectionNotice('notice bad',status+'Incidencia de sincronización pendiente de revisar ('+warnings.length+'). Última incidencia: '+when+'. '+(warning.alerta_sync.startsWith('voto_')?'Una selección de WhatsApp no pudo registrarse. Pedile al cliente que escriba su respuesta.':'Revisá la conversación afectada; una incidencia registrada no significa que WhatsApp esté desconectado ahora.'),false,warning.id);return;
+ }
  const label=live?live+' número(s) con señal de WhatsApp comprobada':rows.length?rows.map(r=>labels[r.estado]||'Estado no verificado').join(' · '):'Sin número autorizado';
  connectionNotice('notice'+(live?' good':''),label+' · '+(portal.piloto_disponible?(trialEnvironment()?'Bandeja de prueba · atención asistida y manual':'Atención asistida y manual'):'Mensajería todavía no habilitada'),!!live);
 }
@@ -2053,7 +2058,7 @@ function renderConnection(){
   if(['sin_senal','sin_conector'].includes(r.estado))box.append(node('p',{class:'hint'},'Para generar el QR, la PC Windows autorizada de este local o el servidor central de respaldo debe estar en línea. Si acabás de guardar el número y aceptar la vinculación, esperá unos segundos. Si no hay señal, revisá Sincronización y descarga.'));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&!r.preparada)box.append(button('Preparar y descargar configuración',()=>void prepareTrial(r),'btn primary',{disabled:connectionBusy}));
   if(trialEnvironment()&&portal.administradora&&r.habilitada&&!r.centralizada&&r.preparada&&r.estado==='sin_senal')box.append(button('Reemplazar configuración privada',()=>void prepareTrial(r,true),'btn',{disabled:connectionBusy}));
-  if(r.centralizada)box.append(node('p',{class:'hint'},'La PC Windows autorizada del local tiene prioridad. El servidor central actúa como respaldo; una sesión anterior puede necesitar su clave de sesión para transferirse sin volver a escanear el QR.'));
+  if(r.centralizada)box.append(node('p',{class:'hint'},'El servidor central tiene prioridad. La PC Windows autorizada del local actúa como respaldo si el central pierde señal; una sesión anterior puede necesitar su clave de sesión para transferirse sin volver a escanear el QR.'));
   if(trialEnvironment()&&portal.administradora&&portal.piloto_disponible&&r.centralizada&&r.habilitada&&(r.estado==='conectado'||r.recepcion_prueba)){
    box.append(node('p',{class:'hint'},r.recepcion_prueba?'Recepción automática de mensajes entrantes de ensayo activa. Se respetan las exclusiones del local.':'Recepción automática desactivada. Podés probar clientes entrantes sin autorizar cada contacto.'));
    box.append(button(r.recepcion_prueba?'Pausar recepción automática':'Activar recepción entrante (Prueba)',()=>void toggleInbound(r),'btn '+(r.recepcion_prueba?'':'primary'),{disabled:connectionBusy}));
