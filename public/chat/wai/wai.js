@@ -1229,7 +1229,7 @@ function showNotice(error){
  if(warning){
   const when=new Date(warning.alerta_sync_at).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' '+time(warning.alerta_sync_at);
   const status=live?'WhatsApp conectado · ':'WhatsApp sin señal comprobada · ';
-  connectionNotice('notice bad',status+'Incidencia de sincronización pendiente de revisar ('+warnings.length+'). Última incidencia: '+when+'. '+(warning.alerta_sync.startsWith('voto_')?'Una selección de WhatsApp no pudo registrarse. Pedile al cliente que escriba su respuesta.':'Revisá la conversación afectada; una incidencia registrada no significa que WhatsApp esté desconectado ahora.'),false,warning.id);return;
+  connectionNotice(live?'notice':'notice bad',status+'Incidencia de sincronización pendiente de revisar ('+warnings.length+'). Última incidencia: '+when+'. '+(warning.alerta_sync.startsWith('voto_')?'Una selección de WhatsApp no pudo registrarse. Pedile al cliente que escriba su respuesta.':'Revisá la conversación afectada; una incidencia registrada no significa que WhatsApp esté desconectado ahora.'),false,warning.id);return;
  }
  const label=live?live+' número(s) con señal de WhatsApp comprobada':rows.length?rows.map(r=>labels[r.estado]||'Estado no verificado').join(' · '):'Sin número autorizado';
  connectionNotice('notice'+(live?' good':''),label+' · '+(portal.piloto_disponible?(trialEnvironment()?'Bandeja de prueba · atención asistida y manual':'Atención asistida y manual'):'Mensajería todavía no habilitada'),!!live);
