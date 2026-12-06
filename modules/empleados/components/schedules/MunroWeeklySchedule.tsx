@@ -240,15 +240,15 @@ export function MunroWeeklySchedule(){
     if(revisiones.current[f.id]!==revision)continue;
     try{
      const resultado=semanaCerrada
-       ?await rpc<{ok:boolean;version:number;id:number;sin_cambios?:boolean}>("rm_munro_horarios_corregir_cierre",{
+       ?await rpc<{ok:boolean;version:number;id:number}>("rm_munro_horarios_corregir_cierre",{
         p_persona:f.id,p_semana:semana,p_datos:f.datos,p_version:f.version,
         p_motivo:"Corrección de carga en semana finalizada"
        })
-       :await rpc<{ok:boolean;version:number;id:number;sin_cambios?:boolean}>("rm_munro_horarios_guardar",{
+       :await rpc<{ok:boolean;version:number;id:number}>("rm_munro_horarios_guardar",{
         p_persona:f.id,p_semana:semana,p_nombre:f.nombre,
         p_estado:f.estado,p_datos:f.datos,p_version:f.version
        });
-     if(!resultado?.ok||resultado.id!==f.id||!Number.isInteger(resultado.version)||(resultado.version<f.version||(resultado.version===f.version&&resultado.sin_cambios!==true)))throw new Error("No se confirmó el guardado.");
+     if(!resultado?.ok||resultado.id!==f.id||!Number.isInteger(resultado.version)||resultado.version<f.version)throw new Error("No se confirmó el guardado.");
      setFilas(actual=>actual.map(fila=>fila.id===f.id?{...fila,version:resultado.version}:fila));
      // Si siguieron escribiendo mientras guardaba, la nueva edición sigue pendiente.
      setPendientes(actual=>revisiones.current[f.id]===revision?actual.filter(id=>id!==f.id):actual);
