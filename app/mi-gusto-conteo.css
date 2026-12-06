@@ -2230,3 +2230,32 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
 
 
 @media print{.gcm-count-screen.is-category-nav-collapsed .gcm-mode-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* El menú y su acceso no dependen del scroll interno de la planilla.
+   Reservar el espacio original evita saltos al pasar a posición fija. */
+.gcm-count-screen .gcm-mode-slot{
+ display:flow-root;min-width:0;min-height:var(--gcm-mode-height,0px);
+}
+.gcm-count-screen .gcm-mode-slot .gcm-mode-nav{margin-bottom:10px}
+.gcm-count-screen .gcm-category-slot{align-self:stretch;min-width:0}
+.gcm-count-screen.is-category-nav-collapsed .gcm-category-slot{display:none!important}
+@media screen{
+ .gcm-count-screen.is-category-mode-pinned .gcm-mode-nav{
+  position:fixed!important;top:var(--gcm-mode-top)!important;
+  left:var(--gcm-mode-left)!important;width:var(--gcm-mode-width)!important;
+  margin:0!important;z-index:19;
+ }
+ .gcm-count-screen .gcm-category-nav,
+ .gcm-count-screen .gcm-expiry-ruler{top:var(--gcm-ruler-top)!important}
+}
+@media screen and (min-width:350px){
+ .gcm-count-screen.is-category-nav-pinned:not(.is-category-nav-collapsed) .gcm-category-nav{
+  position:fixed!important;top:var(--gcm-ruler-top)!important;
+  left:var(--gcm-category-left)!important;width:var(--gcm-category-width)!important;
+  max-height:calc(100dvh - var(--gcm-ruler-top) - 72px - env(safe-area-inset-bottom,0px))!important;
+  min-height:0;
+ }
+}
+@media screen and (max-width:349px){
+ .gcm-count-screen .gcm-category-slot{display:contents}
+}

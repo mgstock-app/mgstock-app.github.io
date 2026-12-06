@@ -52,7 +52,7 @@ function marks(value){
 }
 let api=null,snapshot=null,day=arDay(),shift='manana_entrada',activeVto='1',historyRecord=null,loading=false,error='',busy=false,finishing=false,opened=new Set(['EMPANADAS']),generation=0;
 let recoveringFromDay=null; // Solo aviso contextual al recuperar una noche pasada.
-let categoriasPlegadas=false;
+let categoriasPlegadas=false,categoriasAbiertasMovil=false;
 let ownerCatalogMode=false; // La dueña administra presentaciones sin modificar el conteo activo. // Preferencia visual del local durante la sesión.
 let historyMode=false,historyMonth=arDay().slice(0,7),historyRows=[],historyExpanded=null,historyLoading=false,historyError='',historyToken=0,autoResumeTurn=true,lastClosedDay=null,historyPreviewUrl='',historyPreviewError='';
 let historyEditMode=false,historyEditKind='total',historyEditProduct='',historyEditVto=1;
@@ -141,7 +141,7 @@ function reset(){
  ++generation;++historyToken;
  morning()?.clear();
  snapshot=null;day=arDay();shift='manana_entrada';activeVto='1';historyRecord=null;
- loading=false;busy=false;finishing=false;error='';queues.clear();pendingDrafts.clear();pendingStore='';opened=new Set(['EMPANADAS']);categoriasPlegadas=false;
+ loading=false;busy=false;finishing=false;error='';queues.clear();pendingDrafts.clear();pendingStore='';opened=new Set(['EMPANADAS']);categoriasPlegadas=false;categoriasAbiertasMovil=false;
  historyMode=false;ownerCatalogMode=false;recoveringFromDay=null;historyMonth=arDay().slice(0,7);historyRows=[];historyExpanded=null;historyLoading=false;historyError='';autoResumeTurn=true;lastClosedDay=null;historyPreviewUrl='';historyPreviewError='';clearHistoryEditor();
 }
 async function rpc(name,args){
@@ -220,7 +220,7 @@ function conteoHistorialNav(mode){
  '<button type="button" data-gcm-history-exit'+(mode==='conteo'?' class="is-active" aria-current="page"':'')+'>Conteo</button>'+
  '<button type="button" data-gcm-history-open'+(mode==='historial'?' class="is-active" aria-current="page"':'')+'>Historial</button>'+
  // El acceso plegado pertenece a las pestañas fijas (no al encabezado de la tabla).
- (mode==='conteo'&&snapshot?'<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="false" aria-controls="gcm-category-nav" aria-label="Mostrar categorías">Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span></button>':'')+
+ (mode==='conteo'&&snapshot?'<button type="button" class="gcm-category-toggle" data-gcm-category-toggle aria-expanded="'+(categoriasAbiertasMovil&&!categoriasPlegadas)+'" aria-controls="gcm-category-nav" aria-label="'+(categoriasAbiertasMovil&&!categoriasPlegadas?'Ocultar categorías':'Mostrar categorías')+'">Categorías <span class="gcm-category-chevron" aria-hidden="true">'+(categoriasAbiertasMovil&&!categoriasPlegadas?'▾':'▸')+'</span></button>':'')+
  '</nav>';
 }
 function historyListView(){
@@ -860,9 +860,31 @@ function selectCategoryButton(root,name){
   if(active)btn.setAttribute('aria-current','true');else btn.removeAttribute('aria-current');
  });
 }
+// Sticky puede quedar atrapado por contenedores de la app/tablet. Los espacios
+// reservados mantienen las columnas y la posición de la planilla al fijarlos.
+function updateCategoryDock(root){
+ const modeSlot=root.querySelector?.('.gcm-mode-slot');
+ const nav=root.querySelector?.('.gcm-mode-nav');
+ const categorySlot=root.querySelector?.('.gcm-category-slot');
+ if(!modeSlot||!nav||!categorySlot||!root.style)return;
+ const mode=modeSlot.getBoundingClientRect(),bar=nav.getBoundingClientRect();
+ const screenWidth=window.innerWidth||document.documentElement?.clientWidth||1024;
+ const headerBottom=document.querySelector?.('#app .top')?.getBoundingClientRect?.().bottom||0;
+ const top=Math.max(screenWidth<900?73:70,headerBottom);
+ const rulerTop=top+bar.height;
+ const px=(name,value)=>root.style.setProperty(name,value+'px');
+ px('--gcm-mode-top',top);px('--gcm-mode-left',mode.left);
+ px('--gcm-mode-width',mode.width);px('--gcm-mode-height',bar.height+10);
+ px('--gcm-ruler-top',rulerTop);
+ root.classList.toggle('is-category-mode-pinned',mode.top<=top);
+ const slot=categorySlot.getBoundingClientRect();
+ px('--gcm-category-left',slot.left);px('--gcm-category-width',slot.width);
+ root.classList.toggle('is-category-nav-pinned',screenWidth>=350&&!categoriasPlegadas&&slot.width>0&&slot.top<=rulerTop);
+}
 function updateCategoryFromScroll(){
  const root=document.querySelector?.('.gcm-count-screen');
  if(!root)return;
+ updateCategoryDock(root);
  const sections=[...root.querySelectorAll('.gcm-count-main .gcm-section,.gcm-count-main .gcm-extras')];
  // El ancla de navegación deja el título debajo de la barra fija de vencimientos.
  // Usar el borde real de esa barra: 205 px quedaba por encima del título y
@@ -1130,7 +1152,9 @@ function view(){
  const showWaste=!!rec.waste_visible;
  // El turno depende del estado real, nunca de la hora del dispositivo.
  const turnoVisible=snapshot?(shiftsFor(day).find(([id])=>id===shift)?.[1]||'Turno no identificado'):'Verificando turno…';
- return '<div class="gcm-page gcm-count-screen'+(categoriasPlegadas?' is-category-nav-collapsed':'')+'">'+conteoHistorialNav('conteo')+
+ // render() sustituye el HTML; recalcular el anclaje con los nodos nuevos.
+ if(typeof window.requestAnimationFrame==='function')queueActiveCategoryUpdate();
+ return '<div class="gcm-page gcm-count-screen'+(categoriasPlegadas?' is-category-nav-collapsed':categoriasAbiertasMovil?' is-category-nav-open':'')+'"><div class="gcm-mode-slot">'+conteoHistorialNav('conteo')+'</div>'+
  '<header class="gcm-header gcm-header-compact"><div class="gcm-header-title"><span class="gcm-eyebrow">MI GUSTO · '+esc(localLabel().toUpperCase())+'</span><h2>Conteo</h2></div>'+
  '<div class="gcm-header-fields gcm-header-fields-compact" aria-label="Datos del conteo"><div class="gcm-field-local"><span>Local</span><strong>'+esc(localLabel())+'</strong></div>'+
  '<div class="gcm-field-responsable-summary"><span>Responsable</span><strong>'+esc(rec.responsable||'Por seleccionar')+'</strong></div>'+
@@ -1149,7 +1173,7 @@ function view(){
  '<span>'+(closed()?'Finalizado · solo lectura':!editable()?'Solo lectura':activePending().length?'Cambios pendientes de confirmar':busy?'Guardando…':'Guardado automático')+'</span></div></div>'+
 '<div class="gcm-sheet-tip">Las cuatro fechas están juntas. En el celular deslizá la tabla hacia los costados para verlas.</div>'+
  (shift==='manana_entrada'?'<p class="gcm-morning-quick-note">Comparación nocturna: revisá las filas rojas. El detalle y los OK están después de la planilla.</p>':'')+
- '<div class="gcm-count-layout">'+categorySidebar(visibleCategories,list)+
+ '<div class="gcm-count-layout"><div class="gcm-category-slot">'+categorySidebar(visibleCategories,list)+'</div>'+
  '<main class="gcm-count-main">'+expiryRuler(showDecomiso)+
  (admin()&&editable()&&!busy?'<div class="gcm-category-admin-bar"><button type="button" data-gcm-add-category aria-haspopup="dialog">+ Agregar categoría</button>'+
  '<span>Las categorías son propias de '+esc(localLabel())+'.</span></div>'+
@@ -1264,9 +1288,12 @@ function syncExpiryScroll(target){
 document.addEventListener('scroll',e=>{
  const target=e.target;
  if(target?.matches?.('.gcm-sheet-scroll,.gcm-expiry-ruler-scroll')){syncExpiryScroll(target);return;}
- if(target===document||target===document.documentElement)queueActiveCategoryUpdate();
+ if(target===document||target===document.documentElement||target?.contains?.(document.querySelector?.('.gcm-count-screen')))queueActiveCategoryUpdate();
 },true);
-if(typeof window.addEventListener==='function')window.addEventListener('scroll',queueActiveCategoryUpdate,{passive:true});
+if(typeof window.addEventListener==='function'){
+ window.addEventListener('scroll',queueActiveCategoryUpdate,{passive:true});
+ window.addEventListener('resize',queueActiveCategoryUpdate,{passive:true});
+}
 
 document.addEventListener('toggle',e=>{
  if(e.target.matches?.('.gcm-section')){
@@ -1320,9 +1347,10 @@ document.addEventListener('click',async e=>{
   return;
  }
  if(el.hasAttribute('data-gcm-category-close')){
-  categoriasPlegadas=true;
+  categoriasPlegadas=true;categoriasAbiertasMovil=false;
   root.classList.add('is-category-nav-collapsed');
   root.classList.remove('is-category-nav-open');
+  updateCategoryDock(root);
   const toggle=root.querySelector('.gcm-category-toggle');
   if(toggle){toggle.innerHTML='Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span>';
    toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Mostrar categorías');
@@ -1331,21 +1359,19 @@ document.addEventListener('click',async e=>{
  }
  if(el.hasAttribute('data-gcm-category-toggle')){
   if(categoriasPlegadas){
-   categoriasPlegadas=false;
+   categoriasPlegadas=false;categoriasAbiertasMovil=true;
    root.classList.remove('is-category-nav-collapsed');
    root.classList.add('is-category-nav-open');
    el.innerHTML='Categorías <span class="gcm-category-chevron" aria-hidden="true">▾</span>';
    el.setAttribute('aria-expanded','true');
    el.setAttribute('aria-label','Ocultar categorías');
-   // Si se llegó al bloque de diferencias fuera de la tabla, recuperar el lateral.
-   // Al abrir durante el conteo normal no se modifica el desplazamiento.
+   // Reabrir en la posición actual, incluso después de la planilla.
+   updateCategoryDock(root);
    const sidebar=root.querySelector('.gcm-category-nav');
-   const nav=root.querySelector('.gcm-mode-nav');
-   const rect=sidebar?.getBoundingClientRect?.(),bar=nav?.getBoundingClientRect?.();
-   if(rect&&bar&&rect.bottom<=bar.bottom)sidebar.scrollIntoView?.({block:'start',behavior:'auto'});
    sidebar?.querySelector?.('[data-gcm-category-close]')?.focus?.({preventScroll:true});
   }else{
    const open=!root.classList.contains('is-category-nav-open');
+   categoriasAbiertasMovil=open;
    root.classList.toggle('is-category-nav-open',open);
    el.setAttribute('aria-expanded',String(open));
    el.setAttribute('aria-label',open?'Ocultar categorías':'Mostrar categorías');
@@ -1367,6 +1393,7 @@ document.addEventListener('click',async e=>{
   if(!target)return;
   if(section&&!section.open){section.open=true;opened.add(name);}
   selectCategoryButton(root,name||extra);
+  categoriasAbiertasMovil=false;
   root.classList.remove('is-category-nav-open');
   const toggle=root.querySelector('.gcm-category-toggle');
   if(toggle){toggle.setAttribute('aria-expanded','false');

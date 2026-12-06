@@ -25,7 +25,7 @@ function mount(local){
  const mod=window.GestLokMunroConteo;
  mod.attach({S:{me:{tenant_id:tenant,id:'test'+local},local,view:'conteo-munro',ro:false,offline:false},
  miRol:()=> 'gerente',misLocales:()=>[local],render:()=>{},toast:()=>{}});
- return {mod,events,calls,state,doc,setNavRoot:value=>{navRoot=value;}};
+ return {mod,events,calls,state,doc,window,setNavRoot:value=>{navRoot=value;}};
 }
 
 for(const loc of ['munro','torcuato']){
@@ -237,3 +237,53 @@ test('El salto a una categoría usa el margen del encabezado de vencimientos tam
  assert.match(css,/--gcm-ruler-anchor:calc\(var\(--gcm-ruler-top\) \+ 116px\)/);
  assert.match(css,/scroll-margin-top:var\(--gcm-ruler-anchor\)/);
 });
+
+
+for(const local of ['munro','torcuato']){
+ test('Conteo '+local+': ancla lateral y acceso plegado al desplazarse dentro de un contenedor y al reabrir',async()=>{
+  const a=mount(local);a.mod.view();await tick();
+  a.window.innerWidth=420;
+  let modeTop=220,categoryTop=520,jumps=0;
+  const classes=new Set(),props=new Map();
+  const toggle={innerHTML:'',setAttribute:()=>{},focus:()=>{}};
+  const sidebar={scrollIntoView:()=>jumps++,querySelector:()=>null};
+  const modeSlot={getBoundingClientRect:()=>({top:modeTop,left:14,width:392})};
+  const nav={getBoundingClientRect:()=>({height:61})};
+  const categorySlot={getBoundingClientRect:()=>({top:categoryTop,left:14,width:104})};
+  const root={
+   classList:{add:n=>classes.add(n),remove:n=>classes.delete(n),contains:n=>classes.has(n),
+    toggle:(n,on)=>on?classes.add(n):classes.delete(n)},
+   style:{setProperty:(n,v)=>props.set(n,v)},
+   querySelectorAll:()=>[],
+   querySelector:s=>({'.gcm-mode-slot':modeSlot,'.gcm-mode-nav':nav,'.gcm-category-slot':categorySlot,
+    '.gcm-category-toggle':toggle,'.gcm-category-nav':sidebar}[s]||null)
+  };
+  a.setNavRoot(root);
+  const inner={contains:n=>n===root};
+  const scroll=()=>a.events.get('scroll')({target:inner});
+  scroll();
+  assert.equal(classes.has('is-category-mode-pinned'),false);
+  assert.equal(classes.has('is-category-nav-pinned'),false);
+  modeTop=-750;categoryTop=-450;scroll();
+  assert.equal(classes.has('is-category-mode-pinned'),true);
+  assert.equal(classes.has('is-category-nav-pinned'),true);
+  assert.equal(props.get('--gcm-mode-left'),'14px');
+  assert.equal(props.get('--gcm-category-width'),'104px');
+  assert.equal(props.get('--gcm-ruler-top'),'134px');
+  const click=async attr=>a.events.get('click')({target:{closest:s=>s==='.gcm-page'?root:s==='button'?{
+   hasAttribute:n=>n===attr,setAttribute:()=>{}
+  }:null}});
+  await click('data-gcm-category-close');
+  assert.equal(classes.has('is-category-nav-pinned'),false);
+  assert.equal(classes.has('is-category-mode-pinned'),true);
+  assert.match(a.mod.view(),/is-category-nav-collapsed/);
+  await click('data-gcm-category-toggle');
+  assert.equal(classes.has('is-category-nav-pinned'),true);
+  assert.equal(jumps,0);
+  assert.match(a.mod.view(),/is-category-nav-open/);
+  assert.equal(a.calls.length,1);
+  modeTop=220;categoryTop=520;scroll();
+  assert.equal(classes.has('is-category-mode-pinned'),false);
+  assert.equal(classes.has('is-category-nav-pinned'),false);
+ });
+}
