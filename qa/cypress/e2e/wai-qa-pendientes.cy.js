@@ -82,7 +82,9 @@ describe('GESTLOK WAI · pendientes de QA',()=>{
    });
   };
   checkStable('Incidencia de sincronización');
-  cy.contains('.chat-row','Cliente de prueba uno').click();
+  cy.get('.notice').should('contain.text','WhatsApp conectado');
+  cy.get('[data-review-wai-sync]').click();
+  cy.contains('.chat-row','Cliente de prueba uno').should('have.attr','aria-current','true');
   cy.get('.compose textarea').type('Respuesta simulada');
   cy.get('.compose').submit();
   checkStable('Verificando una respuesta incierta');
