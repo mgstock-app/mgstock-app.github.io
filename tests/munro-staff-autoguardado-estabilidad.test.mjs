@@ -44,3 +44,16 @@ test("Guardar conserva pendientes ante errores o cambios durante otro RPC",()=>{
  assert.match(ui,/Guardado exitoso/);
  assert.match(ui,/Cambios sin guardar/);
 });
+
+test("Guardar manual confirma incluso si el autoguardado terminó y deja el resultado junto al botón",()=>{
+ assert.match(ui,/setAvisoManual\(true\)/);
+ const sinCambios=ui.slice(ui.indexOf("if(!objetivos.length)"),ui.indexOf("// Capturar las revisiones"));
+ assert.match(sinCambios,/rm_munro_horarios_obtener/);
+ assert.match(sinCambios,/p\.planillas\.find\(r=>r\.id===f\.id\)\?\.version/);
+ assert.match(sinCambios,/revisionLocal\.current!==revisionAnterior/);
+ assert.match(sinCambios,/Se guardó con éxito/);
+ assert.match(sinCambios,/No se pudo confirmar el guardado/);
+ assert.match(ui,/\{avisoManual&&estadoGuardado\(true\)\}/);
+ assert.match(ui,/if\(avisoManual\|\|!mensaje\|\|pendientes\.length\)return/);
+ assert.match(css,/\.mhs \.mhs-guardado-en-linea\{\s*position:static/);
+});

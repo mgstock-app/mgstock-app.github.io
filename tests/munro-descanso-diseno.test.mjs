@@ -31,3 +31,27 @@ test("Las tres hojas de estilo no recrean dos columnas para OFF y Medio OFF",()=
   assert.match(matrix,/\.mhs-matriz-etiquetas\{[^}]*padding-top:36px/);
   assert.match(matrix,/\.mhs-tabla \.mhs-cuatro\{[^}]*padding-top:36px/);
 });
+
+test("OFF completo por hora muestra 4:30 en la semana sin alterar el resumen de liquidación",async()=>{
+ const {minutosOffDia,minutosOffSemana,resumenPersona,resumenLiquidacion}=await import("../modules/empleados/features/schedules/munro-model.ts");
+ const semana="2026-11-09",now=new Date("2026-11-12T15:00:00Z");
+ const datos={
+  [semana]:{descanso:"off",off:"4:30"},
+  "2026-11-10":{tt_e:"18:45",tt_s:"23:30"},
+  "2026-11-11":{descanso:"medio_off",tm_e:"09:00",tm_s:"13:00"}
+ };
+ assert.equal(minutosOffDia(datos[semana]),270);
+ assert.equal(minutosOffDia({descanso:"medio_off"}),0);
+ assert.equal(minutosOffDia({descanso:"off",tm_e:"09:00"}),0);
+ assert.equal(minutosOffSemana(datos,semana),270);
+ const horas=resumenPersona("hora",datos,semana,now);
+ assert.equal(horas.horas,525);
+ assert.equal(horas.horas+minutosOffSemana(datos,semana),795);
+ const liq=resumenLiquidacion("hora",datos,semana,[],now);
+ assert.equal(liq.trabajados,525);
+ assert.equal(liq.off,270);
+ assert.equal(liq.total,795);
+ assert.equal(resumenLiquidacion("hora",{...datos,[semana]:{...datos[semana],off:"2:00"}},semana,[],now).total,645);
+ assert.match(ui,/formatoHoras\(minutosOffDia\(d\)\)/);
+ assert.match(ui,/r\.horas\+r\.horasFeriado\+off/);
+});

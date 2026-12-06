@@ -96,3 +96,12 @@
   max-width:calc(100vw - 20px);font-size:12px;
  }
 }
+
+/* Guardado manual: siempre a la vista junto al botón, también con dock inferior.
+   El aviso se mantiene hasta editar o cambiar de semana. */
+.mhs .mhs-guardado-en-linea{
+ position:static;flex:1 0 100%;max-width:none;width:100%;
+ justify-content:flex-start;gap:8px;min-height:44px;padding:10px 14px;
+ font-size:14px;font-weight:750;box-shadow:none;
+}
+.mhs .mhs-guardado-en-linea svg{flex-shrink:0}

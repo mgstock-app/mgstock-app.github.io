@@ -5,7 +5,7 @@ import { rpc } from "@/features/access/api";
 import { ScheduleHistory } from "./ScheduleHistory";
 import { MunroEmployeeLinks } from "./MunroEmployeeLinks";
 import {
- diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,revisarSemana,resumenPersona,resumenLiquidacion,semanaActual,
+ diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,resumenPersona,resumenLiquidacion,semanaActual,
  sumarDias,type Estado,type Modalidad,type Persona,type Planilla,type Registro,type SemanaHorarios,
 } from "@/features/schedules/munro-model";
 import "./munro-weekly.css";
@@ -41,6 +41,7 @@ export function MunroWeeklySchedule(){
  const [cerrandoSemana,setCerrandoSemana]=useState(false);
  const [error,setError]=useState("");
  const [mensaje,setMensaje]=useState("");
+ const [avisoManual,setAvisoManual]=useState(false);
  const [agregando,setAgregando]=useState(false);
  const [nombreNuevo,setNombreNuevo]=useState("");
  const [momento,setMomento]=useState(()=>new Date());
@@ -50,7 +51,6 @@ export function MunroWeeklySchedule(){
  const revisionLocal=useRef(0);
  const fallosAutomaticos=useRef(0);
  const guardadoEnCurso=useRef(false);
- const guardadoConfirmado=useRef(false);
  const intentoAutomatico=useRef("");
 
  const semanaCerrada=planilla?.semana_cerrada===true;
@@ -67,7 +67,7 @@ export function MunroWeeklySchedule(){
        return {...persona,...(p.semana_cerrada&&registro?{nombre:registro.nombre,modalidad:registro.modalidad,estado:registro.estado||persona.estado,inactivo_desde:registro.inactivo_desde??persona.inactivo_desde}:{}),datos:registro?.datos||{},version:registro?.version||0};
      });
      setPlanilla(p);setFilas(actual);setPendientes([]);setEditando(false);setPersonaEnEdicion(null);setPersonaMovilAbierta(null);
-     revisiones.current={};intentoAutomatico.current="";guardadoConfirmado.current=false;
+     revisiones.current={};intentoAutomatico.current="";setAvisoManual(false);
      setFeriados(p.feriados||[]);
    }catch(e){setError(aviso(e));}
    finally{setCargando(false);}
@@ -130,7 +130,7 @@ export function MunroWeeklySchedule(){
    fallosAutomaticos.current=0;
    setFilas(actual=>actual.map(f=>f.id===id?updater(f):f));
    setPendientes(actual=>actual.includes(id)?actual:[...actual,id]);
-   setMensaje("");setError("");
+   setAvisoManual(false);setMensaje("");setError("");
  };
  const cambiarDia=(id:number,dia:string,campo:string,valor:string|boolean)=>{
    cambiar(id,f=>({...f,datos:{...f.datos,[dia]:{...(f.datos[dia]||{}),[campo]:valor}}}));
@@ -190,14 +190,29 @@ export function MunroWeeklySchedule(){
    return false;
   }
   if(siguiente!==semana){setPlanilla(null);setFilas([]);setCargando(true);setSemana(siguiente);}
-  setDiaSeleccionado(0);setPersonaMovilAbierta(null);setBusquedaMovil("");setMensaje("");setError("");
+  setDiaSeleccionado(0);setPersonaMovilAbierta(null);setBusquedaMovil("");setAvisoManual(false);setMensaje("");setError("");
   return true;
  };
  const guardar=useCallback(async(manual=false)=>{
   if(!puedeEditar||(semanaCerrada&&!editando)||guardadoEnCurso.current)return;
+  if(manual){setAvisoManual(true);setMensaje("");setError("");}
   const objetivos=filas.filter(f=>pendientes.includes(f.id));
   if(!objetivos.length){
-   if(manual){setError("");setMensaje(guardadoConfirmado.current?"Guardado exitoso · Los horarios ya estaban guardados.":"No hay cambios pendientes de guardar.");}
+   if(!manual)return;
+   // El autoguardado pudo terminar antes del clic o en una sesión anterior.
+   // Confirmar la misma semana con el servidor, sin volver a escribir filas.
+   const revisionAnterior=revisionLocal.current;
+   guardadoEnCurso.current=true;setGuardando(true);
+   try{
+    const p=await rpc<Planilla>("rm_munro_horarios_obtener",{p_semana:semana});
+    if(revisionLocal.current!==revisionAnterior)return;
+    if(p?.semana!==semana||!Array.isArray(p.planillas)||!Array.isArray(p.personas)||
+      filas.some(f=>!p.personas.some(persona=>persona.id===f.id)||
+        (p.planillas.find(r=>r.id===f.id)?.version||0)!==f.version))
+      throw new Error("La planilla cambió en otro equipo. Esperá la actualización y volvé a pulsar Guardar.");
+    setMensaje("Guardado exitoso · Se guardó con éxito. Los horarios ya estaban guardados.");
+   }catch(e){setError("No se pudo confirmar el guardado. "+aviso(e));}
+   finally{guardadoEnCurso.current=false;setGuardando(false);}
    return;
   }
   // Capturar las revisiones junto con las filas, antes de esperar cualquier RPC.
@@ -263,8 +278,8 @@ export function MunroWeeklySchedule(){
     const volverAIntentar=fallosAutomaticos.current<3;
     setError(primerFallo+(volverAIntentar?" · Cambios sin guardar. Se reintentará automáticamente.":" · Cambios sin guardar. Presioná Guardar para reintentar."));
    }else if(!primerError&&objetivos.every(f=>revisiones.current[f.id]===revisionesEnviadas[f.id])){
-    fallosAutomaticos.current=0;guardadoConfirmado.current=true;
-    setMensaje(semanaCerrada?"Guardado exitoso · Corrección guardada en el historial.":manual?"Guardado exitoso.":"Guardado exitoso · Guardado automáticamente.");
+    fallosAutomaticos.current=0;
+    setMensaje(semanaCerrada?"Guardado exitoso · Corrección guardada en el historial.":manual?"Guardado exitoso · Se guardó con éxito.":"Guardado exitoso · Guardado automáticamente.");
    }
   }finally{
    guardadoEnCurso.current=false;
@@ -288,10 +303,10 @@ export function MunroWeeklySchedule(){
   return()=>window.removeEventListener("online",volver);
  },[]);
  useEffect(()=>{
-   if(!mensaje||pendientes.length)return;
+   if(avisoManual||!mensaje||pendientes.length)return;
    const timer=window.setTimeout(()=>setMensaje(""),5000);
    return()=>window.clearTimeout(timer);
- },[mensaje,pendientes.length]);
+ },[avisoManual,mensaje,pendientes.length]);
  useEffect(()=>{
    if(!pendientes.length||!error.includes("Se reintentará automáticamente."))return;
    const demora=Math.min(20000,3000*2**fallosAutomaticos.current);
@@ -325,14 +340,14 @@ export function MunroWeeklySchedule(){
      return;
    }
    if(!window.confirm("¿Finalizar la semana del "+semanaLabel(semana)+"? Se guardará una copia definitiva en Historial, se abrirá una semana nueva vacía. Las correcciones posteriores quedarán registradas en el historial."))return;
-   setCerrandoSemana(true);setError("");setMensaje("");
+   setCerrandoSemana(true);setAvisoManual(false);setError("");setMensaje("");
    try{
      const resultado=await rpc<{ok:boolean;siguiente_semana:string;archivado:boolean}>("rm_munro_horarios_finalizar_semana",{p_semana:semana});
      if(!resultado?.ok||!resultado.archivado||resultado.siguiente_semana!==sumarDias(semana,7))
        throw new Error("El servidor no confirmó el cierre de la semana.");
      // Al cambiar la fecha se recarga la planilla vacía desde el servidor.
      // Nunca copiar datos ni horarios de la semana finalizada.
-     revisiones.current={};intentoAutomatico.current="";guardadoConfirmado.current=false;
+     revisiones.current={};intentoAutomatico.current="";setAvisoManual(false);
      setPlanilla(null);setFilas([]);setPendientes([]);setEditando(false);
      setDiaSeleccionado(0);setPestana("semana");setResumenDetalle(false);setEditando(false);setPersonaEnEdicion(null);setCargando(true);
      setSemana(resultado.siguiente_semana);
@@ -462,10 +477,13 @@ export function MunroWeeklySchedule(){
  // Criterio único para planilla, móvil y resumen.
  const feriadoDelDia=(f:Borrador,dia:string)=>
    fechasFeriadoColaborador(f.datos,semana,feriados).includes(dia);
- const resumenCorto=(f:Borrador,r:ReturnType<typeof resumenPersona>)=>
-   r.errores?"Total semanal: revisar":f.modalidad==="hora"
-     ?"Total semanal: "+formatoHoras(r.horas+r.horasFeriado)+" h"
-     :"Total semanal: "+formatoTurnos(r.turnos);
+ const resumenCorto=(f:Borrador,r:ReturnType<typeof resumenPersona>)=>{
+   if(r.errores)return "Total semanal: revisar";
+   if(f.modalidad==="turno")return "Total semanal: "+formatoTurnos(r.turnos);
+   const off=minutosOffSemana(f.datos,semana);
+   return "Total semanal: "+formatoHoras(r.horas+r.horasFeriado+off)+" h"+
+     (off>0?" (incl. "+formatoHoras(off)+" h OFF)":"");
+ };
  const inputsDia=(f:Borrador,dia:string)=> {
    const d=datosDia(f,dia),verificar=evaluarDia(d,enRevision);
    const conMañana=Boolean(d.tm_e||d.tm_s),conTarde=Boolean(d.tt_e||d.tt_s);
@@ -514,24 +532,28 @@ export function MunroWeeklySchedule(){
        <div className="mhs-horas-dia" aria-label={"Horas del día · "+cabecera(f)+" · "+fechaCorta(dia)}>
          {verificar.errores.length?"Horas del día: revisar":verificar.horas>0
            ?"Horas del día: "+formatoHoras(verificar.horas)+" h"
-           :d.descanso==="off"?"Horas del día: 0 h · OFF"
+           :d.descanso==="off"?"Horas del día: "+formatoHoras(minutosOffDia(d))+" h · OFF"
            :conHorario?"Horas del día: pendiente":"Horas del día: —"}
        </div>}
      {verificar.errores.length>0&&<small className="mhs-revisar">{verificar.errores.join(" ")}</small>}
    </div>;
  };
+ const textoGuardado=error||(cerrandoSemana?"Finalizando semana…":guardando?"Guardando…":
+   pendientes.length>0?"Cambios pendientes…":mensaje);
+ const estadoGuardado=(enLinea=false)=>textoGuardado&&
+   <div className={"mhs-guardado-flotante"+(enLinea?" mhs-guardado-en-linea":"")+
+     (error?" mhs-guardado-flotante--error":"")}
+     role={error?"alert":"status"} aria-live={error?"assertive":"polite"}>
+     {!error&&mensaje&&!guardando&&!pendientes.length&&<CheckCircle2 size={18} aria-hidden="true"/>}
+     {textoGuardado}
+   </div>;
  return <section className="mhs" aria-label="Planilla semanal de colaboradores de Munro">
    <nav className="mhs-pestanas" aria-label="Vistas de Horarios">
      {([["semana","Semana actual"],["resumen","Resumen semanal"]] as const)
        .map(([id,label])=><button key={id} type="button" aria-current={pestana===id?"page":undefined}
          onClick={()=>{if(id==="semana"&&!seleccionarSemana(semanaActual()))return;setPestana(id);setResumenDetalle(false);}}>{label}</button>)}
    </nav>
-   {(error||cerrandoSemana||guardando||pendientes.length>0||mensaje)&&
-      <div className={"mhs-guardado-flotante"+(error?" mhs-guardado-flotante--error":"")}
-        role={error?"alert":"status"} aria-live={error?"assertive":"polite"}>
-        {error||(cerrandoSemana?"Finalizando semana…":guardando?"Guardando…":
-          pendientes.length>0?"Cambios pendientes…":mensaje)}
-      </div>}
+   {(!avisoManual||!(pestana==="semana"||resumenDetalle))&&estadoGuardado()}
     {cargando&&<p role="status">Cargando Horarios de Munro…</p>}
    {!cargando&&planilla&&<>
      {(pestana==="semana"||resumenDetalle)&&<div className="mhs-toolbar">
@@ -553,6 +575,7 @@ export function MunroWeeklySchedule(){
          {semanaCerrada&&<span className="mhs-cerrada-chip"><CheckCircle2 size={17}/> Semana finalizada · correcciones auditadas</span>}
           
        </div>}
+       {avisoManual&&estadoGuardado(true)}
      </div>}
      {enRevision&&(pestana==="semana"||resumenDetalle)&&<p className="mhs-alerta" role="status">
        Revisión semanal desde el domingo a las 23:40 (hora argentina).
@@ -562,8 +585,8 @@ export function MunroWeeklySchedule(){
        {semanaCerrada&&<p className="mhs-exito" role="status">Semana archivada: podés corregir los horarios con Modificar. Los cambios quedan registrados.</p>}
        <details className="mhs-ayuda-detalle"><summary>Cómo cargar los horarios</summary><p className="mhs-ayuda">Tres colaboradores por turno y cinco por hora. Cargá los nombres y horarios cuando quieras.
          Cada entrada o cambio se guarda automáticamente. También podés presionar Guardar y esperar el mensaje Guardado exitoso. OFF indica franco completo sin horarios;
-         Medio OFF permite trabajar solo una franja. Los totales muestran únicamente horas y turnos realmente cargados.
-         El ajuste de OFF remunerado se mantiene separado en Resumen semanal.</p></details>
+         Medio OFF permite trabajar solo una franja. Para colaboradores por hora, cada OFF completo figura como 4:30 h en la planilla y en el total semanal.
+         En Resumen semanal, las horas trabajadas y el ajuste OFF remunerado se mantienen separados.</p></details>
        <div className="mhs-movil-dias" role="group" aria-label="Día a mostrar">
          {dias.map((dia,i)=><button key={dia} type="button" aria-pressed={diaSeleccionado===i}
             onClick={()=>setDiaSeleccionado(i)}><b>{DIAS[i]}</b><span>{fechaCorta(dia)}</span></button>)}

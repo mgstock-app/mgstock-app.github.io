@@ -119,6 +119,14 @@ export function resumenPersona(modalidad:Modalidad,datos:SemanaHorarios,semana:s
    computados:modalidad==="turno"?turnos+extraFeriado:horas+horasFeriado*2,
    errores,pendientes,dias,completo:errores===0&&pendientes===0};
 }
+// Crédito visual de franco completo para la planilla semanal por hora.
+// No altera las horas trabajadas ni el OFF editable de la liquidación.
+export function minutosOffDia(dia:DiaHorarios):number{
+ return dia.descanso==="off"&&!evaluarDia(dia).errores.length?270:0;
+}
+export function minutosOffSemana(datos:SemanaHorarios,semana:string):number{
+ return diasSemana(semana).reduce((total,dia)=>total+minutosOffDia(datos?.[dia]||{}),0);
+}
 export function formatoHoras(m:number):string{return Math.floor(m/60)+":"+String(m%60).padStart(2,"0");}
 export function fechaCorta(iso:string):string{return iso.slice(8,10)+"/"+iso.slice(5,7);}
 

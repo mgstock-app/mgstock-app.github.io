@@ -100,6 +100,22 @@ describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
   cy.get('button[aria-label="Semana siguiente"]').click();
   cy.get(".mhs-tabla tbody tr").first().find('input[type="time"]').first().should("have.value","09:00");
  });
+ it("Guardar confirma una semana ya sincronizada en un aviso visible junto al botón",()=>{
+  cy.viewport(1320,900);
+  const ultimo=iniciar({precargados:[{id:4,nombre:"Julieta",modalidad:"hora",version:1,semana:SEMANA,
+   datos:{[SEMANA]:{descanso:"off"},"2026-11-10":{tt_e:"18:45",tt_s:"23:30"}}}]});
+  cy.get(".mhs-guardar").click();
+  cy.get(".mhs-toolbar .mhs-guardado-en-linea").should("be.visible").and("contain.text","Se guardó con éxito");
+  cy.wrap(null).should(()=>expect(ultimo()).to.eq(null));
+  // El OFF se muestra y se suma en la semana, no altera las horas trabajadas.
+  cy.get(".mhs-tabla tbody tr").eq(3).find(".mhs-horas-dia").first().should("contain.text","4:30 h · OFF");
+  cy.get(".mhs-tabla tbody tr").eq(3).find(".mhs-total-nombre").should("contain.text","9:15 h");
+  cy.get(".mhs-pestanas").contains("button","Resumen semanal").click();
+  cy.get(".mhs-resumen-semanas .mhs-semana-item").first().click();
+  cy.get(".mhs-resumen > .mhs-colab").contains("summary","Julieta").click();
+  cy.get('input[aria-label="OFF de Julieta"]').should("have.value","4:30");
+  cy.get(".mhs-liquidacion").should("contain.text","4:45");
+ });
  it("Guardar no informa éxito si el servidor falla y permite reintentar sin perder datos",()=>{
   cy.viewport(1320,900);
   let fallo=true;
@@ -328,7 +344,8 @@ describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
   // Un único selector por día, sin catorce botones repetidos por colaborador.
   lun().find('select[aria-label^="Descanso ·"]').should("have.length",1).select("off");
   lun().find(".mhs-descanso-boton").should("not.exist");
-  lun().find(".mhs-horas-dia").should("contain.text","0 h");
+  lun().find(".mhs-horas-dia").should("contain.text","4:30 h · OFF");
+  cy.get(".mhs-tabla tbody tr").eq(3).find(".mhs-total-nombre").should("contain.text","4:30 h");
   lun().find('input[type="time"]').first().should("be.disabled");
   cy.get(".mhs-guardado-flotante",{timeout:15000}).should("contain.text","Guardado automáticamente");
   cy.wrap(null).should(()=>expect(getUltimo().p_datos["2026-11-09"].descanso).to.eq("off"));
