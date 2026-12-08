@@ -13,7 +13,7 @@ const MI_GUSTO = 'cb0dc04a-9a13-434f-a3d0-47f1d8f39670';
 function armar({tenant = MI_GUSTO, fdraft, fmeta, sesion = [], allFab}){
   const S = {me:{tenant_id:tenant}, fdraft, fmeta, fSesion:new Set(sesion), allFab};
   const ctx = {S, MI_GUSTO_TENANT:MI_GUSTO, has:(o, k) => Object.prototype.hasOwnProperty.call(o || {}, k),
-    num:v => Number(v) || 0, stockLocalHoyAR:() => '2026-11-23'};
+    num:v => Number(v) || 0, stockLocalHoyAR:() => '2026-11-23', miGustoStockLocal:() => ({id:'stock-local'})};
   runInNewContext(codigo, ctx);
   return {S, purgar:() => ctx.purgar()};
 }
@@ -57,4 +57,12 @@ test('Stock Local muestra cuándo llegaron los datos del servidor y permite actu
   assert.match(source, /m\.base\[k\] = base/);
   const runtime = readFileSync(new URL('../components/stock-runtime.tsx', import.meta.url), 'utf8');
   assert.equal((runtime.match(/app\.js\?rev=stock-local-cierre-0050-20261123/g) || []).length, 2);
+});
+
+test('una sesión abierta desde ayer tampoco restaura cantidades de Stock Local', () => {
+  const {S,purgar}=armar({fdraft:{jamon:{l:5}},fmeta:{jamon:{dia:'2026-11-22',base:{l:3}}},
+    sesion:['jamon'],allFab:[{id:'jamon',hoja:'stock-local',local:null,fabrica:null}]});
+  assert.equal(purgar(),1);
+  assert.deepEqual(S.fdraft,{});
+  assert.equal(S.fSesion.has('jamon'),false);
 });

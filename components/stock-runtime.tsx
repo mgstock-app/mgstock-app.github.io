@@ -24,7 +24,7 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5",
     "/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113",
     "/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101",
-    "/stock/app.js?rev=stock-local-cierre-0050-20261123",
+    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208",
   ];
   const privateScripts = [
     "/chat/access.js?v=20261128waivincular1",
@@ -130,7 +130,7 @@ export function StockRuntime() {
       // Preservación global de entradas antes de iniciar la app.
       await load("/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101");
       // Versioned URLs prevent installed PWAs from reusing older registration controllers.
-      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123");
+      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208");
       await load("/stock/gestlok-sidebar-polish.js?rev=white-20261028-v2");
       await load("/stock/gestlok-mobile-dock.js?rev=torcuato-conteo-atajos-20261130");
       if (!visitor) await load("/stock/gestlok-navigation-editor.js?rev=menu-empresa-20261108-sin-central-mi-gusto-20261130");

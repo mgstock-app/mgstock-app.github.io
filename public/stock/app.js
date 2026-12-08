@@ -257,9 +257,11 @@ function purgarBorradoresViejos(){
   if (S.me?.tenant_id !== MI_GUSTO_TENANT) return 0;
   const hoy = stockLocalHoyAR(); let n = 0;
   for (const id of Object.keys(S.fdraft)){
-    if (S.fSesion.has(id)) continue;
     const it = S.allFab.find(x => x.id === id); if (!it) continue;
     const d = S.fdraft[id], m = S.fmeta[id];
+    // Una sesión abierta desde ayer no puede volver a cargar cantidades del día cerrado.
+    if (S.fSesion.has(id) && !(m?.dia && m.dia !== hoy && it.hoja === miGustoStockLocal()?.id)) continue;
+    if (m?.dia && m.dia !== hoy) S.fSesion.delete(id);
     if (!m || typeof m !== 'object' || m.dia !== hoy || !m.base || typeof m.base !== 'object'){
       n += Object.keys(d).length; delete S.fdraft[id]; delete S.fmeta[id]; continue;
     }
@@ -416,6 +418,7 @@ const lastFab = () => { const f = fabCtx(); return S.conteos.find(c => c.tipo ==
 const fItems = () => [...S.fab].sort((a,b) => (a.orden ?? 1e9) - (b.orden ?? 1e9) || String(a.nombre||'').localeCompare(String(b.nombre||''), 'es'));
 function fVal(it, k){ if (stockLocalDuenaServidor()) return num(k === 'l' ? it.local : it.fabrica); const d = S.fdraft[it.id]; if (d && has(d, k)) return d[k]; return num(k === 'l' ? it.local : it.fabrica); }
 const fTot = it => round((fVal(it, 'l') || 0) + (fVal(it, 'f') || 0));
+const fTotVisible = it => stockLocalEnVista() && fVal(it,'l') == null && fVal(it,'f') == null && !fSin(it) ? '—' : fmt(fTot(it));
 function fPend(){ return fItems().filter(it => { const d = S.fdraft[it.id]; if (!d) return false; return (has(d, 'l') && d.l !== num(it.local)) || (has(d, 'f') && d.f !== num(it.fabrica)); }); }
 const fSin = it => { const l = fVal(it, 'l'); return l != null ? l === 0 : !!it.sinStock; };
 const bloqueOf = it => Math.max(1, Math.round(num(it.bloque) || 1));
@@ -1993,8 +1996,9 @@ function toggleFabBloque(bloque){
   render();
 }
 V.fabrica = () => {
-  const its = fItems(), lf = lastFab(), d = new Date(), nom = nombreHoja(fabCtx());
-  const hoy = d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
+  const its = fItems(), d = new Date(), nom = nombreHoja(fabCtx());
+  const lf = stockLocalEnVista() ? stockLocalCierreHoy() : lastFab();
+  const hoy = stockLocalEnVista() ? stockLocalHoyAR().slice(5).split('-').reverse().join('/') : d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
   const manana = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
   const IH = ingHoja(), TN = esc(totalNombre(IH)), auto=stockLocalEnVista();
   const head = `${banners()}${stockLocalDuenaAviso()}${stockLocalSyncLinea()}<div class="bar"><p class="lead">${auto ? 'Cargá las cantidades de Local e Ingreso. Cada cambio se guarda automáticamente para todo el equipo. El historial se registra al cerrar el turno; si nadie lo cierra, se cierra solo a las 00:50.' : IH ? `El gerente carga lo que hay en el <b>Local</b>. El <b>Ingreso</b> se carga a mano o con <b>Ingresar remito</b> (foto o PDF). <b>${TN}</b> = Local + Ingreso, se calcula solo.` : `Cargá el stock del <b>Local</b> y lo que entra de <b>Fábrica</b> mañana. El <b>Total stock</b> se suma solo.`} Unidades enteras, medias o cuartos: tocá <b>− o +</b> para restar o sumar una unidad en Local e Ingreso/Fábrica. En Local usá también <b>¼ ½ ¾</b> o escribí 0,25 · 0,5 · 0,75.${canW() ? ' Tocá el nombre de un producto para modificarlo o eliminarlo.' : ''}</p>
@@ -2010,7 +2014,7 @@ V.fabrica = () => {
     prev = b; n++; rows += rowFab(it, n);
   }
   return head + (auto ? `<div class="note gl-stock-auto" role="status" aria-live="polite"><span id="gl-stock-auto-status">${esc(stockLocalAutoState)}</span><button class="btn sm" type="button" data-act="stock-auto-retry" ${stockLocalAutoState === 'Error al guardar · Reintentar' ? '' : 'hidden'}>Reintentar</button></div>` : '') + `<div class="xl" role="table" aria-label="${esc(nom)}">
-    <div class="xl-top"><b>Planilla<span class="num">${esc(hoy)}</span></b><small>${lf ? `Último guardado ${esc(fechaHora(lf.fecha))}` : 'Sin guardar todavía'}${stockLocalEnVista() ? ' · ' + (S.loaded.c && stockLocalCierreHoy() ? 'Turno cerrado' : 'Turno abierto') : ''} · <label class="ss" aria-hidden="true"><input type="checkbox" tabindex="-1"></label> = sin stock</small></div>
+    <div class="xl-top"><b>Planilla<span class="num">${esc(hoy)}</span></b><small>${lf ? `Último guardado ${esc(fechaHora(lf.fecha))}` : (stockLocalEnVista() ? 'Sin cierre todavía' : 'Sin guardar todavía')}${stockLocalEnVista() ? ' · ' + (S.loaded.c && stockLocalCierreHoy() ? 'Turno cerrado' : 'Turno abierto') : ''} · <label class="ss" aria-hidden="true"><input type="checkbox" tabindex="-1"></label> = sin stock</small></div>
     <div class="xl-r xl-h" role="row"><span class="xn"></span><span class="xh-p">Producto</span>${IH ? `<span class="xh-t">${TN}<small>local + ingreso</small></span><span>Local<small>stock local</small></span><span class="xh-f">Ingreso<small>remitos</small></span>` : `<span class="xh-t">Total stock<small>local + fábrica</small></span><span>Local<small>stock local</small></span><span class="xh-f">Fábrica<small>ingreso mañana ${esc(manana)}</small></span>`}</div>
     ${rows}
     ${canW() ? `<div class="xl-add"><button class="btn sm" data-act="f-add-dlg">${ic('plus')}Agregar producto</button></div>` : ''}
@@ -2022,9 +2026,9 @@ function rowFab(it, n){
   return `<div class="xl-r ${fSin(it) ? 'sin' : ''} ${fabIsFolded(bloqueOf(it)) ? 'gl-folded-row' : ''}" id="fr-${id}" role="row">
     <span class="xn">${n}</span>
     <span class="xp ${it.resaltar ? 'hl' : ''}"><label class="ss"><input type="checkbox" data-fss="${id}" ${fSin(it) ? 'checked' : ''} ${dis} aria-label="Sin stock: ${esc(it.nombre)}"><span>Sin stock</span></label><span class="xpn">${canW() ? `<button class="xpb" data-act="f-item" data-id="${id}" title="Modificar o eliminar"><b>${esc(it.nombre)}</b></button>` : `<b>${esc(it.nombre)}</b>`}${notaCell(it, 'f')}</span></span>
-    <span class="xt"><small class="xl-mob-label">Total</small><strong id="ft-${id}">${fmt(fTot(it))}</strong></span>
-    <span class="xc xcl"><small class="xl-mob-label">Local</small><span class="xl-stepper" role="group" aria-label="Ajustar Local de ${esc(it.nombre)}"><button type="button" data-act="fstep" data-id="${id}" data-field="l" data-delta="-1" aria-label="Restar 1 a Local de ${esc(it.nombre)}" ${!canW() || stockLocalDuenaServidor() || !(l > 0) ? 'disabled' : ''}>−</button><input id="fl-${id}" data-fl="${id}" inputmode="decimal" autocomplete="off" value="${esc(fmtIn(l))}" placeholder="0" class="${chgL ? 'chg' : ''}" aria-label="Local de ${esc(it.nombre)}" ${dis}><button type="button" data-act="fstep" data-id="${id}" data-field="l" data-delta="1" aria-label="Sumar 1 a Local de ${esc(it.nombre)}" ${dis}>+</button></span>${fracFab(it, l)}</span>
-    <span class="xc fab"><small class="xl-mob-label">${ingHoja() ? 'Ingreso' : 'Fábrica'}</small><span class="xl-stepper" role="group" aria-label="Ajustar ${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}"><button type="button" data-act="fstep" data-id="${id}" data-field="f" data-delta="-1" aria-label="Restar 1 a ${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}" ${!canW() || stockLocalDuenaServidor() || !(f > 0) ? 'disabled' : ''}>−</button><input id="ff-${id}" data-ff="${id}" inputmode="decimal" autocomplete="off" value="${esc(fmtIn(f))}" placeholder="0" class="${chgF ? 'chg' : ''}" aria-label="${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}" ${dis}><button type="button" data-act="fstep" data-id="${id}" data-field="f" data-delta="1" aria-label="Sumar 1 a ${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}" ${dis}>+</button></span></span>
+    <span class="xt"><small class="xl-mob-label">Total</small><strong id="ft-${id}">${fTotVisible(it)}</strong></span>
+    <span class="xc xcl"><small class="xl-mob-label">Local</small><span class="xl-stepper" role="group" aria-label="Ajustar Local de ${esc(it.nombre)}"><button type="button" data-act="fstep" data-id="${id}" data-field="l" data-delta="-1" aria-label="Restar 1 a Local de ${esc(it.nombre)}" ${!canW() || stockLocalDuenaServidor() || !(l > 0) ? 'disabled' : ''}>−</button><input id="fl-${id}" data-fl="${id}" inputmode="decimal" autocomplete="off" value="${esc(fmtIn(l))}" placeholder="${stockLocalEnVista() ? '—' : '0'}" class="${chgL ? 'chg' : ''}" aria-label="Local de ${esc(it.nombre)}" ${dis}><button type="button" data-act="fstep" data-id="${id}" data-field="l" data-delta="1" aria-label="Sumar 1 a Local de ${esc(it.nombre)}" ${dis}>+</button></span>${fracFab(it, l)}</span>
+    <span class="xc fab"><small class="xl-mob-label">${ingHoja() ? 'Ingreso' : 'Fábrica'}</small><span class="xl-stepper" role="group" aria-label="Ajustar ${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}"><button type="button" data-act="fstep" data-id="${id}" data-field="f" data-delta="-1" aria-label="Restar 1 a ${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}" ${!canW() || stockLocalDuenaServidor() || !(f > 0) ? 'disabled' : ''}>−</button><input id="ff-${id}" data-ff="${id}" inputmode="decimal" autocomplete="off" value="${esc(fmtIn(f))}" placeholder="${stockLocalEnVista() ? '—' : '0'}" class="${chgF ? 'chg' : ''}" aria-label="${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}" ${dis}><button type="button" data-act="fstep" data-id="${id}" data-field="f" data-delta="1" aria-label="Sumar 1 a ${ingHoja() ? 'Ingreso' : 'Fábrica'} de ${esc(it.nombre)}" ${dis}>+</button></span></span>
   </div>`;
 }
 /* ¼ ½ ¾ debajo de Local: eligen la fracción (tocar la misma otra vez la saca) */
@@ -2068,7 +2072,7 @@ function openFEdit(id, del){
 }
 function refreshF(id){
   const it = S.fab.find(x => x.id === id); if (!it) return;
-  const t = document.getElementById('ft-' + id); if (t) t.textContent = fmt(fTot(it));
+  const t = document.getElementById('ft-' + id); if (t) t.textContent = fTotVisible(it);
   const d = S.fdraft[id] || {};
   const li = document.getElementById('fl-' + id); if (li) li.classList.toggle('chg', has(d, 'l') && d.l !== num(it.local));
   const fi = document.getElementById('ff-' + id); if (fi) fi.classList.toggle('chg', has(d, 'f') && d.f !== num(it.fabrica));
@@ -2135,6 +2139,11 @@ async function flushStockLocalAutoSave(){
     if(!withCtx(S.view,()=>fPend().length))return true;
   }
   if(!stockLocalAutoEligible())return false;
+  if(purgarBorradoresViejos()){
+    saveDraft();
+    refreshStockLocalRows();
+    toast('Se descartaron cambios locales viejos o incompatibles con los datos guardados.');
+  }
   if(S.offline || navigator.onLine===false){stockLocalAutoOffline();return false;}
   const local=S.local,view=S.view,now=Date.now();
   const changes=withCtx(view,()=>fPend().map(it=>{
@@ -2208,7 +2217,7 @@ function refreshStockLocalRows(){
       if(input)input.classList.toggle('chg',has(d,k));
     }
     const total=document.getElementById('ft-'+it.id);
-    if(total)total.textContent=fmt(fTot(it));
+    if(total)total.textContent=fTotVisible(it);
     const row=document.getElementById('fr-'+it.id);
     if(!row)continue;
     row.classList.toggle('sin',fSin(it));
@@ -2307,7 +2316,7 @@ function openCloseStockLocal(){
     toast('Revisá o descartá el borrador local antes de cerrar.',true); return;
   }
   openConfirm('Cerrar turno de Stock Local',
-    'Se guardarán los cambios y una copia completa en Historial, con fecha de hoy y sucursal. No se borrará el stock para el próximo turno.',
+    'Se guardarán los cambios y una copia completa en Historial, con fecha de hoy y sucursal. La planilla se vaciará automáticamente a las 00:50 para el próximo día.',
     'Guardar y cerrar turno','stock-local-close-ok',false);
 }
 async function doSaveF(v = S.view, closeTurn = false){

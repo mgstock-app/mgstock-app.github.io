@@ -1,0 +1,48 @@
+{
+  "hooks": [
+    {
+      "actual": "    const it = S.allFab.find(x => x.id === id); if (!it) continue;\n    const d = S.fdraft[id], m = S.fmeta[id];\n    // Una sesión abierta desde ayer no puede volver a cargar cantidades del día cerrado.\n    if (S.fSesion.has(id) && !(m?.dia && m.dia !== hoy && it.hoja === miGustoStockLocal()?.id)) continue;\n    if (m?.dia && m.dia !== hoy) S.fSesion.delete(id);",
+      "original": "    if (S.fSesion.has(id)) continue;\n    const it = S.allFab.find(x => x.id === id); if (!it) continue;\n    const d = S.fdraft[id], m = S.fmeta[id];"
+    },
+    {
+      "actual": "const fTot = it => round((fVal(it, 'l') || 0) + (fVal(it, 'f') || 0));\nconst fTotVisible = it => stockLocalEnVista() && fVal(it,'l') == null && fVal(it,'f') == null && !fSin(it) ? '—' : fmt(fTot(it));",
+      "original": "const fTot = it => round((fVal(it, 'l') || 0) + (fVal(it, 'f') || 0));"
+    },
+    {
+      "actual": "  const its = fItems(), d = new Date(), nom = nombreHoja(fabCtx());\n  const lf = stockLocalEnVista() ? stockLocalCierreHoy() : lastFab();\n  const hoy = stockLocalEnVista() ? stockLocalHoyAR().slice(5).split('-').reverse().join('/') : d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});",
+      "original": "  const its = fItems(), lf = lastFab(), d = new Date(), nom = nombreHoja(fabCtx());\n  const hoy = d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});"
+    },
+    {
+      "actual": "${lf ? `Último guardado ${esc(fechaHora(lf.fecha))}` : (stockLocalEnVista() ? 'Sin cierre todavía' : 'Sin guardar todavía')}${stockLocalEnVista()",
+      "original": "${lf ? `Último guardado ${esc(fechaHora(lf.fecha))}` : 'Sin guardar todavía'}${stockLocalEnVista()"
+    },
+    {
+      "actual": "strong id=\"ft-${id}\">${fTotVisible(it)}</strong>",
+      "original": "strong id=\"ft-${id}\">${fmt(fTot(it))}</strong>"
+    },
+    {
+      "actual": "value=\"${esc(fmtIn(l))}\" placeholder=\"${stockLocalEnVista() ? '—' : '0'}\" class=\"${chgL",
+      "original": "value=\"${esc(fmtIn(l))}\" placeholder=\"0\" class=\"${chgL"
+    },
+    {
+      "actual": "value=\"${esc(fmtIn(f))}\" placeholder=\"${stockLocalEnVista() ? '—' : '0'}\" class=\"${chgF",
+      "original": "value=\"${esc(fmtIn(f))}\" placeholder=\"0\" class=\"${chgF"
+    },
+    {
+      "actual": "if (t) t.textContent = fTotVisible(it);",
+      "original": "if (t) t.textContent = fmt(fTot(it));"
+    },
+    {
+      "actual": "if(total)total.textContent=fTotVisible(it);",
+      "original": "if(total)total.textContent=fmt(fTot(it));"
+    },
+    {
+      "actual": "  if(!stockLocalAutoEligible())return false;\n  if(purgarBorradoresViejos()){\n    saveDraft();\n    refreshStockLocalRows();\n    toast('Se descartaron cambios locales viejos o incompatibles con los datos guardados.');\n  }\n  if(S.offline || navigator.onLine===false)",
+      "original": "  if(!stockLocalAutoEligible())return false;\n  if(S.offline || navigator.onLine===false)"
+    },
+    {
+      "actual": "La planilla se vaciará automáticamente a las 00:50 para el próximo día.",
+      "original": "No se borrará el stock para el próximo turno."
+    }
+  ]
+}
