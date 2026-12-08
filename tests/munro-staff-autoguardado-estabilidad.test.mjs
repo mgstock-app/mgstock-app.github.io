@@ -39,7 +39,8 @@ test("Guardar conserva pendientes ante errores o cambios durante otro RPC",()=>{
  assert.match(ui,/if\(revisiones.current\[f.id\]!==revision\)continue/);
  assert.match(ui,/resultado.id!==f.id/);
  assert.match(ui,/resultado.version<f.version/);
- assert.match(ui,/setPendientes\(actual=>revisiones.current\[f.id\]===revision\?actual.filter/);
+ assert.match(ui,/borradores.current\[f.id\]=diferencias\(base,editada\)/);
+ assert.match(ui,/setPendientes\(Object.keys\(borradores.current\).map\(Number\)\)/);
  assert.match(ui,/else if\(!primerError&&objetivos.every/);
  assert.match(ui,/Guardado exitoso/);
  assert.match(ui,/Cambios sin guardar/);

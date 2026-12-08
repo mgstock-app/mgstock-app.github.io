@@ -105,3 +105,17 @@
  font-size:14px;font-weight:750;box-shadow:none;
 }
 .mhs .mhs-guardado-en-linea svg{flex-shrink:0}
+
+/* Revisión semanal y confirmaciones explícitas de franjas vacías. */
+.mhs-revision-franjas{grid-column:1/-1;display:grid;gap:4px;margin-top:4px}
+.mhs-franja{display:grid;gap:3px;min-width:0}
+.mhs-franja small{font-size:10px;overflow-wrap:anywhere}
+.mhs-franja button,.mhs-historial-cambios,.mhs-revision-panel button{font:inherit;font-size:11px;border:1px solid #cbd5e1;background:#fff;color:#243750;border-radius:6px;padding:5px 6px;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+.mhs-franja button[aria-pressed=true],.mhs-franja-ok small{background:#e7f5ed;color:#17613b;border-color:#90c6a8}
+.mhs-franja-pendiente small{color:#9d4b13;font-weight:700}
+.mhs-revision-panel{background:#fff9ee;border:1px solid #e0c9a2;border-radius:10px;padding:12px;margin:10px 0;color:#402c15}
+.mhs-revision-panel p{font-size:12px;margin:5px 0}
+.mhs-revision-panel ul{display:grid;gap:4px;max-height:320px;overflow:auto;list-style:none;padding:0;margin:8px 0}
+.mhs-revision-panel ul button{width:100%;text-align:left;font-size:13px}
+.mhs-conflicto{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 0;font-size:12px}
+.mhs-auditoria{padding:8px 0;border-top:1px solid #e0c9a2;overflow-wrap:anywhere}

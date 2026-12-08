@@ -4,7 +4,7 @@ export type Modalidad = "hora" | "turno";
 export type Estado = "activo" | "refuerzo" | "inactivo";
 export type DescansoDia = "" | "off" | "medio_off";
 export type CampoHora = "tm_e" | "tm_s" | "tt_e" | "tt_s";
-export type DiaHorarios = Partial<Record<CampoHora,string>> & { feriado?:boolean; vacaciones_dia?:boolean; feriados_habilitados?:boolean; vacaciones_habilitadas?:boolean; inactivo_desde?:string; off?:string; vacaciones?:string; observaciones?:string; descanso?:DescansoDia };
+export type DiaHorarios = Partial<Record<CampoHora,string>> & { feriado?:boolean; vacaciones_dia?:boolean; feriados_habilitados?:boolean; vacaciones_habilitadas?:boolean; inactivo_desde?:string; off?:string; vacaciones?:string; observaciones?:string; descanso?:DescansoDia; tm_no_trabaja?:boolean; tt_no_trabaja?:boolean };
 export type SemanaHorarios = Record<string,DiaHorarios>;
 export type Persona = {id:number; nombre:string; modalidad:Modalidad; estado:Estado; inactivo_desde?:string|null};
 export type Registro = {id:number; semana:string; datos:SemanaHorarios; nombre:string; modalidad:Modalidad; version:number; estado?:Estado; inactivo_desde?:string|null};
@@ -25,7 +25,7 @@ export function lunesDe(iso:string):string {
 }
 export function semanaActual(now=new Date()):string{return lunesDe(fechaAR(now));}
 export function diasSemana(semana:string):string[]{return Array.from({length:7},(_,i)=>sumarDias(semana,i));}
-export function revisarSemana(semana:string,now=new Date()):boolean{
+function revisionDesde(semana:string,now:Date,desde:number):boolean{
  const actual=semanaActual(now);
  if(semana<actual)return true;
  if(semana!==actual)return false;
@@ -33,8 +33,11 @@ export function revisarSemana(semana:string,now=new Date()):boolean{
  const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{
    timeZone:"America/Argentina/Buenos_Aires",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
  }).formatToParts(now).filter(x=>x.type!=="literal").map(x=>[x.type,x.value]));
- return Number(p.hour)*60+Number(p.minute)>=1420;
+ return Number(p.hour)*60+Number(p.minute)>=desde;
 }
+export function revisarSemana(semana:string,now=new Date()):boolean{return revisionDesde(semana,now,1170);}
+// Mantener el criterio histórico de totales; la alerta de las 19:30 no cambia la liquidación.
+const exigirCierre=(semana:string,now:Date)=>revisionDesde(semana,now,1420);
 export function evaluarDia(dia:DiaHorarios={},exigirCompleto=false){
  const errores:string[]=[];
  const campoError:CampoHora[]=[];
@@ -45,6 +48,7 @@ export function evaluarDia(dia:DiaHorarios={},exigirCompleto=false){
  const completos:{inicio:number;fin:number}[]=[];
  for(const [ie,is,nombre,cruza] of bloques){
    const e=dia[ie]||"",s=dia[is]||"";
+   if(dia[ie==="tm_e"?"tm_no_trabaja":"tt_no_trabaja"]&&(e||s)){errores.push("No trabaja no puede combinarse con horarios.");campoError.push(ie,is);continue;}
    if(!e&&!s)continue;
    if((e&&!FORMATO.test(e))||(s&&!FORMATO.test(s))){
      errores.push("Hora incorrecta en el turno "+nombre+".");campoError.push(ie,is);continue;
@@ -100,8 +104,8 @@ export function fechasFeriadoColaborador(datos:SemanaHorarios,semana:string,glob
    // Una desmarcación explícita prevalece sobre el feriado global legado.
    datos?.[d]?.feriado===true||(datos?.[d]?.feriado!==false&&globales.includes(d)));
 }
-export function resumenPersona(modalidad:Modalidad,datos:SemanaHorarios,semana:string,now=new Date(),feriados:string[]=[]){
- const completos=revisarSemana(semana,now);
+export function resumenPersona(modalidad:Modalidad,datos:SemanaHorarios,semana:string,now=new Date(),feriados:string[]=[],exigirCompleto=exigirCierre(semana,now)){
+ const completos=exigirCompleto;
  const feriadosPersona=fechasFeriadoColaborador(datos,semana,feriados);
  let horas=0,horasFeriado=0,turnos=0,extraFeriado=0,errores=0,pendientes=0,dias=0;
  for(const fecha of diasSemana(semana)){
@@ -135,9 +139,9 @@ export function fechaCorta(iso:string):string{return iso.slice(8,10)+"/"+iso.sli
  * OFF/vacaciones son ajustes semanales manuales auditados por versión.
  */
 export function resumenLiquidacion(
- modalidad:Modalidad, datos:SemanaHorarios, semana:string, feriados:string[]=[], now=new Date()
+ modalidad:Modalidad, datos:SemanaHorarios, semana:string, feriados:string[]=[], now=new Date(),exigirCompleto=exigirCierre(semana,now)
 ){
- const base=resumenPersona(modalidad,datos,semana,now,feriados);
+ const base=resumenPersona(modalidad,datos,semana,now,feriados,exigirCompleto);
  const ajustes=datos?.[semana]||{};
  const porHora=modalidad==="hora";
  const esperadoOFF=porHora?"4:30":"1";
@@ -179,4 +183,16 @@ export function resumenLiquidacion(
    errores,pendientes:base.pendientes,
    total:errores.length?null:trabajados+(off??0)+(vacaciones??0)+extraFeriado
  };
+}
+
+// La revisión de los vacíos no inventa horas ni altera la liquidación.
+export function revisarFranjas(d:DiaHorarios={}):{turno:"mañana"|"noche";estado:"completo"|"ok"|"sin cargar"|"falta entrada"|"falta salida"}[]{
+ const exento=d.descanso==="off"||d.vacaciones_dia===true;
+ const manana=Boolean(d.tm_e||d.tm_s),noche=Boolean(d.tt_e||d.tt_s);
+ return (["tm","tt"] as const).map(prefijo=>{
+  const e=d[prefijo+"_e" as CampoHora],s=d[prefijo+"_s" as CampoHora];
+  const otro=prefijo==="tm"?noche:manana;
+  const ok=exento||d[prefijo==="tm"?"tm_no_trabaja":"tt_no_trabaja"]===true||(d.descanso==="medio_off"&&otro);
+  return {turno:prefijo==="tm"?"mañana":"noche",estado:e&&s?"completo":e?"falta salida":s?"falta entrada":ok?"ok":"sin cargar"};
+ });
 }

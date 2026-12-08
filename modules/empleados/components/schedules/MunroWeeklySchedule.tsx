@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, CheckCircle2 } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { acumular, diferencias, reconciliar, prepararGuardado, leerBorradores, escribirBorradores, valor, claveCambio, type Borradores, type Cambio } from "@/features/schedules/munro-drafts";
 import { rpc } from "@/features/access/api";
 import { ScheduleHistory } from "./ScheduleHistory";
 import { MunroEmployeeLinks } from "./MunroEmployeeLinks";
 import {
- diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,resumenPersona,resumenLiquidacion,semanaActual,
- sumarDias,type Estado,type Modalidad,type Persona,type Planilla,type Registro,type SemanaHorarios,
+ diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,revisarFranjas,resumenPersona,resumenLiquidacion,semanaActual,
+ sumarDias,type Estado,type Modalidad,type Persona,type Planilla,type Registro,type SemanaHorarios,type CampoHora,
 } from "@/features/schedules/munro-model";
 import "./munro-weekly.css";
 import "./munro-weekly-polish.css";
@@ -25,6 +27,7 @@ const semanaLabel=(s:string)=>fechaCorta(s)+" al "+fechaCorta(sumarDias(s,6));
 const limiteFuturo=()=>semanaActual();
 
 export function MunroWeeklySchedule(){
+ const {user}=useAuth();
  const [semana,setSemana]=useState(()=>semanaActual());
  const [planilla,setPlanilla]=useState<Planilla|null>(null);
  const [filas,setFilas]=useState<Borrador[]>([]);
@@ -53,12 +56,45 @@ export function MunroWeeklySchedule(){
  const guardadoEnCurso=useRef(false);
  const intentoAutomatico=useRef("");
 
+ const claveBorrador=user?.user_id?"gestlok:staff:munro:"+user.user_id+":"+semana:"";
+ const baseServidor=useRef<Record<number,Borrador>>({});
+ const filasActuales=useRef<Borrador[]>([]);
+ const borradores=useRef<Borradores>({});
+ const [conflictos,setConflictos]=useState<Record<number,Cambio[]>>({});
+ const [historialCambios,setHistorialCambios]=useState<{id:number;items:{fecha:string;autor:string;version:number;antes:SemanaHorarios;despues:SemanaHorarios}[];cargando:boolean}|null>(null);
+ const [filtroPendientes,setFiltroPendientes]=useState(false);
+ const historialSolicitud=useRef(0);
+ const persistir=useCallback(()=>{
+  if(claveBorrador&&!escribirBorradores(claveBorrador,borradores.current))
+    setError("No se pudo guardar una copia en este dispositivo. Mantené abierta la pantalla hasta confirmar el guardado.");
+ },[claveBorrador]);
+ const actualizarServidor=useCallback((actual:Borrador[],recuperar=false,editable=true)=>{
+  if(!editable){borradores.current={};filasActuales.current=actual;setFilas(actual);setPendientes([]);setConflictos({});return;}
+  if(recuperar)borradores.current=claveBorrador?leerBorradores(claveBorrador):{};
+  const conflictosNuevos:Record<number,Cambio[]>={};
+  const nuevas=actual.map(f=>{
+    baseServidor.current[f.id]=f;
+    const r=reconciliar(f,borradores.current[f.id]||[]);
+    if(r.pendientes.length)borradores.current[f.id]=r.pendientes;
+    else delete borradores.current[f.id];
+    if(r.conflictos.length)conflictosNuevos[f.id]=r.conflictos;
+    return r.fila;
+  });
+  filasActuales.current=nuevas;
+  setFilas(prev=>JSON.stringify(prev)===JSON.stringify(nuevas)?prev:nuevas);
+  setPendientes(Object.keys(borradores.current).map(Number));
+  setConflictos(conflictosNuevos);
+  if(Object.keys(conflictosNuevos).length)setError("Hay horarios modificados en otro dispositivo. Revisá el conflicto antes de guardar.");
+  if(recuperar||Object.keys(borradores.current).length)persistir();
+ },[claveBorrador,persistir]);
+
  const semanaCerrada=planilla?.semana_cerrada===true;
  const puedeEditar=planilla?.puede_editar===true; // Con permiso, una semana cerrada admite correcciones auditadas.
  const dias=useMemo(()=>diasSemana(semana),[semana]);
  const enRevision=revisarSemana(semana,momento);
 
  const cargar=useCallback(async()=>{
+   if(!claveBorrador)return;
    setCargando(true);setError("");
    try{
      const p=await rpc<Planilla>("rm_munro_horarios_obtener",{p_semana:semana});
@@ -66,12 +102,16 @@ export function MunroWeeklySchedule(){
        const registro=p.planillas.find(x=>x.id===persona.id);
        return {...persona,...(p.semana_cerrada&&registro?{nombre:registro.nombre,modalidad:registro.modalidad,estado:registro.estado||persona.estado,inactivo_desde:registro.inactivo_desde??persona.inactivo_desde}:{}),datos:registro?.datos||{},version:registro?.version||0};
      });
-     setPlanilla(p);setFilas(actual);setPendientes([]);setEditando(false);setPersonaEnEdicion(null);setPersonaMovilAbierta(null);
-     revisiones.current={};intentoAutomatico.current="";setAvisoManual(false);
+     setPlanilla(p);baseServidor.current={};actualizarServidor(actual,true,p.puede_editar);setEditando(false);setPersonaEnEdicion(null);setPersonaMovilAbierta(null);
+     revisiones.current=Object.fromEntries(Object.keys(borradores.current).map(id=>[id,1]));intentoAutomatico.current="";setAvisoManual(false);
      setFeriados(p.feriados||[]);
+     if(p.semana_cerrada&&Object.keys(borradores.current).length){
+       const id=actual.find(f=>borradores.current[f.id]?.length)?.id;
+       if(id!=null){setEditando(true);setPersonaEnEdicion(id);}
+     }
    }catch(e){setError(aviso(e));}
    finally{setCargando(false);}
- },[semana]);
+ },[semana,claveBorrador,actualizarServidor]);
  useEffect(()=>{let active=true;queueMicrotask(()=>{if(active)void cargar();});return()=>{active=false;};},[cargar]);
  useEffect(()=>{
    const timer=window.setInterval(()=>setMomento(new Date()),30000);
@@ -96,18 +136,16 @@ export function MunroWeeklySchedule(){
     const p=await rpc<Planilla>("rm_munro_horarios_obtener",{p_semana:semana});
     if(!activo||guardadoEnCurso.current||campoEnUso()||revisionLocal.current!==revisionAnterior)return;
     setPlanilla(prev=>JSON.stringify(prev)===JSON.stringify(p)?prev:p);
-    setFilas(prev=>{
-     const nuevas=p.personas.map(persona=>{
+    const nuevas=p.personas.map(persona=>{
       const r=p.planillas.find(x=>x.id===persona.id);
       return {...persona,...(p.semana_cerrada&&r?{nombre:r.nombre,modalidad:r.modalidad,estado:r.estado||persona.estado,inactivo_desde:r.inactivo_desde??persona.inactivo_desde}:{}),datos:r?.datos||{},version:r?.version||0};
      });
-     return JSON.stringify(prev)===JSON.stringify(nuevas)?prev:nuevas;
-    });
+    actualizarServidor(nuevas,false,p.puede_editar);
     setFeriados(prev=>JSON.stringify(prev)===JSON.stringify(p.feriados||[])?prev:p.feriados||[]);
    }catch{/* Mantener pantalla y campos actuales si falla la conexión. */}
   },15000);
   return()=>{activo=false;window.clearInterval(timer);};
- },[semana,editando,pendientes.length,guardando]);
+ },[semana,editando,pendientes.length,guardando,actualizarServidor]);
  // Semana vigente editable directamente. Modificar únicamente en historial finalizado.
  const editarPersona=(id:number)=>puedeEditar&&(!semanaCerrada||(editando&&personaEnEdicion===id));
  const empezarEdicionPersona=(id:number)=>{
@@ -125,15 +163,28 @@ export function MunroWeeklySchedule(){
  };
  const cambiar=(id:number,updater:(anterior:Borrador)=>Borrador)=>{
    if(!editarPersona(id))return;
+   if(conflictos[id]?.length){setError("Resolvé primero los cambios en conflicto de este colaborador.");return;}
    revisiones.current[id]=(revisiones.current[id]||0)+1;
    revisionLocal.current+=1;
    fallosAutomaticos.current=0;
-   setFilas(actual=>actual.map(f=>f.id===id?updater(f):f));
-   setPendientes(actual=>actual.includes(id)?actual:[...actual,id]);
+   const previo=filasActuales.current.find(f=>f.id===id);
+   if(!previo)return;
+   const siguiente=updater(previo);
+   borradores.current[id]=acumular(borradores.current[id]||[],diferencias(previo,siguiente));
+   if(!borradores.current[id].length)delete borradores.current[id];
+   filasActuales.current=filasActuales.current.map(f=>f.id===id?siguiente:f);
+   setFilas(filasActuales.current);
+   setPendientes(Object.keys(borradores.current).map(Number));
    setAvisoManual(false);setMensaje("");setError("");
+   persistir();
  };
  const cambiarDia=(id:number,dia:string,campo:string,valor:string|boolean)=>{
-   cambiar(id,f=>({...f,datos:{...f.datos,[dia]:{...(f.datos[dia]||{}),[campo]:valor}}}));
+   cambiar(id,f=>{
+     const d={...(f.datos[dia]||{}),[campo]:valor};
+     if(valor&&["tm_e","tm_s","tt_e","tt_s"].includes(campo))
+       d[campo.startsWith("tm_")?"tm_no_trabaja":"tt_no_trabaja"]=false;
+     return {...f,datos:{...f.datos,[dia]:d}};
+   });
  };
  const cambiarDescanso=(f:Borrador,dia:string,nuevo:""|"off"|"medio_off")=>{
    const actual=f.datos[dia]||{};
@@ -190,7 +241,7 @@ export function MunroWeeklySchedule(){
    return false;
   }
   if(siguiente!==semana){setPlanilla(null);setFilas([]);setCargando(true);setSemana(siguiente);}
-  setDiaSeleccionado(0);setPersonaMovilAbierta(null);setBusquedaMovil("");setAvisoManual(false);setMensaje("");setError("");
+  historialSolicitud.current++;setHistorialCambios(null);setFiltroPendientes(false);setDiaSeleccionado(0);setPersonaMovilAbierta(null);setBusquedaMovil("");setAvisoManual(false);setMensaje("");setError("");
   return true;
  };
  const guardar=useCallback(async(manual=false)=>{
@@ -219,27 +270,22 @@ export function MunroWeeklySchedule(){
   // Una edición durante el envío de otro colaborador nunca confirma un borrador viejo.
   const revisionesEnviadas={...revisiones.current};
   if(manual)fallosAutomaticos.current=0;
-  const validos:Borrador[]=[];
+  const validos:{fila:Borrador;enviados:Cambio[]}[]=[];
   let primerError="";
-  // Cada colaborador se valida de forma independiente, sin detener a otros.
+  const validar=(f:Borrador)=>{
+   if(f.estado==="inactivo"&&(!f.inactivo_desde||f.inactivo_desde>fechaAR(new Date())))return false;
+   if(!f.nombre.trim()&&Object.keys(f.datos).length)return false;
+   return dias.every(fecha=>!evaluarDia(f.datos[fecha]||{},semanaCerrada).errores.length)
+    &&!resumenLiquidacion(f.modalidad,f.datos,semana,feriados,momento,semanaCerrada).errores.length;
+  };
   for(const f of objetivos){
-   let fallo="";
-   if(f.estado==="inactivo"&&(!f.inactivo_desde||f.inactivo_desde>fechaAR(new Date())))
-    fallo="Completá una fecha válida en Inactivo desde para "+(f.nombre||"el colaborador")+".";
-   else if(!f.nombre.trim()&&Object.keys(f.datos).length)
-    fallo="Ingresá el nombre antes de cargar los horarios.";
-   else{
-    for(const fecha of dias){
-     const r=evaluarDia(f.datos[fecha]||{},enRevision);
-     if(r.errores.length){fallo=(f.nombre||"Colaborador "+f.id)+", "+fechaCorta(fecha)+": "+r.errores[0];break;}
-    }
-    if(!fallo){
-     const r=resumenLiquidacion(f.modalidad,f.datos,semana,feriados);
-     if(r.errores.length)fallo=(f.nombre||"Colaborador "+f.id)+": "+r.errores[0];
-    }
-   }
-   if(fallo){if(!primerError)primerError=fallo;}
-   else validos.push(f);
+   if(conflictos[f.id]?.length){if(!primerError)primerError=f.nombre+": revisá los cambios de otro dispositivo.";continue;}
+   const base=baseServidor.current[f.id];
+   if(!base)continue;
+   const cambios=borradores.current[f.id]||[];
+   const {candidato,enviados}=prepararGuardado(base,cambios,validar);
+   if(enviados.length)validos.push({fila:candidato,enviados});
+   if(enviados.length<cambios.length&&!primerError)primerError=(f.nombre||"Colaborador "+f.id)+": corregí los campos marcados. Los demás cambios válidos se guardan.";
   }
   if(!validos.length){
    if(primerError)setError(primerError+" · No guardado hasta corregirlo.");
@@ -250,7 +296,7 @@ export function MunroWeeklySchedule(){
   let huboFallo=false;
   let primerFallo="";
   try{
-   for(const f of validos){
+   for(const {fila:f,enviados} of validos){
     const revision=revisionesEnviadas[f.id]||0;
     if(revisiones.current[f.id]!==revision)continue;
     try{
@@ -264,12 +310,39 @@ export function MunroWeeklySchedule(){
         p_estado:f.estado,p_datos:f.datos,p_version:f.version
        });
      if(!resultado?.ok||resultado.id!==f.id||!Number.isInteger(resultado.version)||resultado.version<f.version)throw new Error("No se confirmó el guardado.");
-     setFilas(actual=>actual.map(fila=>fila.id===f.id?{...fila,version:resultado.version}:fila));
-     // Si siguieron escribiendo mientras guardaba, la nueva edición sigue pendiente.
-     setPendientes(actual=>revisiones.current[f.id]===revision?actual.filter(id=>id!==f.id):actual);
+     const base={...f,version:resultado.version};
+     baseServidor.current[f.id]=base;
+     const actual=filasActuales.current.find(x=>x.id===f.id);
+     if(actual){
+       const editada={...actual,version:resultado.version};
+       // Recalcular desde lo confirmado, incluso si se editó durante la llamada.
+       borradores.current[f.id]=diferencias(base,editada);
+       if(!borradores.current[f.id].length)delete borradores.current[f.id];
+       filasActuales.current=filasActuales.current.map(x=>x.id===f.id?editada:x);
+       setFilas(filasActuales.current);
+       setPendientes(Object.keys(borradores.current).map(Number));
+       persistir();
+     }
+     void enviados;
     }catch(e){
      huboFallo=true;
      if(!primerFallo)primerFallo=(f.nombre||"Colaborador "+f.id)+": "+aviso(e);
+     // Al detectar una versión nueva, recuperar cambios ajenos sin pisar celdas.
+     if(/otra persona|otro dispositivo|otro equipo/i.test(aviso(e))){
+       try{
+        const p=await rpc<Planilla>("rm_munro_horarios_obtener",{p_semana:semana});
+        const remote=p.planillas.find(r=>r.id===f.id),persona=p.personas.find(r=>r.id===f.id);
+        if(persona){
+         const b={...persona,...(p.semana_cerrada&&remote?{nombre:remote.nombre,modalidad:remote.modalidad,estado:remote.estado||persona.estado,inactivo_desde:remote.inactivo_desde??persona.inactivo_desde}:{}),datos:remote?.datos||{},version:remote?.version||0};
+         baseServidor.current[f.id]=b;
+         const r=reconciliar(b,borradores.current[f.id]||[]);
+         if(r.pendientes.length)borradores.current[f.id]=r.pendientes;else delete borradores.current[f.id];
+         filasActuales.current=filasActuales.current.map(x=>x.id===f.id?r.fila:x);
+         setFilas(filasActuales.current);setPendientes(Object.keys(borradores.current).map(Number));
+         setConflictos(prev=>({...prev,[f.id]:r.conflictos}));persistir();
+        }
+       }catch{/* El borrador local sigue intacto. */}
+     }
      // No bloquear el guardado de los demás colaboradores ante un error individual.
     }
    }
@@ -277,7 +350,7 @@ export function MunroWeeklySchedule(){
     fallosAutomaticos.current+=1;
     const volverAIntentar=fallosAutomaticos.current<3;
     setError(primerFallo+(volverAIntentar?" · Cambios sin guardar. Se reintentará automáticamente.":" · Cambios sin guardar. Presioná Guardar para reintentar."));
-   }else if(!primerError&&objetivos.every(f=>revisiones.current[f.id]===revisionesEnviadas[f.id])){
+   }else if(!primerError&&objetivos.every(f=>revisiones.current[f.id]===revisionesEnviadas[f.id])&&!Object.keys(borradores.current).length){
     fallosAutomaticos.current=0;
     setMensaje(semanaCerrada?"Guardado exitoso · Corrección guardada en el historial.":manual?"Guardado exitoso · Se guardó con éxito.":"Guardado exitoso · Guardado automáticamente.");
    }
@@ -285,7 +358,7 @@ export function MunroWeeklySchedule(){
    guardadoEnCurso.current=false;
    setGuardando(false);
   }
- },[puedeEditar,semanaCerrada,editando,filas,pendientes,dias,enRevision,semana,feriados]);
+ },[puedeEditar,semanaCerrada,editando,filas,pendientes,dias,semana,feriados,momento,conflictos,persistir]);
  // Debounce de 900 ms sin recargar, borrar el borrador ni sacar el foco.
  useEffect(()=>{
   if(!puedeEditar||(semanaCerrada&&!editando)||!pendientes.length||guardando)return;
@@ -298,10 +371,10 @@ export function MunroWeeklySchedule(){
   return()=>window.clearTimeout(timer);
  },[editando,semanaCerrada,puedeEditar,pendientes,filas,guardando,semana,reintento,guardar]);
  useEffect(()=>{
-  const volver=()=>{fallosAutomaticos.current=0;intentoAutomatico.current="";setReintento(n=>n+1);};
+  const volver=()=>{fallosAutomaticos.current=0;intentoAutomatico.current="";setReintento(n=>n+1);if(!planilla)void cargar();};
   window.addEventListener("online",volver);
   return()=>window.removeEventListener("online",volver);
- },[]);
+ },[planilla,cargar]);
  useEffect(()=>{
    if(avisoManual||!mensaje||pendientes.length)return;
    const timer=window.setTimeout(()=>setMensaje(""),5000);
@@ -334,6 +407,9 @@ export function MunroWeeklySchedule(){
      setError("La semana sigue vigente. Podés finalizarla a partir del lunes siguiente.");
      return;
    }
+   if(semana>="2026-12-07"&&pendientesRevision.length){
+     setError("Revisá los horarios faltantes o marcá No trabaja antes de finalizar la semana.");return;
+   }
    const hasSaved=filas.some(f=>f.nombre.trim()&&f.version>0); // Incluir guardados confirmados sin esperar sincronización.
    if(!hasSaved){
      setError("No hay horarios guardados esta semana. Completá una planilla antes del cierre.");
@@ -347,7 +423,7 @@ export function MunroWeeklySchedule(){
        throw new Error("El servidor no confirmó el cierre de la semana.");
      // Al cambiar la fecha se recarga la planilla vacía desde el servidor.
      // Nunca copiar datos ni horarios de la semana finalizada.
-     revisiones.current={};intentoAutomatico.current="";setAvisoManual(false);
+     revisiones.current=Object.fromEntries(Object.keys(borradores.current).map(id=>[id,1]));intentoAutomatico.current="";setAvisoManual(false);
      setPlanilla(null);setFilas([]);setPendientes([]);setEditando(false);
      setDiaSeleccionado(0);setPestana("semana");setResumenDetalle(false);setEditando(false);setPersonaEnEdicion(null);setCargando(true);
      setSemana(resultado.siguiente_semana);
@@ -367,9 +443,34 @@ export function MunroWeeklySchedule(){
  const filasResumen=fuentesResumen.filter(f=>f.nombre.trim()).map(f=>({
    ...f,resumen:resumenLiquidacion(f.modalidad,f.datos,semana,feriados,momento)
  }));
- const faltantes=filas.filter(f=>f.estado!=="inactivo"&&(
-   !f.nombre.trim() || dias.some(fecha=>evaluarDia(f.datos[fecha]||{},true).errores.length>0)
- )).map(f=>f.nombre||"Colaborador "+f.id);
+ const pendientesRevision=filas.flatMap(f=>!f.nombre.trim()?[]:dias.flatMap(fecha=>{
+   if(f.estado==="inactivo"&&(!f.inactivo_desde||fecha>=f.inactivo_desde))return [];
+   return revisarFranjas(f.datos[fecha]||{}).filter(x=>x.estado!=="ok"&&x.estado!=="completo")
+    .map(x=>({id:f.id,nombre:f.nombre,fecha,...x}));
+ }));
+ const faltantes=[...new Set(pendientesRevision.map(x=>x.nombre))];
+ const resolverConflicto=(id:number,c:Cambio,usarLocal:boolean)=>{
+   if(guardando)return;
+   const b=baseServidor.current[id],actual=filasActuales.current.find(f=>f.id===id);
+   if(!b||!actual)return;
+   const restantes=(borradores.current[id]||[]).filter(x=>claveCambio(x)!==claveCambio(c));
+   if(usarLocal)restantes.push({...c,antes:valor(b,c)});
+   if(restantes.length)borradores.current[id]=restantes;else delete borradores.current[id];
+   const r=reconciliar(b,restantes);
+   filasActuales.current=filasActuales.current.map(f=>f.id===id?r.fila:f);
+   setFilas(filasActuales.current);setPendientes(Object.keys(borradores.current).map(Number));
+   setConflictos(prev=>({...prev,[id]:r.conflictos}));
+   revisiones.current[id]=(revisiones.current[id]||0)+1;revisionLocal.current++;
+   setError("");persistir();setReintento(n=>n+1);
+ };
+ const verCambios=async(id:number)=>{
+   const solicitud=++historialSolicitud.current;
+   setHistorialCambios({id,items:[],cargando:true});
+   try{
+     const items=await rpc<{fecha:string;autor:string;version:number;antes:SemanaHorarios;despues:SemanaHorarios}[]>("rm_munro_horarios_cambios",{p_persona:id,p_semana:semana});
+     if(historialSolicitud.current===solicitud)setHistorialCambios({id,items,cargando:false});
+   }catch(e){if(historialSolicitud.current===solicitud){setHistorialCambios(null);setError(aviso(e));}}
+ };
  // Resumen individual: la misma tabla diaria y la misma liquidación para la
  // semana abierta (editable, con guardado automático) y para el Historial.
  const cantidad=(modalidad:Modalidad,n:number)=>modalidad==="hora"?formatoHoras(n)+" h":formatoTurnos(n);
@@ -489,6 +590,7 @@ export function MunroWeeklySchedule(){
    const conMañana=Boolean(d.tm_e||d.tm_s),conTarde=Boolean(d.tt_e||d.tt_s);
    const conHorario=conMañana||conTarde;
    const marcadoFeriado=feriadoDelDia(f,dia);
+   const revision=revisarFranjas(d);
    return <div className={"mhs-cuatro"+(verificar.errores.length?" mhs-error":"")+
      (marcadoFeriado?" mhs-cuatro--feriado":"")}>
      {(editarPersona(f.id)||Boolean(d.descanso))&&
@@ -514,6 +616,21 @@ export function MunroWeeklySchedule(){
          aria-invalid={verificar.campos.includes(campo)}
          value={d[campo]||""} onChange={e=>cambiarDia(f.id,dia,campo,e.target.value)}/>
      </label>)}
+     {(editarPersona(f.id)||d.tm_no_trabaja||d.tt_no_trabaja||enRevision)&&d.descanso!=="off"&&!d.vacaciones_dia&&
+       <div className="mhs-revision-franjas">
+         {(["tm","tt"] as const).map((prefijo,i)=>{
+           const campo=prefijo==="tm"?"tm_no_trabaja":"tt_no_trabaja";
+           const estado=revision[i].estado;
+           const vacio=!(d[(prefijo+"_e") as CampoHora]||d[(prefijo+"_s") as CampoHora]);
+           return <div key={prefijo} className={"mhs-franja "+(estado==="ok"||estado==="completo"?"mhs-franja-ok":enRevision?"mhs-franja-pendiente":"")}>
+             {enRevision&&<small>{i===0?"Mañana":"Noche"}: {estado==="ok"?"OK":estado}</small>}
+             {vacio&&editarPersona(f.id)&&<button type="button" aria-pressed={d[campo]===true}
+               aria-label={(i===0?"Mañana":"Noche")+" · No trabaja · "+cabecera(f)+" · "+fechaCorta(dia)}
+               onClick={()=>cambiarDia(f.id,dia,campo,d[campo]!==true)}>
+               {d[campo]?"✓ OK":(i===0?"TM":"TT")+" · No trabaja"}</button>}
+           </div>;
+         })}
+       </div>}
      {feriadoHabilitado(f.datos,semana,feriados)&&
        <label className={"mhs-dia-extra mhs-dia-extra--feriado"+
          (marcadoFeriado?" mhs-dia-extra--marcado":"")}><input type="checkbox"
@@ -578,9 +695,37 @@ export function MunroWeeklySchedule(){
        {avisoManual&&estadoGuardado(true)}
      </div>}
      {enRevision&&(pestana==="semana"||resumenDetalle)&&<p className="mhs-alerta" role="status">
-       Revisión semanal desde el domingo a las 23:40 (hora argentina).
+       Revisión semanal desde el domingo a las 19:30 (hora argentina).
        {faltantes.length>0?" Pendientes: "+faltantes.join(", ")+".":" Todos los turnos están revisados."}
      </p>}
+     {enRevision&&!semanaCerrada&&pestana==="semana"&&<section className="mhs-revision-panel" aria-label="Revisión de turnos">
+       <strong>{pendientesRevision.length?pendientesRevision.length+" franjas pendientes":"✓ Todos los horarios revisados"}</strong>
+       <p>El turno noche del domingo puede estar en curso. Cargá su salida cuando termine. Marcá No trabaja si la franja vacía es correcta.</p>
+       {pendientesRevision.length>0&&<button type="button" onClick={()=>setFiltroPendientes(v=>!v)}>{filtroPendientes?"Ocultar detalle":"Ver faltantes por colaborador"}</button>}
+       {filtroPendientes&&<ul>{pendientesRevision.map(x=><li key={x.id+x.fecha+x.turno}><button type="button" onClick={()=>{setDiaSeleccionado(dias.indexOf(x.fecha));setPersonaMovilAbierta(x.id);document.getElementById("mhs-celda-"+x.id+"-"+x.fecha)?.scrollIntoView({block:"center"});}}>{x.nombre} · {fechaCorta(x.fecha)} · {x.turno}: {x.estado}</button></li>)}</ul>}
+     </section>}
+     {Object.entries(conflictos).filter(([,cs])=>cs.length).map(([id,cs])=><section key={id} className="mhs-revision-panel" role="alert">
+       <strong>{filas.find(f=>f.id===Number(id))?.nombre} · cambios en otro equipo</strong>
+       {cs.map(c=><div className="mhs-conflicto" key={claveCambio(c)}>
+         <span>{c.dia?fechaCorta(c.dia)+" · ":""}{c.campo}: servidor {String(filas.find(f=>f.id===Number(id)) ? valor(filas.find(f=>f.id===Number(id))!,c)??"vacío" : "vacío")} · borrador {String(c.despues??"vacío")}</span>
+         <button type="button" disabled={guardando} onClick={()=>resolverConflicto(Number(id),c,false)}>Conservar servidor</button>
+         <button type="button" disabled={guardando} onClick={()=>resolverConflicto(Number(id),c,true)}>Usar mi cambio</button>
+       </div>)}
+     </section>)}
+     {historialCambios&&<section className="mhs-revision-panel" aria-label="Historial de cambios">
+       <strong>Historial de cambios · {filas.find(f=>f.id===historialCambios.id)?.nombre}</strong>
+       <button type="button" onClick={()=>{historialSolicitud.current++;setHistorialCambios(null);}}>Cerrar</button>
+       {historialCambios.cargando?<p>Cargando…</p>:historialCambios.items.length===0?<p>Sin cambios registrados.</p>:historialCambios.items.map((a,i)=>{
+         const f=filas.find(x=>x.id===historialCambios.id);
+         if(!f)return null;
+         const cambios=diferencias({...f,datos:a.antes},{...f,datos:a.despues}).filter(c=>c.dia&&["tm_e","tm_s","tt_e","tt_s","tm_no_trabaja","tt_no_trabaja"].includes(c.campo));
+         if(!cambios.length)return null;
+         return <div key={a.fecha+i} className="mhs-auditoria"><b>{new Date(a.fecha).toLocaleString("es-AR",{timeZone:"America/Argentina/Buenos_Aires"})} · {a.autor}</b>
+           {cambios.map(c=><div key={claveCambio(c)} className="mhs-conflicto"><span>{fechaCorta(c.dia)} · {c.campo}: {String(c.antes??"vacío")} → {String(c.despues??"vacío")}</span>
+             {c.antes!==null&&c.antes!==""&&editarPersona(f.id)&&<button type="button" disabled={guardando} onClick={()=>{if(window.confirm("¿Recuperar únicamente este dato anterior?"))cambiarDia(f.id,c.dia,c.campo,c.antes as string|boolean);}}>Recuperar</button>}</div>)}
+         </div>;
+       })}
+     </section>}
      {pestana==="semana"&&<>
        {semanaCerrada&&<p className="mhs-exito" role="status">Semana archivada: podés corregir los horarios con Modificar. Los cambios quedan registrados.</p>}
        <details className="mhs-ayuda-detalle"><summary>Cómo cargar los horarios</summary><p className="mhs-ayuda">Tres colaboradores por turno y cinco por hora. Cargá los nombres y horarios cuando quieras.
@@ -614,12 +759,13 @@ export function MunroWeeklySchedule(){
                  {r.pendientes>0&&<small className="mhs-pendientes">{r.pendientes} horarios pendientes</small>}
                  {estadoBotones(f)}
                  {controlesPersona(f)}
+                 {puedeEditar&&<button type="button" className="mhs-historial-cambios" onClick={()=>void verCambios(f.id)}>Historial de cambios</button>}
                </div>
                  <div className="mhs-matriz-etiquetas" aria-hidden="true">
                    {CAMPOS.map(([campo,label])=><span key={campo}>{label}</span>)}
                  </div>
                </div></th>
-               {dias.map(dia=><td key={dia} className={feriadoDelDia(f,dia)?"mhs-celda-feriado":undefined}>
+               {dias.map(dia=><td key={dia} id={"mhs-celda-"+f.id+"-"+dia} className={feriadoDelDia(f,dia)?"mhs-celda-feriado":undefined}>
                  {inputsDia(f,dia)}</td>)}
              </tr>;
            })}</tbody>
@@ -664,6 +810,7 @@ export function MunroWeeklySchedule(){
            {abierta&&<div className="mhs-card-detalle">
              {estadoBotones(f)}
              {controlesPersona(f)}
+                 {puedeEditar&&<button type="button" className="mhs-historial-cambios" onClick={()=>void verCambios(f.id)}>Historial de cambios</button>}
              {inputsDia(f,dia)}
            </div>}
          </article>;
