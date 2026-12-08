@@ -154,6 +154,16 @@
     return /provider is not enabled/i.test(d) ? 'El ingreso con Google todavía no está activado. Mientras tanto, entrá con tu email y contraseña.' : 'No se pudo entrar con Google. Probá de nuevo o entrá con tu email y contraseña.';
   }
 
+  // El directorio de Empleados es independiente del Equipo de Stock/WAI.
+  // Solo el servidor puede confirmar una asignación personal vigente.
+  async function approvedEmployee(session){
+    try {
+      const {data,error}=await sb.rpc('rm_app_me');
+      return !error && data?.user_id===session.user.id && data.status==='approved' &&
+        data.role==='employee' && !!data.local_id && !!data.organization_id;
+    } catch { return false; }
+  }
+
   async function entered(session){
     const attempt = authGeneration;
     email = String(session.user.email || '').toLowerCase();
@@ -170,6 +180,17 @@
     try { const { data, error } = await sb.rpc('mi_acceso'); if (!error && data){ r = data.rol || null; ls = Array.isArray(data.locales) ? data.locales : []; tenantId = data.tenant_id || null; support = data.support === true; } else throw error; }
     catch (e) { sinRed = navigator.onLine === false || /conexi|fetch|network|GL_OFFLINE/i.test(String((e && (e.message || e.code)) || '')); try { const { data, error } = await sb.rpc('mi_rol'); if (!error) r = data || null; } catch {} }
     if (attempt !== authGeneration) return;
+    // Los colaboradores no necesitan pertenecer al Equipo de Stock ni solicitar
+    // otro acceso. La ruta de Empleados valida nuevamente la sesión y el rol.
+    if (!r && !sinRed && !window.GestLokInvites?.hasPendingToken?.()){
+      const employee=await approvedEmployee(session);
+      if(attempt!==authGeneration)return;
+      if(employee){
+        clearInterval(window.__spmPoll);
+        location.replace(new URL('empleados/',document.baseURI).href);
+        return;
+      }
+    }
     // Después del OAuth Google, el enlace recupera el legajo y queda pendiente.
     // Una invitación nunca sustituye a mi_acceso ni concede un rol automáticamente.
     let inviteFlow=false;

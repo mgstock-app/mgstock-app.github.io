@@ -29,7 +29,7 @@ function preloadStartupScripts(visitor: boolean) {
   const privateScripts = [
     "/chat/access.js?v=20261128waivincular1",
     "/stock/gestlok-registration.js?rev=gerentes-20261123",
-    "/stock/auth.js?rev=auth-local-access-20261128",
+    "/stock/auth.js?rev=auth-employee-portal-20261208",
     "/stock/gestlok-logout.js?rev=logout-profile-menu-20261107",
     "/stock/gestlok-pilot.js?rev=zayro-creadora-operativa-20261108",
     "/stock/gestlok-cami-monthly.js?rev=cami-monthly-20261106",
@@ -77,7 +77,7 @@ export function StockRuntime() {
       if (!visitor) await load("/chat/access.js?v=20261128waivincular1");
       if (!visitor) await load("/stock/gestlok-registration.js?rev=gerentes-20261123");
       if (!visitor) await load("/stock/gestlok-invites.js?rev=invite-google-20261107");
-      await load(visitor ? "/stock/gestlok-visitor-demo.js" : "/stock/auth.js?rev=auth-local-access-20261128");
+      await load(visitor ? "/stock/gestlok-visitor-demo.js" : "/stock/auth.js?rev=auth-employee-portal-20261208");
       // Perfil seguro: salida dentro de Mi perfil, también accesible para cuentas pendientes.
       if (!visitor) await load("/stock/gestlok-logout.js?rev=logout-profile-menu-20261107");
       if (!visitor) await load("/stock/gestlok-ios-install.js?rev=ios-home-screen-20261030");

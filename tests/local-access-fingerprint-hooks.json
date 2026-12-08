@@ -19,6 +19,14 @@
     {
       "actual": "      } else if (f.id === 'au-up'){\n        if(f.closest('[data-mode]')?.hidden){show('in','La administración crea las cuentas.',true);return;}\n        if (v('#au-pass2')",
       "original": "      } else if (f.id === 'au-up'){\n        if (v('#au-pass2')"
+    },
+    {
+      "actual": "  // El directorio de Empleados es independiente del Equipo de Stock/WAI.\n  // Solo el servidor puede confirmar una asignación personal vigente.\n  async function approvedEmployee(session){\n    try {\n      const {data,error}=await sb.rpc('rm_app_me');\n      return !error && data?.user_id===session.user.id && data.status==='approved' &&\n        data.role==='employee' && !!data.local_id && !!data.organization_id;\n    } catch { return false; }\n  }\n\n",
+      "original": ""
+    },
+    {
+      "actual": "    // Los colaboradores no necesitan pertenecer al Equipo de Stock ni solicitar\n    // otro acceso. La ruta de Empleados valida nuevamente la sesión y el rol.\n    if (!r && !sinRed && !window.GestLokInvites?.hasPendingToken?.()){\n      const employee=await approvedEmployee(session);\n      if(attempt!==authGeneration)return;\n      if(employee){\n        clearInterval(window.__spmPoll);\n        location.replace(new URL('empleados/',document.baseURI).href);\n        return;\n      }\n    }\n",
+      "original": ""
     }
   ],
   "markup": [
