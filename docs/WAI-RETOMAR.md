@@ -216,3 +216,9 @@ La descarga quedó corregida y publicada con #679. Los instaladores autónomos e
   - Menú «regreso» predeterminado (`wai_autog_menu_default`) con esas 4 opciones. Se puede editar por local en «Editor del bot».
   - Después de las 4 h vuelve la bienvenida normal.
 - **QA:** `qa/wai/flujo-enlace-pedido-regreso.sql` en Prueba, revertido. También se corrió una prueba equivalente en producción con un cliente ficticio y deshacer, sobre la configuración real de Munro y Torcuato.
+
+## Reconocimiento de pedidos escritos y bienvenida con aplicación (09/12/2026)
+
+- Mi Gusto Munro, Don Torcuato y Mi Gusto Prueba: si hay enlace externo guardado, WAI identifica solicitudes escritas (también saludos con cantidades, sabores, domicilio y pago), sin exigir pulsar «Hacer un pedido». Envía la bienvenida aprobada, el enlace de la sucursal y el ofrecimiento de ayuda para registrarse o usar la aplicación. Fuera de horario incluye aviso de cierre sin prometer que el pedido está confirmado.
+- Los fragmentos de una misma solicitud recibidos durante los 2 minutos siguientes no duplican el enlace. No crean una comanda interna; el cierre silencioso y la posventa se mantienen. Una consulta de precio, carta, ayuda, un reclamo o un pedido interno activo no se redirigen automáticamente. No se modificó ninguna sesión, configuración ni enlace existente.
+- SQL: `entornos/sql/wai-intencion-pedidos-migusto.sql` aplicado en Testing y producción. QA `qa/wai/flujo-intencion-pedidos-migusto.sql` y `qa/wai/flujo-enlace-pedido-regreso.sql` pasaron en Testing y revirtieron todos los datos ficticios. En producción se verificó, sin enviar mensajes, que los enlaces y la detección están activos para los tres locales y las nuevas funciones privadas no son ejecutables por anon ni authenticated.

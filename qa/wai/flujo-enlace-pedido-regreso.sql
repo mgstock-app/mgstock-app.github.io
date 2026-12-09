@@ -25,7 +25,7 @@ begin
   update gestlok_chat_private.wai_mensajes set estado='aceptado',entregado_at=now()-interval '4 minutes' where id=poll.id;
   insert into gestlok_chat_private.wai_mensajes(piloto_id,direccion,texto,estado,evento,jid) values(p.id,'entrada','Hacer un pedido','recibido','agente-voto:'||poll.id||':pedido',qa_tester||'@s.whatsapp.net') returning id into m;
   perform gestlok_chat_private.wai_ciclo_entrada(p,m);perform gestlok_chat_private.wai_agente_tick(p);
-  select * into link from gestlok_chat_private.wai_mensajes where piloto_id=p.id and direccion='salida' and texto like 'Realizá tu pedido acá: https://tepido.com.ar/pedir?a=QA-Prueba%';
+  select * into link from gestlok_chat_private.wai_mensajes where piloto_id=p.id and direccion='salida' and texto like '¡Hola! 👋 Bienvenido a Mi Gusto ❤️%📲 Realizá tu pedido acá:%https://tepido.com.ar/pedir?a=QA-Prueba%';
   if link.id is null then raise exception 'No se envió el enlace de pedido';end if;
   select ciclo_id into c1 from gestlok_chat_private.wai_atencion_hilos where hilo_id=gestlok_chat_private.wai_hilo(p);
 
