@@ -39,6 +39,11 @@ test('markup, styles, authentication and business logic match original SHA-256 f
       }
     }
     if (path === 'public/stock/app.js') {
+    // Estados de Stock Local y fecha operativa: revertir los fragmentos exactos revisados.
+    for(const {actual,original} of JSON.parse(read('tests/stock-local-dias-hooks.json')).hooks.reverse()){
+      assert.equal(content.split(actual).length-1,1,'Hook revisado de días y cantidades de Stock Local');
+      content=content.replace(actual,()=>original);
+    }
     // Reinicio diario de Stock Local: revertir sólo sus cambios visuales y de borradores.
     for(const {actual,original} of JSON.parse(read('tests/mi-gusto-stock-local-reinicio-hooks.json')).hooks.reverse()){
       assert.equal(content.split(actual).length-1,1,'Hook revisado del reinicio diario de Stock Local');

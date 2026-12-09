@@ -245,6 +245,35 @@ const stockLocalHoyAR = () => {
   }).formatToParts(new Date(Date.now() - 50 * 60000)).map(x=>[x.type,x.value]));
   return p.year+'-'+p.month+'-'+p.day;
 };
+// Stock Local no se programa sábados ni lunes; una carga excepcional conserva sus cantidades.
+function stockLocalDiaNoProgramado(dia){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(dia||'')))return false;
+  const dow=new Date(dia+'T12:00:00Z').getUTCDay();
+  return dow===1 || dow===6;
+}
+function stockLocalRegistro(c){
+  return S.me?.tenant_id===MI_GUSTO_TENANT && ['munro','torcuato'].includes(S.local) &&
+    c?.tipo==='fabrica' && ((!!c.hoja && c.hoja===miGustoStockLocal()?.id) || /^stock local$/i.test(String(c.nombreHoja||'').trim()));
+}
+function stockLocalResumen(filas){
+  const conStock=filas.filter(x=>num(x.local)>0).length;
+  const sinStock=filas.filter(x=>num(x.local)===0 || (num(x.local)==null && !!(x.sin??x.sinStock))).length;
+  const ingresos=filas.filter(x=>num(x.fabrica)>0).length;
+  const sinCargar=filas.length-conStock-sinStock;
+  const ingresoCargado=filas.some(x=>num(x.fabrica)!=null);
+  const hayDatos=conStock+sinStock>0 || ingresoCargado;
+  return {conStock,sinStock,ingresos,sinCargar,hayDatos,ingresoCargado};
+}
+function stockLocalResumenHTML(r){
+  return '<span class="pill ok">'+r.conStock+' con stock local</span>'+
+    (r.sinStock?'<span class="pill crit">'+r.sinStock+' sin stock</span>':'')+
+    (r.sinCargar?'<span class="pill">'+r.sinCargar+' sin cargar</span>':'')+
+    '<span class="pill">'+(r.ingresos?r.ingresos+' productos con ingreso':r.ingresoCargado?'Sin ingresos positivos':'Ingreso sin cargar')+'</span>';
+}
+function stockLocalDiaAviso(){
+  return stockLocalEnVista() && stockLocalDiaNoProgramado(stockLocalHoyAR()) ?
+    '<p class="note" role="status"><b>Sin conteo programado</b> · Los sábados y lunes no es obligatorio cargar Stock Local. Si necesitás hacer un conteo excepcional, podés cargarlo normalmente.</p>' : '';
+}
 const stockLocalCierreHoy = () => S.conteos.find(c => c.tipo === 'fabrica' &&
   c.hoja === miGustoStockLocal()?.id && c.turnoCerrado === true &&
   c.fechaOperativa === stockLocalHoyAR());
@@ -2001,7 +2030,7 @@ V.fabrica = () => {
   const hoy = stockLocalEnVista() ? stockLocalHoyAR().slice(5).split('-').reverse().join('/') : d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
   const manana = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
   const IH = ingHoja(), TN = esc(totalNombre(IH)), auto=stockLocalEnVista();
-  const head = `${banners()}${stockLocalDuenaAviso()}${stockLocalSyncLinea()}<div class="bar"><p class="lead">${auto ? 'Cargá las cantidades de Local e Ingreso. Cada cambio se guarda automáticamente para todo el equipo. El historial se registra al cerrar el turno; si nadie lo cierra, se cierra solo a las 00:50.' : IH ? `El gerente carga lo que hay en el <b>Local</b>. El <b>Ingreso</b> se carga a mano o con <b>Ingresar remito</b> (foto o PDF). <b>${TN}</b> = Local + Ingreso, se calcula solo.` : `Cargá el stock del <b>Local</b> y lo que entra de <b>Fábrica</b> mañana. El <b>Total stock</b> se suma solo.`} Unidades enteras, medias o cuartos: tocá <b>− o +</b> para restar o sumar una unidad en Local e Ingreso/Fábrica. En Local usá también <b>¼ ½ ¾</b> o escribí 0,25 · 0,5 · 0,75.${canW() ? ' Tocá el nombre de un producto para modificarlo o eliminarlo.' : ''}</p>
+  const head = `${banners()}${stockLocalDuenaAviso()}${stockLocalSyncLinea()}${stockLocalDiaAviso()}<div class="bar"><p class="lead">${auto ? 'Cargá las cantidades de Local e Ingreso. Cada cambio se guarda automáticamente para todo el equipo. El historial se registra al cerrar el turno; si nadie lo cierra, se cierra solo a las 00:50.' : IH ? `El gerente carga lo que hay en el <b>Local</b>. El <b>Ingreso</b> se carga a mano o con <b>Ingresar remito</b> (foto o PDF). <b>${TN}</b> = Local + Ingreso, se calcula solo.` : `Cargá el stock del <b>Local</b> y lo que entra de <b>Fábrica</b> mañana. El <b>Total stock</b> se suma solo.`} Unidades enteras, medias o cuartos: tocá <b>− o +</b> para restar o sumar una unidad en Local e Ingreso/Fábrica. En Local usá también <b>¼ ½ ¾</b> o escribí 0,25 · 0,5 · 0,75.${canW() ? ' Tocá el nombre de un producto para modificarlo o eliminarlo.' : ''}</p>
     <div class="bar-a">${IH && esTotal() && !auto ? `<button class="btn sm primary" data-go="ingreso">${ic('in')}Ingresar remito</button><button class="btn sm" data-act="tot-nombre">${ic('edit')}Nombre de «${TN}»</button>` : ''}${its.length && canW() ? `<button class="btn sm" data-act="f-add-dlg">${ic('plus')}Agregar producto</button>` : ''}${its.length ? `${!stockLocalEnVista() ? `<button class="btn sm" data-act="f-zero" ${canW() ? '' : 'disabled'}>${ic('zero')}Poner todo en 0</button>` : ''}${canW() && !stockLocalDuenaServidor() ? `<button class="btn sm danger" data-act="borrar">${ic('trash')}Borrar datos</button>` : ''}${!auto ? `<button class="btn sm" data-act="print">${ic('print')}Imprimir</button><button type="button" class="btn sm" data-act="f-refresh">${ic('zero')}Actualizar datos</button><button class="btn sm primary" data-act="f-copy">${ic('copy')}Copiar planilla</button>` : ''}` : ''}${stockLocalEnVista() ? `<button type="button" class="btn sm" data-act="stock-local-history">${ic('clock')}Historial de turnos</button>${canW() ? (S.loaded.c && stockLocalCierreHoy() ? '<span class="pill ok">Turno cerrado hoy</span>' : `<button type="button" class="btn sm primary" data-act="stock-local-close" ${!S.loaded.c || S.stockLocalClosing ? 'disabled' : ''}>Cerrar turno</button>`) : ''}` : ''}</div></div>`;
   if (!S.loaded.f) return head + loadingList();
   if (!its.length) return head + `<div class="xl"><div class="empty"><b>La planilla está vacía</b>Agregá los productos de ${esc(nom)} uno por uno o pegá la lista completa.<div class="bar-a"><button class="btn primary" data-act="f-add-dlg">${ic('plus')}Agregar productos</button><button class="btn" data-act="aj-open" data-tab="f-paste">Pegar lista</button></div></div></div>`;
@@ -2445,9 +2474,23 @@ function enPeriodo(ts, per){
   if (per === 'mesant'){ const pm = new Date(now.getFullYear(), now.getMonth() - 1, 1); return d.getFullYear() === pm.getFullYear() && d.getMonth() === pm.getMonth(); }
   return true;
 }
+function histEnPeriodo(c,per){
+  if(!stockLocalRegistro(c) || !/^\d{4}-\d{2}-\d{2}$/.test(String(c.fechaOperativa||'')))return enPeriodo(c.fecha,per);
+  const hoy=stockLocalHoyAR(), dia=c.fechaOperativa;
+  const diferencia=(Date.parse(hoy)-Date.parse(dia))/864e5;
+  if(per==='hoy')return diferencia===0;
+  if(per==='ayer')return diferencia===1;
+  if(per==='7'||per==='30')return diferencia>=0 && diferencia<Number(per);
+  if(per==='mes')return dia.slice(0,7)===hoy.slice(0,7);
+  if(per==='mesant'){
+    const ant=new Date(hoy.slice(0,7)+'-01T12:00:00Z');ant.setUTCMonth(ant.getUTCMonth()-1);
+    return dia.slice(0,7)===ant.toISOString().slice(0,7);
+  }
+  return true;
+}
 function histList(){
   const q = norm(S.histQ);
-  return S.conteos.filter(c => (!S.histHoja || histKey(c) === S.histHoja) && enPeriodo(c.fecha, S.histPer)
+  return S.conteos.filter(c => (!S.histHoja || histKey(c) === S.histHoja) && histEnPeriodo(c, S.histPer)
     && (!q || (c.cambios || c.filas || []).some(x => norm(x.nombre).includes(q)) || norm(whoName(c)).includes(q) || norm(c.nota).includes(q)));
 }
 V.historial = () => {
@@ -2471,11 +2514,12 @@ function stockLocalTurnoActualHistorial(){
     !S.loaded.h || !S.loaded.f || !S.loaded.c)return '';
   const h=miGustoStockLocal();
   // Siempre visible: antes del cierre es el turno en curso; después, el estado actual (lo cargado después del cierre).
-  if(!h || (S.histHoja && S.histHoja!==h.id) || !enPeriodo(Date.now(),S.histPer))return '';
+  if(!h || (S.histHoja && S.histHoja!==h.id) || !histEnPeriodo({tipo:'fabrica',hoja:h.id,fecha:Date.now(),fechaOperativa:stockLocalHoyAR()},S.histPer))return '';
   const cerradoHoy=!!stockLocalCierreHoy();
   const items=S.allFab.filter(x=>(x.hoja||'fabrica')===h.id)
     .sort((a,b)=>(a.orden??1e9)-(b.orden??1e9));
   if(!items.length)return '';
+  const resumen=stockLocalResumen(items), noProgramado=stockLocalDiaNoProgramado(stockLocalHoyAR());
   const expanded=!!S.histOpen['stock-local-open'];
   // Misma regla que la planilla (fSin) con los datos del servidor: Local en 0, o marcado sin stock sin Local cargado.
   const sinDe=x=>{const l=num(x.local);return l!=null?l===0:!!x.sinStock;};
@@ -2485,14 +2529,14 @@ function stockLocalTurnoActualHistorial(){
     const total=round((l??0)+(f??0));
     return '<div class="mv mvf'+(sin?' gl-sin':'')+'"><div><b'+(sin?' style="color:var(--crit)"':'')+'>'+esc(x.nombre||'Producto')+'</b>'+
       (sin?'<small style="color:var(--crit);font-weight:700">Sin stock</small>':'')+'</div>'+
-      '<span>'+fmt(l)+'</span><span>'+fmt(f)+'</span><span><b>'+fmt(total)+'</b></span></div>';
+      '<span>'+fmt(l)+'</span><span>'+fmt(f)+'</span><span><b>'+fmt(l==null&&f==null&&!sin?null:total)+'</b></span></div>';
   }).join('');
   return '<article class="card hc gl-stock-open-turn" data-stock-open-turn aria-label="Stock Local · Turno en curso">'+
     '<div class="hc-h"><div class="hc-d"><b>HOY</b></div><div class="hc-m">'+
-    '<b>'+(cerradoHoy?'Stock Local · Estado actual':'Stock Local · Turno en curso')+'</b><small>'+esc(localNombre())+' · '+items.length+
+    '<b>Stock Local · '+esc(stockLocalHoyAR().slice(5).split('-').reverse().join('/'))+' · '+(noProgramado?'Sin conteo programado':resumen.hayDatos?(cerradoHoy?'Estado actual':'Turno en curso'):'Sin cargar')+'</b><small>'+esc(localNombre())+' · '+items.length+
     ' productos · cantidades confirmadas del servidor'+(cerradoHoy?' · incluye lo cargado después del cierre de hoy':'')+'</small></div>'+
-    '<div class="hc-k">'+(sinNombres.length?'<span class="pill crit">'+sinNombres.length+' sin stock</span>':'')+
-    '<span class="pill acc">'+(cerradoHoy?'Después del cierre':'Abierto')+'</span></div></div>'+
+    '<div class="hc-k">'+(resumen.hayDatos?stockLocalResumenHTML(resumen):'<span class="pill">Sin cantidades cargadas</span>')+
+    '<span class="pill acc">'+(noProgramado?'No obligatorio':cerradoHoy?'Después del cierre':'Abierto')+'</span></div></div>'+
     (sinNombres.length?'<p class="note" data-stock-open-sin style="margin:8px 0 0"><b style="color:var(--crit)">Sin stock:</b> '+esc(sinNombres.join(', '))+'</p>':'')+
     (expanded?'<div class="hc-t"><div class="mv hd mvf"><div>Producto</div>'+
       '<span>Local</span><span>Ingreso</span><span>Total</span></div>'+filas+'</div>':'')+
@@ -2567,12 +2611,15 @@ function histCardF(c, q){
   const ing = fl.filter(x => (x.fabrica || 0) > 0).length, sinN = fl.filter(x => x.sin).length;
   // Mi Gusto (Munro y Don Torcuato): los productos sin stock se leen sin abrir la planilla y con su etiqueta.
   const mg = S.me?.tenant_id === MI_GUSTO_TENANT;
+  const sl=stockLocalRegistro(c), resumen=sl?stockLocalResumen(fl):null;
+  const noProgramado=sl && stockLocalDiaNoProgramado(fo?c.fechaOperativa:(Number.isFinite(d.getTime())?new Date(d.getTime()-230*60000).toISOString().slice(0,10):''));
+  const estadoStock=sl?(noProgramado?' · Sin conteo programado'+(resumen.hayDatos?' · Registro guardado':''):!resumen.hayDatos?' · Sin cargar':''): '';
   const sinLista = mg && sinN ? `<p class="note" data-hist-sin style="margin:8px 0 0"><b style="color:var(--crit)">Sin stock:</b> ${esc(fl.filter(x => x.sin).map(x => x.nombre).join(', '))}</p>` : '';
   return `<article class="card hc" id="hc-${esc(c.id)}">
     <div class="hc-h"><div class="hc-d" style="background:var(--fab-bg);color:var(--fab-ink)"><b>${esc(dia)}</b><small style="color:inherit">${esc(mes)}</small></div>
-      <div class="hc-m"><b>${esc(hojaLabel(c, 'Conteo Fábrica'))}${c.cierreAutomatico ? ' · Turno cerrado automáticamente a las 00:50' : `${c.turnoCerrado ? ' · Turno cerrado' : ' · Guardado'} de las ${esc(horaCorta(c.fecha))}`}</b><small>${esc(whoName(c))} · ${plural(fl.length, 'fila', 'filas')}${c.cambiadas ? ` · ${c.cambiadas} cambiadas` : ''}</small></div>
-      <div class="hc-k"><span class="pill ok">${ing} ${mg ? 'con ingreso' : 'ingresan mañana'}</span>${sinN ? `<span class="pill crit">${sinN} sin stock</span>` : ''}</div></div>${sinLista}
-    ${open ? `<div class="hc-t"><div class="mv hd mvf"><div>Producto</div><span>Local</span><span>${mg ? 'Ingreso' : 'Fábrica'}</span><span>Total</span></div>${shown.map(x => `<div class="mv mvf"><div><b style="${x.sin ? 'color:var(--crit)' : ''}">${esc(x.nombre)}</b>${mg && x.sin ? '<small style="color:var(--crit);font-weight:700">Sin stock</small>' : ''}</div><span>${fmt(x.local ?? 0)}</span><span>${fmt(x.fabrica ?? 0)}</span><span><b>${fmt(x.total)}</b></span></div>`).join('')}</div>` : ''}
+      <div class="hc-m"><b>${esc(hojaLabel(c, 'Conteo Fábrica'))}${estadoStock}${c.cierreAutomatico ? ' · Turno cerrado automáticamente a las 00:50' : `${c.turnoCerrado ? ' · Turno cerrado' : ' · Guardado'} de las ${esc(horaCorta(c.fecha))}`}</b><small>${esc(whoName(c))} · ${plural(fl.length, 'fila', 'filas')}${c.cambiadas ? ` · ${c.cambiadas} cambiadas` : ''}</small></div>
+      <div class="hc-k">${sl?(resumen.hayDatos?stockLocalResumenHTML(resumen):'<span class="pill">Sin cantidades cargadas</span>'):`<span class="pill ok">${ing} ${mg ? 'con ingreso' : 'ingresan mañana'}</span>${sinN ? `<span class="pill crit">${sinN} sin stock</span>` : ''}`}</div></div>${sinLista}
+    ${open ? `<div class="hc-t"><div class="mv hd mvf"><div>Producto</div><span>Local</span><span>${mg ? 'Ingreso' : 'Fábrica'}</span><span>Total</span></div>${shown.map(x => `<div class="mv mvf"><div><b style="${x.sin ? 'color:var(--crit)' : ''}">${esc(x.nombre)}</b>${mg && x.sin ? '<small style="color:var(--crit);font-weight:700">Sin stock</small>' : ''}</div><span>${fmt(sl?num(x.local):x.local??0)}</span><span>${fmt(sl?num(x.fabrica):x.fabrica??0)}</span><span><b>${fmt(sl&&num(x.local)==null&&num(x.fabrica)==null&&!x.sin?null:x.total)}</b></span></div>`).join('')}</div>` : ''}
     <div class="hc-a"><button class="btn sm" data-act="hist-toggle" data-id="${esc(c.id)}">${open ? 'Ocultar planilla' : 'Ver planilla'}</button>${stockLocalPuedeEditarCierre(c) ? `<button class="btn sm" data-act="stock-local-edit-closed" data-id="${esc(c.id)}">${ic('edit')}Modificar turno</button>` : ''}${c.modificado && c.turnoCerrado ? '<span class="tagmod">Corregido</span>' : ''}</div>
   </article>`;
 }

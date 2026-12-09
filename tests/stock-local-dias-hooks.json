@@ -1,0 +1,56 @@
+{
+  "hooks": [
+    {
+      "actual": "// Stock Local no se programa sábados ni lunes; una carga excepcional conserva sus cantidades.\nfunction stockLocalDiaNoProgramado(dia){\n  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(dia||'')))return false;\n  const dow=new Date(dia+'T12:00:00Z').getUTCDay();\n  return dow===1 || dow===6;\n}\nfunction stockLocalRegistro(c){\n  return S.me?.tenant_id===MI_GUSTO_TENANT && ['munro','torcuato'].includes(S.local) &&\n    c?.tipo==='fabrica' && ((!!c.hoja && c.hoja===miGustoStockLocal()?.id) || /^stock local$/i.test(String(c.nombreHoja||'').trim()));\n}\nfunction stockLocalResumen(filas){\n  const conStock=filas.filter(x=>num(x.local)>0).length;\n  const sinStock=filas.filter(x=>num(x.local)===0 || (num(x.local)==null && !!(x.sin??x.sinStock))).length;\n  const ingresos=filas.filter(x=>num(x.fabrica)>0).length;\n  const sinCargar=filas.length-conStock-sinStock;\n  const ingresoCargado=filas.some(x=>num(x.fabrica)!=null);\n  const hayDatos=conStock+sinStock>0 || ingresoCargado;\n  return {conStock,sinStock,ingresos,sinCargar,hayDatos,ingresoCargado};\n}\nfunction stockLocalResumenHTML(r){\n  return '<span class=\"pill ok\">'+r.conStock+' con stock local</span>'+\n    (r.sinStock?'<span class=\"pill crit\">'+r.sinStock+' sin stock</span>':'')+\n    (r.sinCargar?'<span class=\"pill\">'+r.sinCargar+' sin cargar</span>':'')+\n    '<span class=\"pill\">'+(r.ingresos?r.ingresos+' productos con ingreso':r.ingresoCargado?'Sin ingresos positivos':'Ingreso sin cargar')+'</span>';\n}\nfunction stockLocalDiaAviso(){\n  return stockLocalEnVista() && stockLocalDiaNoProgramado(stockLocalHoyAR()) ?\n    '<p class=\"note\" role=\"status\"><b>Sin conteo programado</b> · Los sábados y lunes no es obligatorio cargar Stock Local. Si necesitás hacer un conteo excepcional, podés cargarlo normalmente.</p>' : '';\n}\nconst stockLocalCierreHoy = () =>",
+      "original": "const stockLocalCierreHoy = () =>"
+    },
+    {
+      "actual": "${stockLocalSyncLinea()}${stockLocalDiaAviso()}<div class=\"bar\"><p class=\"lead\">",
+      "original": "${stockLocalSyncLinea()}<div class=\"bar\"><p class=\"lead\">"
+    },
+    {
+      "actual": "function histEnPeriodo(c,per){\n  if(!stockLocalRegistro(c) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(c.fechaOperativa||'')))return enPeriodo(c.fecha,per);\n  const hoy=stockLocalHoyAR(), dia=c.fechaOperativa;\n  const diferencia=(Date.parse(hoy)-Date.parse(dia))/864e5;\n  if(per==='hoy')return diferencia===0;\n  if(per==='ayer')return diferencia===1;\n  if(per==='7'||per==='30')return diferencia>=0 && diferencia<Number(per);\n  if(per==='mes')return dia.slice(0,7)===hoy.slice(0,7);\n  if(per==='mesant'){\n    const ant=new Date(hoy.slice(0,7)+'-01T12:00:00Z');ant.setUTCMonth(ant.getUTCMonth()-1);\n    return dia.slice(0,7)===ant.toISOString().slice(0,7);\n  }\n  return true;\n}\nfunction histList(){",
+      "original": "function histList(){"
+    },
+    {
+      "actual": "&& histEnPeriodo(c, S.histPer)",
+      "original": "&& enPeriodo(c.fecha, S.histPer)"
+    },
+    {
+      "actual": "!histEnPeriodo({tipo:'fabrica',hoja:h.id,fecha:Date.now(),fechaOperativa:stockLocalHoyAR()},S.histPer))return '';",
+      "original": "!enPeriodo(Date.now(),S.histPer))return '';"
+    },
+    {
+      "actual": "  const resumen=stockLocalResumen(items), noProgramado=stockLocalDiaNoProgramado(stockLocalHoyAR());\n  const expanded=!!S.histOpen['stock-local-open'];",
+      "original": "  const expanded=!!S.histOpen['stock-local-open'];"
+    },
+    {
+      "actual": "'<span>'+fmt(l)+'</span><span>'+fmt(f)+'</span><span><b>'+fmt(l==null&&f==null&&!sin?null:total)+'</b></span></div>';",
+      "original": "'<span>'+fmt(l)+'</span><span>'+fmt(f)+'</span><span><b>'+fmt(total)+'</b></span></div>';"
+    },
+    {
+      "actual": "'<b>Stock Local · '+esc(stockLocalHoyAR().slice(5).split('-').reverse().join('/'))+' · '+(noProgramado?'Sin conteo programado':resumen.hayDatos?(cerradoHoy?'Estado actual':'Turno en curso'):'Sin cargar')+'</b><small>'",
+      "original": "'<b>'+(cerradoHoy?'Stock Local · Estado actual':'Stock Local · Turno en curso')+'</b><small>'"
+    },
+    {
+      "actual": "'<div class=\"hc-k\">'+(resumen.hayDatos?stockLocalResumenHTML(resumen):'<span class=\"pill\">Sin cantidades cargadas</span>')+\n    '<span class=\"pill acc\">'+(noProgramado?'No obligatorio':cerradoHoy?'Después del cierre':'Abierto')+'</span></div></div>'+",
+      "original": "'<div class=\"hc-k\">'+(sinNombres.length?'<span class=\"pill crit\">'+sinNombres.length+' sin stock</span>':'')+\n    '<span class=\"pill acc\">'+(cerradoHoy?'Después del cierre':'Abierto')+'</span></div></div>'+"
+    },
+    {
+      "actual": "  const sl=stockLocalRegistro(c), resumen=sl?stockLocalResumen(fl):null;\n  const noProgramado=sl && stockLocalDiaNoProgramado(fo?c.fechaOperativa:(Number.isFinite(d.getTime())?new Date(d.getTime()-230*60000).toISOString().slice(0,10):''));\n  const estadoStock=sl?(noProgramado?' · Sin conteo programado'+(resumen.hayDatos?' · Registro guardado':''):!resumen.hayDatos?' · Sin cargar':''): '';\n  const sinLista = mg && sinN ?",
+      "original": "  const sinLista = mg && sinN ?"
+    },
+    {
+      "actual": "${esc(hojaLabel(c, 'Conteo Fábrica'))}${estadoStock}${c.cierreAutomatico",
+      "original": "${esc(hojaLabel(c, 'Conteo Fábrica'))}${c.cierreAutomatico"
+    },
+    {
+      "actual": "<div class=\"hc-k\">${sl?(resumen.hayDatos?stockLocalResumenHTML(resumen):'<span class=\"pill\">Sin cantidades cargadas</span>'):`<span class=\"pill ok\">${ing} ${mg ? 'con ingreso' : 'ingresan mañana'}</span>${sinN ? `<span class=\"pill crit\">${sinN} sin stock</span>` : ''}`}</div></div>${sinLista}",
+      "original": "<div class=\"hc-k\"><span class=\"pill ok\">${ing} ${mg ? 'con ingreso' : 'ingresan mañana'}</span>${sinN ? `<span class=\"pill crit\">${sinN} sin stock</span>` : ''}</div></div>${sinLista}"
+    },
+    {
+      "actual": "<span>${fmt(sl?num(x.local):x.local??0)}</span><span>${fmt(sl?num(x.fabrica):x.fabrica??0)}</span><span><b>${fmt(sl&&num(x.local)==null&&num(x.fabrica)==null&&!x.sin?null:x.total)}</b></span>",
+      "original": "<span>${fmt(x.local ?? 0)}</span><span>${fmt(x.fabrica ?? 0)}</span><span><b>${fmt(x.total)}</b></span>"
+    }
+  ]
+}
