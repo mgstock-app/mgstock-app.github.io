@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {PGlite} from '@electric-sql/pglite';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const hash=t=>createHash('sha256').update(t).digest('hex');
+test('Ruleta: invitación individual, premio único por local, canje seguro y sin reseña',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon;create role authenticated;create role service_role;
+   create schema auth;create schema gestlok_resenas_private;
+   create function auth.uid() returns uuid language sql as $$select '11111111-1111-4111-8111-111111111111'::uuid$$;
+   create function gestlok_resenas_private.authorized(p text) returns boolean language sql as $$select p=any(string_to_array(current_setting('test.local',true),','))$$;`);
+  await db.exec(read('supabase/migrations/20261210050000_mi_gusto_ruleta_invitaciones.sql'));
+  const scalar=async(q,args=[]) => (await db.query(q,args)).rows[0]?.v;
+  const access=(a,d)=>scalar('select public.gestlok_ruleta_access($1,$2::jsonb) v',[a,JSON.stringify(d)]);
+  const invite=local=>scalar('select public.gestlok_ruleta_invite($1) v',[local]);
+  const login=async(t,sub,nonce,session)=>{await access('desafio',{token_hash:hash(t),nonce_hash:hash(nonce)});return access('confirmar',{nonce_hash:hash(nonce),token_hash:hash(session),google_sub:sub,email:sub+'@example.com'});};
+  const spin=async(session)=>{for(let n=0;n<50;n++){const r=await access('girar',{token_hash:hash(session)});if(r.codigo)return r}throw Error('no final prize');};
+  await db.exec("select set_config('test.local','munro,torcuato',false)");
+  const m=await invite('munro'), t=await invite('torcuato');
+  assert.match(m,/^[a-f0-9]{64}$/);
+  assert.equal((await login(m,'customer','n1','s1')).sucursal,'munro');
+  await assert.rejects(login(m,'other','n2','s2'),/Invitación ya utilizada/);
+  const prize=await spin('s1');
+  assert.equal((await spin('s1')).codigo,prize.codigo);
+  await assert.rejects(login(await invite('munro'),'customer','n3','s3'),/Ya participaste/);
+  assert.equal((await login(t,'customer','n4','s4')).sucursal,'torcuato');
+  assert.notEqual((await spin('s4')).codigo,prize.codigo);
+  await db.exec("select set_config('test.local','munro',false)");
+  assert.equal((await scalar("select public.gestlok_ruleta_list('munro') v")).length,1);
+  await assert.rejects(scalar("select public.gestlok_ruleta_list('torcuato') v"),/Acceso denegado/);
+  await assert.rejects(scalar("select public.gestlok_ruleta_redeem('torcuato',$1) v",[prize.codigo]),/Acceso denegado/);
+  await scalar("select public.gestlok_ruleta_redeem('munro',$1) v",[prize.codigo]);
+  await assert.rejects(scalar("select public.gestlok_ruleta_redeem('munro',$1) v",[prize.codigo]),/ya utilizado/);
+  assert.equal((await access('estado',{token_hash:hash('s1')})).usado,true);
+  await db.exec('set role anon');
+  await assert.rejects(invite('munro'),/permission denied/);
+  await assert.rejects(access('estado',{token_hash:hash('s1')}),/permission denied/);
+  await db.exec('reset role;set role authenticated');
+  await assert.rejects(access('estado',{token_hash:hash('s1')}),/permission denied/);
+ }finally{ await db.close(); }
+});

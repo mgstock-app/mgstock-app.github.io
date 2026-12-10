@@ -8,6 +8,8 @@
   const TENANT = 'cb0dc04a-9a13-434f-a3d0-47f1d8f39670';
   const LOCALES = {munro:'Munro', torcuato:'Torcuato'};
   let api, rows = [], query = '', error = '', loading = false, modal = null, busy = false, generation = 0;
+  let wheelRows=[], wheelOpen=false, wheelLink='', wheelQuery='', wheelError='', wheelBusy=false;
+  const WHEEL_PRIZES=['5% OFF','1 giro más','10% OFF','1 giro más','15% OFF','1 giro más','1 lata','1 giro más'];
   const E = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const normalizePhone = value => {
     let phone = String(value || '').replace(/\D/g, '');
@@ -38,6 +40,7 @@
     const result = await window.GestLokSupabase.rpc(name, {p_local:local(), ...params});
     if (result.error) {
       const text = result.error.message || '';
+      if (name.startsWith('gestlok_ruleta_')) throw new Error(/Código inexistente|Acceso denegado/.test(text)?text:'No se pudo completar la operación de la ruleta. Revisá la conexión y permisos.');
       if (/duplicate|unique|ya tiene/i.test(text)) throw new Error('Este teléfono ya tiene un cupón para este período en esta sucursal.');
       if (/motivo|explicá el motivo/i.test(text)) throw new Error('Indicá el motivo del cambio manual de estado (entre 8 y 300 caracteres).');
       if (/todavía no está vigente/i.test(text)) throw new Error('El cupón todavía no está vigente: se usa del 1 al 12 de su mes.');
@@ -61,10 +64,35 @@
       if (current !== generation || api.S.view !== 'resenas') return;
       // Mientras se escribe en el buscador solo se actualiza la tabla, sin reemplazar el campo.
       const box = document.querySelector('#rv-history');
-      if (document.activeElement?.id === 'rv-search' && box) box.innerHTML = (window.GestLokResenasComunicaciones?.decorateRows?.(tabla(filter(rows, query))) || tabla(filter(rows, query))); else api.render();
+      if (['rv-search','rv-wheel-search','rv-wheel-link'].includes(document.activeElement?.id) && box) box.innerHTML = (window.GestLokResenasComunicaciones?.decorateRows?.(tabla(filter(rows, query))) || tabla(filter(rows, query))); else api.render();
     }
   }
   const tabla = selected => `<table><caption>Historial completo de cupones de ${E(LOCALES[local()])} · ${selected.length} registros</caption><thead><tr><th>Cliente</th><th>Teléfono</th><th>Cupón</th><th>Estado</th><th>Creado / Utilizado</th><th>Acción</th></tr></thead><tbody>${selected.map(r=>`<tr><td>${E(r.customer_name)}</td><td>${E(r.phone)}</td><td><b>${E(r.code)}</b></td><td><span class="rv-badge ${r.status}">${label(r.status)}</span></td><td>${E(date(r.created_at))}${r.used_at?`<br>Usado: ${E(date(r.used_at))}`:''}</td><td><button data-rv="edit" data-id="${E(r.id)}">${r.status==='pending'&&editable()?'Ver / Modificar':r.status==='expired'&&editable()?'Cambiar estado':'Ver cupón'}</button></td></tr>`).join('') || '<tr><td colspan="6">No hay cupones para esta búsqueda.</td></tr>'}</tbody></table>`;
+  function wheelHistory() {
+    const q=wheelQuery.trim().toLowerCase();
+    const filtered=wheelRows.filter(r=>!q||String(r.email).toLowerCase().includes(q)||String(r.code).toLowerCase().includes(q));
+    return `<table><caption>Premios de la ruleta · ${filtered.length}</caption><thead><tr><th>Cuenta</th><th>Premio</th><th>Código</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${filtered.map(r=>`<tr><td>${E(r.email)}</td><td>${E(WHEEL_PRIZES[r.prize_id-1])}</td><td><b>${E(r.code)}</b></td><td>${E(date(r.created_at))}</td><td>${r.used_at?`<span class="rv-badge used">Usado</span> ${E(date(r.used_at))}`:`<button data-wheel="redeem" data-code="${E(r.code)}" ${editable()&&!wheelBusy?'':'disabled'}>Marcar utilizado</button>`}</td></tr>`).join('')||'<tr><td colspan="5">No hay premios para mostrar.</td></tr>'}</tbody></table>`;
+  }
+  function wheelPanel() {
+    return `<section class="rv-message-panel"><div class="rv-message-head"><div><h3>Ruleta · Girá y ganá</h3><small>Invitaciones privadas y premios de ${E(LOCALES[local()])}</small></div><button data-wheel="toggle">${wheelOpen?'Cerrar':'Abrir ruleta'}</button></div>${wheelOpen?`<p>Generá un enlace individual y compartilo con el cliente. No requiere reseña. Un premio por cuenta Google y sucursal.</p><div class="rv-message-controls"><button data-wheel="invite" ${editable()&&!wheelBusy?'':'disabled'}>Generar invitación</button><button data-wheel="refresh" ${editable()&&!wheelBusy?'':'disabled'}>Actualizar premios</button></div>${wheelLink?`<label>Enlace privado<input readonly value="${E(wheelLink)}" id="rv-wheel-link"></label><button data-wheel="copy">Copiar enlace</button>`:''}${wheelError?`<p role="alert">${E(wheelError)}</p>`:''}<label class="rv-search">Buscar cuenta o código<input id="rv-wheel-search" type="search" value="${E(wheelQuery)}"></label><div class="rv-table" id="rv-wheel-history">${wheelHistory()}</div>`:''}</section>`;
+  }
+  async function wheelAction(action,code) {
+    if (!editable() || wheelBusy) return;
+    const current=generation, loc=local();
+    wheelBusy=true; wheelError='';
+    try {
+      if(action==='invite') {
+        const token=await rpc('gestlok_ruleta_invite',{});
+        if(current!==generation||loc!==local())return;
+        wheelLink=new URL('/ruleta/index.html#invite='+encodeURIComponent(token),'https://gestlok.com.ar').href;
+      }
+      if(action==='redeem') await rpc('gestlok_ruleta_redeem',{p_code:code});
+      if(current!==generation||loc!==local())return;
+      const result=await rpc('gestlok_ruleta_list',{});
+      if(current===generation&&loc===local()) wheelRows=result||[];
+    } catch(cause) { if(current===generation) wheelError=cause.message; }
+    finally {if(current===generation){wheelBusy=false;if(api.S.view==='resenas')api.render();}}
+  }
   function view() {
     if (!allowed()) return '';
     const counts = {pending:0,used:0,expired:0};
@@ -73,6 +101,7 @@
     return `<section class="rv-page" aria-label="Reseñas de Mi Gusto ${E(LOCALES[local()])}">
       <header><div><h2>Reseñas</h2><p>▣ Válido del 1 al 12 de cada mes · 10% OFF · Sucursal ${E(LOCALES[local()])}</p></div><button data-rv="history">Historial</button></header>
       <p class="rv-policy">El descuento es independiente de publicar reseñas en Google. No se solicita ni se exige una reseña.</p>
+      ${wheelPanel()}
       <button class="rv-new" data-rv="new" ${editable()?'':'disabled'}>＋ Nuevo cupón</button>
       <div class="rv-stats">${[['Total',rows.length,'total'],['Pendientes',counts.pending,'pending'],['Usados',counts.used,'used'],['Vencidos',counts.expired,'expired']].map(([name,count,cls])=>`<article class="${cls}"><small>${name}</small><strong>${count}</strong></article>`).join('')}</div>
       <label class="rv-search">Buscar cliente, teléfono o cupón<input id="rv-search" type="search" value="${E(query)}" placeholder="Buscar por nombre, teléfono o cupón…"></label>
@@ -144,6 +173,15 @@
   function attach(h) {
     api = h;
     document.addEventListener('click', event => {
+      const wb=event.target.closest?.('[data-wheel]');
+      if(wb && allowed() && api.S.view==='resenas') {
+        const action=wb.dataset.wheel;
+        if(action==='toggle'){wheelOpen=!wheelOpen;api.render();if(wheelOpen)void wheelAction('refresh');}
+        else if(action==='copy'){if(wheelLink)navigator.clipboard.writeText(wheelLink).then(()=>{wb.textContent='Copiado';}).catch(()=>{document.querySelector('#rv-wheel-link')?.select();});}
+        else if(action==='redeem'){if(window.confirm('¿Confirmás que el cliente utilizó este premio? No se puede deshacer.'))void wheelAction(action,wb.dataset.code);}
+        else void wheelAction(action);
+        return;
+      }
       const button = event.target.closest?.('[data-rv]');
       if (!button || !allowed() || busy) return;
       const action = button.dataset.rv;
@@ -160,6 +198,7 @@
     });
     document.addEventListener('submit', event => { if (event.target.id==='rv-form') { event.preventDefault(); void save(event.target); } });
     document.addEventListener('input', event => {
+      if(event.target.id==='rv-wheel-search'&&allowed()){wheelQuery=event.target.value;const box=document.querySelector('#rv-wheel-history');if(box)box.innerHTML=wheelHistory();return;}
       if (event.target.id!=='rv-search' || !allowed()) return;
       // Solo se actualiza la tabla: el campo de búsqueda no se reemplaza mientras se escribe.
       query = event.target.value; const box=document.querySelector('#rv-history'); if (box) box.innerHTML = (window.GestLokResenasComunicaciones?.decorateRows?.(tabla(filter(rows, query))) || tabla(filter(rows, query))); else api.render();
@@ -174,6 +213,6 @@
     window.addEventListener('focus',onFocus);
     push(()=>{clearInterval(interval);window.removeEventListener('focus',onFocus);});
   }
-  function reset() { generation++; rows=[]; query=''; error=''; modal=null; busy=false; }
+  function reset() { wheelRows=[];wheelOpen=false;wheelLink='';wheelQuery='';wheelError='';wheelBusy=false;generation++; rows=[]; query=''; error=''; modal=null; busy=false; }
   window.GestLokResenas = {attach,view,subscribe,reset,permitido:allowed,_t:{normalizePhone,filter,E}};
 })();
