@@ -22,11 +22,14 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
   const old = await invite('munro');
   const oldPrize = await spin(old);
   await db.exec(read('supabase/migrations/20261211154925_mi_gusto_ruleta_registro_cliente.sql'));
+  await db.exec(read('supabase/migrations/20261211162305_mi_gusto_ruleta_registro_obligatorio.sql'));
   assert.equal((await access('estado',old)).codigo,oldPrize.codigo);
+  assert.equal((await access('girar',old)).codigo,oldPrize.codigo);
   await assert.rejects(access('registrar',old,{nombre:'Persona Prueba',telefono:'1100000000'}),/ya utilizada/);
   const m = await invite('munro'), t = await invite('torcuato');
   for (const [token,local] of [[m,'munro'],[t,'torcuato']]) {
    assert.equal((await access('estado',token)).registrado,false);
+   await assert.rejects(access('girar',token),/Completá tus datos antes de girar/);
    await assert.rejects(access('registrar',token,{nombre:'A',telefono:'1100000000'}),/Datos inválidos/);
    await assert.rejects(access('registrar',token,{nombre:'Persona Prueba',telefono:'ABC1234567890'}),/Datos inválidos/);
    await assert.rejects(access('registrar',token,{nombre:'Persona Prueba',telefono:1100000000}),/Datos inválidos/);
@@ -36,6 +39,7 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
    await assert.rejects(access('registrar',token,{nombre:'Otra Persona',telefono:'1100000000'}),/ya registrada/);
    const prize = await spin(token);
    assert.equal((await access('estado',token)).codigo,prize.codigo);
+   assert.equal((await access('girar',token)).codigo,prize.codigo);
    assert.equal(Object.hasOwn(prize,'telefono'),false);
   }
   await db.exec("select set_config('test.local','munro',false)");
