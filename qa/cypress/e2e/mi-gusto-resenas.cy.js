@@ -125,6 +125,7 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
     cy.get('#snav [data-go="resenas"]').click();
     nuevo('Cliente de Munro', '1122334455'); cerrar();
     cy.get('.rv-stats .total strong').should('have.text', '1');
+    cy.get('.rv-delete').should('not.exist');
     cy.get('#snav [data-act="locales"]').click(); abrirLocal('torcuato');
     cy.get('#snav [data-go="resenas"]').click();
     cy.get('.rv-page').should('contain.text', 'Sucursal Torcuato');
@@ -156,6 +157,8 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
     cy.get('[data-rv="new"]').should('not.exist');
     cy.get('.rv-stats .total strong').should('have.text','2');
     cy.contains('.rv-table tbody tr','Cliente Ruleta').should('contain.text','FGH234').and('contain.text','15% OFF');
+    cy.get('.rv-delete').should('not.exist');
+    cy.window().then(async w=>{const r=await w.GestLokSupabase.rpc('gestlok_resenas_delete',{p_local:'munro',p_source:'wheel',p_code:'FGH234'});expect(r.error.message).to.eq('Acceso denegado');});
     cy.get('.rv-table').should('not.contain.text','Otro Local');
     cy.get('#rv-search').type('FGH234');
     cy.get('.rv-table tbody tr').should('have.length',1);

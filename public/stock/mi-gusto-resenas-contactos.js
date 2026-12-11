@@ -92,8 +92,8 @@
         const wa=number?
           '<button type="button" data-gl-rv="whatsapp-message" data-phone="'+E(number)+'" data-id="'+E(m[1])+'" class="rv-whatsapp" title="Preparar WhatsApp para '+E(name)+'" aria-label="Preparar WhatsApp para '+E(name)+'">'+whatsappIcon+'</button>':
           '<span class="rv-no-whatsapp" title="Número inválido">WA</span>';
-        return whole.replace(/(<button data-rv="edit" data-id="[^"]+">[^<]*<\/button>)(<\/td><\/tr>)/,
-          (match,button,end)=>'<span class="rv-row-actions">'+button+invite+wa+'</span>'+end);
+        return whole.replace(/(<button data-rv="edit" data-id="[^"]+">[^<]*<\/button>)(<button type="button" class="rv-delete"[^>]*>×<\/button>)?(<\/td><\/tr>)/,
+          (match,button,remove,end)=>'<span class="rv-row-actions">'+button+invite+wa+(remove||'')+'</span>'+end);
       });
   }
   function couponValidity(row){

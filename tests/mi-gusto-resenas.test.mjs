@@ -151,3 +151,49 @@ test('Reseñas SQL: sucursales independientes, código único, vencimiento AR, p
     await assert.rejects(()=>db.query("insert into gestlok_resenas_private.events(coupon_id,action,actor) values($1,'used',$2)",[first.id,'11111111-1111-4111-8111-111111111111']),/duplicate key/);
   } finally {await db.close();}
 });
+
+test('Reseñas: X solo para creadora, confirmación, historial y estadísticas de ambos locales',async()=>{
+  for (const local of ['munro','torcuato']) for (const [role,isOwner] of [['dueno',false],['gerente',false],['creadora',false],['creadora',true]]) {
+    const listeners={},calls=[];
+    let confirm=false, html='',reject=false;
+    let manual=[{id:'test',local,customer_name:'Histórico',phone:'1100000000',code:'ABC234',created_at:'2026-11-03',status:'pending'}];
+    let wheel=[{nombre:'Ruleta prueba',telefono:'1100000000',code:'DEF234',prize_id:3,created_at:'2026-11-03'}];
+    const document={querySelector:()=>null,addEventListener:(name,fn)=>{listeners[name]=fn;}};
+    const window={confirm:()=>confirm,addEventListener:()=>{},GestLokSupabase:{rpc:async(name,args)=>{
+      calls.push([name,args]);
+      if(name==='gestlok_resenas_list')return {data:manual};
+      if(name==='gestlok_ruleta_list')return {data:wheel};
+      if(name==='gestlok_resenas_delete'){
+        if(reject)return {error:{message:'Acceso denegado'}};
+        if(args.p_source==='manual')manual=manual.filter(r=>r.code!==args.p_code);
+        else wheel=wheel.filter(r=>r.code!==args.p_code);
+        return {data:null};
+      }
+    }}};
+    runInNewContext(root('public/stock/mi-gusto-resenas.js'),{window,document,navigator:{onLine:true},setInterval:()=>0,Intl,Date,String,Array,Object,Number});
+    const module=window.GestLokResenas;
+    module.attach({S:{me:{tenant_id:tenant,isOwner},local,offline:false,view:'resenas'},miRol:()=>role,misLocales:()=>[local],render:()=>{html=module.view();}});
+    module.subscribe(local,()=>{});
+    const settle=()=>new Promise(resolve=>setImmediate(resolve));
+    await settle();
+    const click=(source,code)=>listeners.click({target:{closest:()=>({dataset:{wheel:'delete',source,code}})}});
+    assert.equal((html.match(/class="rv-delete"/g)||[]).length,isOwner?2:0);
+    click('manual','ABC234');await settle();
+    assert.equal(calls.filter(([name])=>name==='gestlok_resenas_delete').length,0);
+    confirm=true;
+    if(!isOwner){
+      click('wheel','DEF234');await settle();
+      assert.equal(calls.filter(([name])=>name==='gestlok_resenas_delete').length,0);
+      continue;
+    }
+    reject=true;click('wheel','DEF234');await settle();
+    assert.match(html,/Acceso denegado/);assert.match(html,/DEF234/);
+    reject=false;click('manual','ABC234');await settle();
+    assert.doesNotMatch(html,/ABC234/);
+    assert.match(html,/class="total"><small>Total<\/small><strong>1<\/strong>/);
+    click('wheel','DEF234');await settle();
+    assert.doesNotMatch(html,/DEF234/);
+    assert.match(html,/class="total"><small>Total<\/small><strong>0<\/strong>/);
+    assert(calls.filter(([name])=>name==='gestlok_resenas_delete').every(([,args])=>args.p_local===local));
+  }
+});

@@ -704,11 +704,19 @@
         const loc=args?.p_local, err=message=>({data:null,error:{message}});
         if(!a||!['munro','torcuato'].includes(loc)||!(total(a)||(a.rol==='gerente'&&(a.locales||[]).includes(loc))))return err('Acceso denegado');
         const st=window.__ruleta=window.__ruleta||[];
-        if(fn==='gestlok_ruleta_list')return {data:st.filter(r=>r.local===loc),error:null};
+        if(fn==='gestlok_ruleta_list')return {data:st.filter(r=>r.local===loc&&!r.deleted_at),error:null};
         if(fn==='gestlok_ruleta_invite')return {data:'a'.repeat(64),error:null};
-        const row=st.find(r=>r.local===loc&&r.code===args.p_code&&!r.used_at);
+        const row=st.find(r=>r.local===loc&&r.code===args.p_code&&!r.used_at&&!r.deleted_at);
         if(!row)return err('Código inexistente, de otra sucursal o ya utilizado');
         row.used_at=new Date().toISOString();return {data:null,error:null};
+      }
+      if(fn==='gestlok_resenas_delete'){
+        const err=message=>({data:null,error:{message}});
+        if(a?.rol!=='creadora'||!['munro','torcuato'].includes(args.p_local))return err('Acceso denegado');
+        const st=args.p_source==='wheel'?window.__ruleta:args.p_source==='manual'?window.__resenas:null;
+        const row=st?.find(r=>r.local===args.p_local&&r.code===args.p_code&&!r.deleted_at);
+        if(!row)return err('Código inexistente, eliminado o de otra sucursal');
+        row.deleted_at=new Date().toISOString();return {data:null,error:null};
       }
       // Reseñas (igual que las RPC gestlok_resenas_*): Munro y Torcuato con datos propios; se registra cualquier día
       // y se usa del 1 al 12 (después del 12 vale el mes siguiente); uso único; modificar solo pendientes.
@@ -724,7 +732,7 @@
         const pay = c => ({...c, valid_from:c.period, usable:!c.used_at && vigente(c), status: c.used_at ? 'used' : (vencido(c) ? 'expired' : 'pending')});
         const tel = v => { let t = String(v || '').replace(/\D/g, ''); if (t.startsWith('0054')) t = t.slice(4); else if (t.startsWith('54') && t.length > 11) t = t.slice(2);
           if (t.length === 11 && t.startsWith('9')) t = t.slice(1); if (t.startsWith('0')) t = t.slice(1); return /^\d{10}$/.test(t) ? t : null; };
-        if (fn === 'gestlok_resenas_list') return {data: st.filter(c => c.local === loc).slice().reverse().map(pay), error:null};
+        if (fn === 'gestlok_resenas_list') return {data: st.filter(c => c.local === loc && !c.deleted_at).slice().reverse().map(pay), error:null};
         if (fn === 'gestlok_resenas_create'){
           const t = tel(args.p_phone); if (!t || String(args.p_name || '').trim().length < 2) return err('Teléfono argentino inválido');
           if (st.some(c => c.local === loc && c.phone === t && c.period === per)) return err('El cliente ya tiene cupón para este período en esta sucursal');
@@ -733,7 +741,7 @@
           const c = {id:'cup-' + (st.length + 1), local:loc, customer_name:String(args.p_name).trim(), phone:t, code, period:per, discount:10, created_at:new Date().toISOString(), used_at:null};
           st.push(c); return {data:pay(c), error:null};
         }
-        const c = st.find(x => x.id === args.p_id && x.local === loc);
+        const c = st.find(x => x.id === args.p_id && x.local === loc && !x.deleted_at);
         if (fn === 'gestlok_resenas_update'){
           const t = tel(args.p_phone); if (!t || String(args.p_name || '').trim().length < 2) return err('Nombre inválido');
           if (!c || c.used_at || vencido(c)) return err('Solo se modifican cupones pendientes de esta sucursal');

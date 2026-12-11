@@ -9,10 +9,11 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
  const db = new PGlite();
  try {
   await db.exec(`create role anon; create role authenticated; create role service_role;
-    create schema auth; create schema gestlok_tenancy;
+    create schema auth; create schema gestlok_tenancy; create schema gestlok_platform;
+    create function gestlok_platform.creator_write_active() returns boolean language sql as $$select current_setting('test.creator',true)='yes'$$;
     create function auth.uid() returns uuid language sql as $$select '11111111-1111-4111-8111-111111111111'::uuid$$;
     create function gestlok_tenancy.current_tenant_id() returns uuid language sql as $$select 'cb0dc04a-9a13-434f-a3d0-47f1d8f39670'::uuid$$;
-    create function public.mi_rol() returns text language sql as $$select 'gerente'::text$$;
+    create function public.mi_rol() returns text language sql as $$select coalesce(nullif(current_setting('test.role',true),''),'gerente')$$;
     create function public.puede_editar_local(p text) returns boolean language sql as $$select p=any(string_to_array(current_setting('test.local',true),','))$$;`);
   await db.exec(read('supabase/migrations/20261027015411_mi_gusto_resenas_cupones.sql'));
   await db.exec(read('supabase/migrations/20261027030000_mi_gusto_resenas_registro_y_edicion.sql'));
@@ -57,7 +58,40 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
   assert.ok(rows.some(r=>r.nombre==='Persona Prueba' && r.telefono==='1100000000'));
   assert.ok(rows.some(r=>r.code===oldPrize.codigo && r.nombre===null));
   await assert.rejects(scalar("select public.gestlok_ruleta_list('torcuato') v"),/Acceso denegado/);
+  await db.exec(read('supabase/migrations/20261028211000_resenas_mi_gusto_estado_manual_auditado.sql'));
+  await db.exec(read('supabase/migrations/20261211203000_mi_gusto_resenas_eliminar_creadora.sql'));
+  const remove=(local,source,code)=>scalar('select public.gestlok_resenas_delete($1,$2,$3) v',[local,source,code]);
+  const list=local=>scalar('select public.gestlok_ruleta_list($1) v',[local]);
+  const legacyList=local=>scalar('select public.gestlok_resenas_list($1) v',[local]);
+  const mp=(await access('estado',m)).codigo, tp=(await access('estado',t)).codigo;
+  await db.exec("select set_config('test.local','munro,torcuato',false)");
+  await db.exec('set role authenticated');
+  for(const role of ['gerente','dueno','creadora']){
+    await db.query("select set_config('test.role',$1,false)",[role]);
+    await assert.rejects(remove('munro','wheel',mp),/Acceso denegado/);
+    await assert.rejects(remove('munro','manual',legacy.code),/Acceso denegado/);
+  }
+  await db.exec("select set_config('test.creator','yes',false)");
+  await assert.rejects(remove('torcuato','wheel',mp),/otra sucursal/);
+  await assert.rejects(remove('torcuato','manual',legacy.code),/otra sucursal/);
+  await remove('munro','wheel',mp);
+  await remove('munro','manual',legacy.code);
+  assert.equal((await list('munro')).length,1);
+  assert.equal((await list('torcuato'))[0].code,tp);
+  assert.equal((await legacyList('munro')).length,0);
+  await assert.rejects(remove('munro','wheel',mp),/eliminado/);
+  await assert.rejects(scalar("select public.gestlok_ruleta_redeem('munro',$1) v",[mp]),/inexistente/);
+  await assert.rejects(scalar("select public.gestlok_resenas_redeem('munro',$1) v",[legacy.id]),/inexistente/);
+  await assert.rejects(scalar("select public.gestlok_resenas_update('munro',$1,'Persona Test','1100000000') v",[legacy.id]),/inexistente/);
+  await assert.rejects(scalar("select public.gestlok_resenas_manual_use('munro',$1,'Motivo de prueba') v",[legacy.id]),/utilizado/);
+  await remove('torcuato','wheel',tp);
+  assert.equal((await list('torcuato')).length,0);
+  await db.exec('reset role');
+  for (const a of ['estado','girar','registrar']) await assert.rejects(access(a,m,{nombre:'Persona Prueba',telefono:'1100000000'}),/ya utilizada/);
+  assert.equal(await scalar("select count(*)::int v from gestlok_ruleta_private.spins where code=$1 and deleted_at is not null and deleted_by=auth.uid()",[mp]),1);
+  assert.equal(await scalar("select count(*)::int v from gestlok_resenas_private.coupons where code=$1 and deleted_at is not null and deleted_by=auth.uid()",[legacy.code]),1);
   await db.exec('set role anon');
+  await assert.rejects(remove('munro','wheel',mp),/permission denied/);
   await assert.rejects(access('registrar',m,{nombre:'Persona Prueba',telefono:'1100000000'}),/permission denied/);
   await assert.rejects(scalar("select public.gestlok_ruleta_list('munro') v"),/permission denied/);
  } finally { await db.close(); }
