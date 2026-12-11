@@ -9,3 +9,17 @@ a{color:#e4c785}a:focus-visible,button:focus-visible{outline:3px solid white;out
 #datos-cliente input{width:100%;background:#faf5e6;color:#651c2c;border:1px solid #e4c785;border-radius:10px;padding:12px;font:inherit}
 #datos-cliente .nota{margin:0;text-align:center}
 #datos-cliente input:focus-visible{outline:3px solid #e4c785;outline-offset:3px}
+
+/* Cartel de premio: el código y el canje quedan disponibles al reabrir el enlace. */
+[hidden]{display:none!important}
+#premio-cartel{max-width:390px;margin:32px auto 24px}
+.premio-panel{background:#faf5e6;color:#651c2c;border:2px solid #e4c785;border-radius:24px;padding:30px 18px;box-shadow:0 12px 36px #32101640}
+#premio-titulo{font-size:22px;letter-spacing:.07em;margin:0 0 24px}
+#premio-nombre{font-size:clamp(32px,9vw,52px);font-weight:800;line-height:1.05;margin:0 0 12px}
+#premio-detalle{font-size:16px;margin:0 0 24px}
+.premio-codigo{background:#ead4a0;border-radius:12px;padding:12px;display:grid;gap:6px}
+.premio-codigo span{font-size:13px;font-weight:bold}
+#premio-codigo{font-size:clamp(18px,6vw,27px);letter-spacing:.08em;overflow-wrap:anywhere}
+.premio-whatsapp{display:block;background:#156949;border-radius:16px;color:white;font-size:17px;font-weight:bold;text-decoration:none;padding:16px 12px;margin:22px auto 0}
+.premio-whatsapp:hover{background:#10573b}
+.solo-lectores{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

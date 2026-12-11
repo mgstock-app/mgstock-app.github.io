@@ -178,11 +178,52 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
     cy.intercept('POST','**/functions/v1/ruleta-invitacion',{statusCode:200,headers:cors,body:{sucursal:'torcuato',registrado:false}}).as('estadoRuleta');
     cy.visit('/g/#'+'a'.repeat(21)+'A');
     cy.location('pathname').should('eq','/ruleta/index.html');
-    cy.wait('@estadoRuleta').its('request.body.invitacion').should('eq','60d0221cb4447991415fb66096ccdd4d9073a522788f77c11130c342999f7719');
+    cy.wait('@estadoRuleta').then(({request})=>{
+      const body=typeof request.body==='string'?JSON.parse(request.body):request.body;
+      expect(body.invitacion).to.eq('60d0221cb4447991415fb66096ccdd4d9073a522788f77c11130c342999f7719');
+    });
     cy.get('#nombre-local').should('have.text','Mi Gusto Don Torcuato');
     cy.get('#datos-cliente').should('be.visible');
     cy.get('#girar').should('be.disabled');
   });
+
+  for (const [local,numero] of [['munro','5491171446654'],['torcuato','5491176617182']]) {
+    it('la ruleta de '+local+' gira de inmediato y muestra el cartel y WhatsApp correctos',()=>{
+      cy.viewport(390,844);
+      const cors={'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type'};
+      let estados=0;
+      cy.intercept('POST','**/functions/v1/ruleta-invitacion',req=>{
+        const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
+        if(body.accion==='estado'){
+          estados++;
+          req.reply({headers:cors,body:{sucursal:local,registrado:false}});
+        } else if(body.accion==='registrar'){
+          req.reply({headers:cors,body:{sucursal:local,registrado:true}});
+        } else {
+          req.alias='giroRuleta';
+          req.reply({delay:1500,headers:cors,body:{sucursal:local,premio_id:3,codigo:'DEMO10',giro_extra:false}});
+        }
+      });
+      cy.visit('/ruleta/index.html#invite='+'a'.repeat(64));
+      cy.get('#nombre').type('Persona Prueba');
+      cy.get('#telefono').type('1100000000');
+      cy.get('#participar').click();
+      cy.get('#girar').should('be.enabled').click();
+      cy.get('.ruleta').should(el=>expect(el[0].getAnimations().some(a=>a.playState==='running')).to.eq(true));
+      cy.wait('@giroRuleta');
+      cy.get('#premio-cartel').should('be.visible');
+      cy.get('#premio-nombre').should('have.text','10% OFF');
+      cy.get('#premio-codigo').should('have.text','DEMO10');
+      cy.get('#marco-ruleta').should('not.be.visible');
+      cy.get('#premio-whatsapp').should('be.visible').and('have.attr','href').then(href=>{
+        const url=new URL(href);
+        expect(url.pathname).to.eq('/'+numero);
+        expect(url.searchParams.get('text')).to.include('DEMO10');
+      });
+      cy.document().then(d=>expect(d.documentElement.scrollWidth).to.be.at.most(390));
+      cy.then(()=>expect(estados).to.eq(1));
+    });
+  }
 
   it('gerente de Torcuato usa Reseñas de Torcuato; en celular no hay desbordes', () => {
     cy.viewport(390, 844); launch(); login('gerente.torcuato@example.com'); dia('2026-11-02');
