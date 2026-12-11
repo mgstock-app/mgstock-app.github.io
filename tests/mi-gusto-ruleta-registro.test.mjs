@@ -90,7 +90,29 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
   for (const a of ['estado','girar','registrar']) await assert.rejects(access(a,m,{nombre:'Persona Prueba',telefono:'1100000000'}),/ya utilizada/);
   assert.equal(await scalar("select count(*)::int v from gestlok_ruleta_private.spins where code=$1 and deleted_at is not null and deleted_by=auth.uid()",[mp]),1);
   assert.equal(await scalar("select count(*)::int v from gestlok_resenas_private.coupons where code=$1 and deleted_at is not null and deleted_by=auth.uid()",[legacy.code]),1);
+  await db.exec(read('supabase/migrations/20261211220000_mi_gusto_ruleta_invitacion_corta.sql'));
+  const short=local=>scalar('select public.gestlok_ruleta_invite_short($1) v',[local]);
+  const derive=token=>hash('gestlok-ruleta-link-v1:'+token);
+  await db.exec("select set_config('test.role','gerente',false); select set_config('test.local','munro',false)");
+  await db.exec('set role authenticated');
+  const ms=await short('munro');
+  await assert.rejects(short('torcuato'),/Acceso denegado/);
+  await db.exec("select set_config('test.local','torcuato',false)");
+  const ts=await short('torcuato');
+  assert.notEqual(ms,ts);
+  for(const token of [ms,ts])assert.match(token,/^[A-Za-z0-9_-]{21}[AQgw]$/);
+  await db.exec('reset role');
+  for(const [token,local] of [[ms,'munro'],[ts,'torcuato']]){
+   const full=derive(token);
+   assert.equal((await access('estado',full)).sucursal,local);
+   await assert.rejects(access('girar',full),/Completá tus datos/);
+   await access('registrar',full,{nombre:'Persona Prueba',telefono:'1100000000'});
+   const prize=await spin(full);
+   assert.equal((await access('girar',full)).codigo,prize.codigo);
+  }
+  assert.equal((await access('estado',old)).codigo,oldPrize.codigo);
   await db.exec('set role anon');
+  await assert.rejects(short('munro'),/permission denied/);
   await assert.rejects(remove('munro','wheel',mp),/permission denied/);
   await assert.rejects(access('registrar',m,{nombre:'Persona Prueba',telefono:'1100000000'}),/permission denied/);
   await assert.rejects(scalar("select public.gestlok_ruleta_list('munro') v"),/permission denied/);
