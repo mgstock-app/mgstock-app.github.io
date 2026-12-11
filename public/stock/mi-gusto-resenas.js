@@ -133,9 +133,10 @@
     wheelBusy=true; wheelRevision++; wheelError='';
     try {
       if(action==='invite') {
-        const token=await rpc('gestlok_ruleta_invite',{});
+        const token=await rpc('gestlok_ruleta_invite_short',{});
         if(current!==generation||loc!==local())return;
-        wheelLink=new URL('/ruleta/index.html#invite='+encodeURIComponent(token),'https://gestlok.com.ar').href;
+        if(typeof token!=='string'||!/^[A-Za-z0-9_-]{21}[AQgw]$/.test(token))throw new Error('No se recibió una invitación válida.');
+        wheelLink=new URL('/g/#'+token,'https://gestlok.com.ar').href;
       }
       if(action==='redeem') await rpc('gestlok_ruleta_redeem',{p_code:code});
       if(current!==generation||loc!==local())return;

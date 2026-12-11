@@ -700,12 +700,13 @@
         if(a?.rol!=='dueno')return {data:null,error:{code:'42501',message:'Solo dueños'}};
         const brand=a.logoId==='mi-gusto'||rows.some(r=>r.col==='equipo'&&r.data?.rol==='dueno'&&r.data?.logoId==='mi-gusto');return {data:{role:'dueno',tenant_id:window.__tenantOverride||'cb0dc04a-9a13-434f-a3d0-47f1d8f39670',company_name:window.__companyOverride||(brand?'Mi Gusto':'Empresa de prueba'),logo_id:brand?'mi-gusto':null,local_ids:rows.filter(r=>r.col==='locales').map(r=>r.id),recibonet:window.__staffModule?{organization_number:'2099001',internal_name:'Fixture interna'}:null,modules:{comercial:{authorized:true,operational:true},recibos_personal:window.__staffModule?{authorized:true,operational:true,authority:'creator_module_grant'}:{authorized:false,operational:true,reason:'module_not_enabled'}}},error:null};
       }
-      if (/^gestlok_ruleta_(list|invite|redeem)$/.test(fn)){
+      if (/^gestlok_ruleta_(list|invite|invite_short|redeem)$/.test(fn)){
         const loc=args?.p_local, err=message=>({data:null,error:{message}});
         if(!a||!['munro','torcuato'].includes(loc)||!(total(a)||(a.rol==='gerente'&&(a.locales||[]).includes(loc))))return err('Acceso denegado');
         const st=window.__ruleta=window.__ruleta||[];
         if(fn==='gestlok_ruleta_list')return {data:st.filter(r=>r.local===loc&&!r.deleted_at),error:null};
         if(fn==='gestlok_ruleta_invite')return {data:'a'.repeat(64),error:null};
+        if(fn==='gestlok_ruleta_invite_short')return {data:'a'.repeat(21)+'A',error:null};
         const row=st.find(r=>r.local===loc&&r.code===args.p_code&&!r.used_at&&!r.deleted_at);
         if(!row)return err('Código inexistente, de otra sucursal o ya utilizado');
         row.used_at=new Date().toISOString();return {data:null,error:null};

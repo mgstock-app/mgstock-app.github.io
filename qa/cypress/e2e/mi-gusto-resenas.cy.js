@@ -168,8 +168,20 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
     cy.get('#rv-search').clear();
     cy.get('[data-wheel="toggle"]').click();
     cy.get('[data-wheel="invite"]').click();
-    cy.get('#rv-wheel-link').should('have.value','https://gestlok.com.ar/ruleta/index.html#invite='+'a'.repeat(64));
+    cy.get('#rv-wheel-link').should('have.value','https://gestlok.com.ar/g/#'+'a'.repeat(21)+'A');
     cy.get('.rv-table').should('have.length',1);
+  });
+
+  it('el enlace corto abre el juego original con la invitación correcta',()=>{
+    const cors={'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type'};
+    cy.intercept('OPTIONS','**/functions/v1/ruleta-invitacion',{statusCode:204,headers:cors});
+    cy.intercept('POST','**/functions/v1/ruleta-invitacion',{statusCode:200,headers:cors,body:{sucursal:'torcuato',registrado:false}}).as('estadoRuleta');
+    cy.visit('/g/#'+'a'.repeat(21)+'A');
+    cy.location('pathname').should('eq','/ruleta/index.html');
+    cy.wait('@estadoRuleta').its('request.body.invitacion').should('eq','60d0221cb4447991415fb66096ccdd4d9073a522788f77c11130c342999f7719');
+    cy.get('#nombre-local').should('have.text','Mi Gusto Don Torcuato');
+    cy.get('#datos-cliente').should('be.visible');
+    cy.get('#girar').should('be.disabled');
   });
 
   it('gerente de Torcuato usa Reseñas de Torcuato; en celular no hay desbordes', () => {
