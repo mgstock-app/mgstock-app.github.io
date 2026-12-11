@@ -30,6 +30,7 @@ test('Reseñas: Mi Gusto en Munro y Torcuato, roles explícitos, búsqueda y esc
   for(const term of ['mariana','2233','abc234','11 2233']) assert.equal(t.filter(rows,term).length,1);
   assert.equal(t.filter(rows,'nadie').length,0);
   assert.equal(t.E('<script>'), '&lt;script&gt;');
+  for (const local of ['munro','torcuato']) assert.match(client('gerente',local).view(), /Ruleta · JUGÁ Y GANÁ/);
   const html=client('gerente','torcuato').view();
   assert(html.includes('independiente de publicar reseñas'));
   assert(html.includes('Sucursal Torcuato'));
