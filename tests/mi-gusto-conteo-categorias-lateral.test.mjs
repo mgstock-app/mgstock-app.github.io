@@ -287,3 +287,9 @@ for(const local of ['munro','torcuato']){
   assert.equal(classes.has('is-category-nav-pinned'),false);
  });
 }
+
+test('Conteo: el contenedor de pestañas ya es sticky antes del frame que recalcula el anclaje',()=>{
+ assert.match(css,/\.gcm-count-screen \.gcm-mode-slot\{\s*position:sticky;\s*top:var\(--gcm-mode-top/);
+ assert.match(css,/\.gcm-count-screen \.gcm-mode-slot \.gcm-mode-nav\{position:relative;top:auto;/);
+ assert.match(css,/\.gcm-count-screen\.is-category-mode-pinned \.gcm-mode-nav\{\s*position:fixed!important/);
+});

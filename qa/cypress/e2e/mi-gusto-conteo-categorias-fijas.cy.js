@@ -47,7 +47,15 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    cy.get('.gcm-count-screen').should('have.class','is-category-nav-collapsed');
    cy.scrollTo(0,1150,{duration:0});
    // Los guardados/refresh vuelven a crear el HTML. No deben perder el acceso.
-   cy.window().then(win=>win.qaRender());
+   cy.window().then(win=>{
+    win.qaRender();
+    // Antes del próximo animation frame, el HTML nuevo ya debe ubicar las
+    // pestañas y las fechas juntas, sin dejar que el botón quede fuera de pantalla.
+    const doc=win.document,nav=doc.querySelector('.gcm-mode-nav').getBoundingClientRect();
+    const ruler=doc.querySelector('.gcm-expiry-ruler').getBoundingClientRect();
+    expect(nav.top).to.be.within(65,80);
+    expect(ruler.top-nav.bottom).to.be.within(-2,5);
+   });
    cy.get('.gcm-mode-nav [data-gcm-category-toggle]').should('be.visible').then($toggle=>{
     expect($toggle.attr('aria-expanded')).to.eq('false');
     const doc=$toggle[0].ownerDocument,nav=doc.querySelector('.gcm-mode-nav').getBoundingClientRect();
