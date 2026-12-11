@@ -29,6 +29,7 @@
     (['creadora','dueno'].includes(api.miRol()) || (api.miRol() === 'gerente' && api.misLocales().includes(local())));
   const online = () => !api.S.offline && navigator.onLine !== false;
   const editable = () => allowed() && online() && !!window.GestLokSupabase && !busy;
+  const canDelete = () => allowed() && api.S.me?.isOwner === true && api.miRol() === 'creadora';
   const date = value => new Date(value).toLocaleString('es-AR', {timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});
   const label = status => ({pending:'Pendiente',used:'Usado',expired:'Cupón Vencido'}[status] || 'No disponible');
   const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
@@ -40,6 +41,7 @@
     const result = await window.GestLokSupabase.rpc(name, {p_local:local(), ...params});
     if (result.error) {
       const text = result.error.message || '';
+      if (name === 'gestlok_resenas_delete') throw new Error(/Código inexistente|Acceso denegado/.test(text)?text:'No se pudo eliminar el cupón. Revisá conexión y permisos.');
       if (name.startsWith('gestlok_ruleta_')) throw new Error(/Código inexistente|Acceso denegado/.test(text)?text:'No se pudo completar la operación de la ruleta. Revisá la conexión y permisos.');
       if (/duplicate|unique|ya tiene/i.test(text)) throw new Error('Este teléfono ya tiene un cupón para este período en esta sucursal.');
       if (/motivo|explicá el motivo/i.test(text)) throw new Error('Indicá el motivo del cambio manual de estado (entre 8 y 300 caracteres).');
@@ -70,7 +72,7 @@
     try {
       const [legacy,wheel] = await Promise.allSettled([rpc('gestlok_resenas_list',{}),rpc('gestlok_ruleta_list',{})]);
       if (current !== generation || !allowed()) return;
-      if(legacy.status==='fulfilled')rows=legacy.value||[];
+      if(legacy.status==='fulfilled'&&revision===wheelRevision)rows=legacy.value||[];
       if(wheel.status==='fulfilled'&&revision===wheelRevision)wheelRows=wheel.value||[];
       error=[legacy,wheel].filter(r=>r.status==='rejected').map(r=>r.reason.message).join(' ');
     } finally {
@@ -83,8 +85,9 @@
       } else api.render();
     }
   }
-  const wheelButtons = r => `<span class="rv-row-actions">${r.status==='pending'?`<button data-wheel="redeem" data-code="${E(r.code)}" ${editable()&&!wheelBusy?'':'disabled'}>Marcar utilizado</button>`:''}<button class="rv-clip" data-wheel="copy-prize" data-code="${E(r.code)}" aria-label="Copiar premio" title="Copiar premio" ${r.status==='pending'&&editable()&&!wheelBusy?'':'disabled'}>⧉</button>${/^\d{10}$/.test(normalizePhone(r.phone))&&r.status==='pending'?`<button class="rv-whatsapp" data-wheel="whatsapp-prize" data-code="${E(r.code)}" title="Preparar WhatsApp" aria-label="Preparar WhatsApp" ${editable()&&!wheelBusy?'':'disabled'}>WA</button>`:''}</span>`;
-  const tabla = selected => `<table><caption>Historial completo de cupones de ${E(LOCALES[local()])} · ${selected.length} registros</caption><thead><tr><th>Cliente</th><th>Teléfono</th><th>Cupón</th><th>Premio</th><th>Estado</th><th>Creado / Utilizado</th><th>Acción</th></tr></thead><tbody>${selected.map(r=>`<tr><td>${E(r.customer_name)}</td><td>${E(r.phone||'—')}</td><td><b>${E(r.code)}</b></td><td>${E(r.prize)}</td><td><span class="rv-badge ${r.status}">${label(r.status)}</span></td><td>${E(date(r.created_at))}${r.used_at?`<br>Usado: ${E(date(r.used_at))}`:''}</td><td>${r.source==='wheel'?wheelButtons(r):`<button data-rv="edit" data-id="${E(r.id)}">${r.status==='pending'&&editable()?'Ver / Modificar':r.status==='expired'&&editable()?'Cambiar estado':'Ver cupón'}</button>`}</td></tr>`).join('') || '<tr><td colspan="7">No hay cupones para esta búsqueda.</td></tr>'}</tbody></table>`;
+  const deleteButton = r => canDelete()? `<button type="button" class="rv-delete" data-wheel="delete" data-source="${E(r.source)}" data-code="${E(r.code)}" aria-label="Eliminar cupón ${E(r.code)}" title="Eliminar cupón" ${editable()&&!wheelBusy?'':'disabled'}>×</button>` : '';
+  const wheelButtons = r => `<span class="rv-row-actions">${r.status==='pending'?`<button data-wheel="redeem" data-code="${E(r.code)}" ${editable()&&!wheelBusy?'':'disabled'}>Marcar utilizado</button>`:''}<button class="rv-clip" data-wheel="copy-prize" data-code="${E(r.code)}" aria-label="Copiar premio" title="Copiar premio" ${r.status==='pending'&&editable()&&!wheelBusy?'':'disabled'}>⧉</button>${/^\d{10}$/.test(normalizePhone(r.phone))&&r.status==='pending'?`<button class="rv-whatsapp" data-wheel="whatsapp-prize" data-code="${E(r.code)}" title="Preparar WhatsApp" aria-label="Preparar WhatsApp" ${editable()&&!wheelBusy?'':'disabled'}>WA</button>` :''}${deleteButton(r)}</span>`;
+  const tabla = selected => `<table><caption>Historial completo de cupones de ${E(LOCALES[local()])} · ${selected.length} registros</caption><thead><tr><th>Cliente</th><th>Teléfono</th><th>Cupón</th><th>Premio</th><th>Estado</th><th>Creado / Utilizado</th><th>Acción</th></tr></thead><tbody>${selected.map(r=>`<tr><td>${E(r.customer_name)}</td><td>${E(r.phone||'—')}</td><td><b>${E(r.code)}</b></td><td>${E(r.prize)}</td><td><span class="rv-badge ${r.status}">${label(r.status)}</span></td><td>${E(date(r.created_at))}${r.used_at?`<br>Usado: ${E(date(r.used_at))}`:''}</td><td>${r.source==='wheel'?wheelButtons(r):`<button data-rv="edit" data-id="${E(r.id)}">${r.status==='pending'&&editable()?'Ver / Modificar':r.status==='expired'&&editable()?'Cambiar estado':'Ver cupón'}</button>${deleteButton(r)}`}</td></tr>`).join('') || '<tr><td colspan="7">No hay cupones para esta búsqueda.</td></tr>'}</tbody></table>`;
   function statsHtml(items) {
     const counts={pending:0,used:0,expired:0};
     items.forEach(r=>{if(r.status in counts)counts[r.status]++;});
@@ -108,6 +111,21 @@
   }
   function wheelPanel() {
     return `<section class="rv-message-panel"><div class="rv-message-head"><div><h3>Ruleta · Girá y ganá</h3><small>Invitaciones privadas y premios de ${E(LOCALES[local()])}</small></div><button data-wheel="toggle">${wheelOpen?'Cerrar':'Abrir ruleta'}</button></div>${wheelOpen?`<p>Generá un enlace individual y compartilo con el cliente. Un premio por invitación. Solicita nombre y teléfono para identificar el premio. No requiere reseña.</p><div class="rv-message-controls"><button data-wheel="invite" ${editable()&&!wheelBusy?'':'disabled'}>Generar invitación</button><button data-wheel="refresh" ${editable()&&!wheelBusy?'':'disabled'}>Actualizar premios</button></div>${wheelLink?`<label>Enlace privado<input readonly value="${E(wheelLink)}" id="rv-wheel-link"></label><button data-wheel="copy">Copiar enlace</button>`:''}${wheelError?`<p role="alert">${E(wheelError)}</p>`:''}`:''}</section>`;
+  }
+  async function deleteCoupon(source,code) {
+    if (!canDelete() || !editable() || wheelBusy || modal || !combined().some(r=>r.source===source&&r.code===code)) return;
+    if(!window.confirm('¿Eliminar el cupón '+code+' de '+LOCALES[local()]+'? Dejará de aparecer en el historial y no se podrá canjear.')) return;
+    const current=generation,loc=local();
+    wheelBusy=true;wheelRevision++;wheelError='';
+    api.render();
+    try {
+      await rpc('gestlok_resenas_delete',{p_source:source,p_code:code});
+      if(current!==generation||loc!==local()||!allowed())return;
+      if(source==='manual')rows=rows.filter(r=>r.code!==code);
+      else wheelRows=wheelRows.filter(r=>r.code!==code);
+      api.toast?.('Cupón eliminado.');
+    } catch(cause) {if(current===generation)wheelError=cause.message;}
+    finally {if(current===generation){wheelBusy=false;wheelRevision++;if(api.S.view==='resenas')api.render();}}
   }
   async function wheelAction(action,code) {
     if (!editable() || wheelBusy) return;
@@ -211,12 +229,13 @@
         if(action==='toggle'){wheelOpen=!wheelOpen;api.render();if(wheelOpen)void wheelAction('refresh');}
         else if(action==='copy'){if(wheelLink)navigator.clipboard.writeText(wheelLink).then(()=>{wb.textContent='Copiado';}).catch(()=>{document.querySelector('#rv-wheel-link')?.select();});}
         else if(action==='copy-prize'||action==='whatsapp-prize'){void sharePrize(wb.dataset.code,action==='whatsapp-prize');}
+        else if(action==='delete'){void deleteCoupon(wb.dataset.source,wb.dataset.code);}
         else if(action==='redeem'){if(window.confirm('¿Confirmás que el cliente utilizó este premio? No se puede deshacer.'))void wheelAction(action,wb.dataset.code);}
         else void wheelAction(action);
         return;
       }
       const button = event.target.closest?.('[data-rv]');
-      if (!button || !allowed() || busy) return;
+      if (!button || !allowed() || busy || wheelBusy) return;
       const action = button.dataset.rv;
       if (action==='edit') modal = {id:button.dataset.id};
       else if (action==='close') { close(); return; }
