@@ -2236,10 +2236,18 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
 .gcm-count-screen .gcm-mode-slot{
  display:flow-root;min-width:0;min-height:var(--gcm-mode-height,0px);
 }
-.gcm-count-screen .gcm-mode-slot .gcm-mode-nav{margin-bottom:10px}
+/* El contenedor debe ser sticky, no únicamente su hijo: durante un
+   redibujado (antes del próximo frame) el hijo quedaba limitado a la
+   altura de su propio contenedor y desaparecía al bajar. */
+.gcm-count-screen .gcm-mode-slot .gcm-mode-nav{position:relative;top:auto;margin-bottom:10px}
 .gcm-count-screen .gcm-category-slot{align-self:stretch;min-width:0}
 .gcm-count-screen.is-category-nav-collapsed .gcm-category-slot{display:none!important}
 @media screen{
+ .gcm-count-screen .gcm-mode-slot{
+  position:sticky;
+  top:var(--gcm-mode-top,calc(70px + env(safe-area-inset-top,0px)));
+  z-index:19;
+ }
  .gcm-count-screen.is-category-mode-pinned .gcm-mode-nav{
   position:fixed!important;top:var(--gcm-mode-top)!important;
   left:var(--gcm-mode-left)!important;width:var(--gcm-mode-width)!important;
@@ -2254,6 +2262,11 @@ dialog.gcm-category-editor-dialog::backdrop{background:rgba(7,24,43,.6)}
   left:var(--gcm-category-left)!important;width:var(--gcm-category-width)!important;
   max-height:calc(100dvh - var(--gcm-ruler-top) - 72px - env(safe-area-inset-bottom,0px))!important;
   min-height:0;
+ }
+}
+@media screen and (max-width:899px){
+ .gcm-count-screen .gcm-mode-slot{
+  top:var(--gcm-mode-top,calc(73px + env(safe-area-inset-top,0px)));
  }
 }
 @media screen and (max-width:349px){
