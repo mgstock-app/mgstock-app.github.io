@@ -26,15 +26,21 @@ Deno.serve(async req => {
     const raw = await req.text();
     if (raw.length > 2000) return reply({error: "Solicitud demasiado grande"}, 413);
     const d = JSON.parse(raw);
-    if (!["estado", "girar"].includes(d?.accion)) return reply({error: "Acción inválida"}, 400);
+    if (!["estado", "girar", "registrar"].includes(d?.accion)) return reply({error: "Acción inválida"}, 400);
     if (typeof d.invitacion !== "string" || !tokenRegex.test(d.invitacion)) return reply({error: "Enlace inválido"}, 400);
+    const datos: Record<string,string> = {token_hash:await hash(d.invitacion)};
+    if (d.accion === "registrar") {
+      if (typeof d.nombre !== "string" || typeof d.telefono !== "string") return reply({error: "Datos inválidos"}, 400);
+      datos.nombre = d.nombre;
+      datos.telefono = d.telefono;
+    }
     const res = await fetch(url + "/rest/v1/rpc/gestlok_ruleta_access", {
       method: "POST",
       headers: {apikey:key, Authorization:"Bearer "+key, "Content-Type":"application/json"},
-      body: JSON.stringify({p_accion:d.accion, p_datos:{token_hash:await hash(d.invitacion)}})
+      body: JSON.stringify({p_accion:d.accion, p_datos:datos})
     });
     const data = await res.json();
-    if (!res.ok) return reply({error: data?.message === "Enlace inválido" ? "Enlace inválido" : "No se pudo completar la operación"}, 400);
+    if (!res.ok) return reply({error: ["Enlace inválido", "Datos inválidos", "Invitación ya registrada", "Invitación ya utilizada"].includes(data?.message) ? data.message : "No se pudo completar la operación"}, 400);
     return reply(data);
   } catch {
     return reply({error: "No se pudo conectar con la ruleta"}, 400);
