@@ -3,7 +3,10 @@
   'use strict';
   const API = 'https://vgsepaaewbctjsjcpeta.supabase.co/functions/v1/ruleta-invitacion';
   const invitacion = new URLSearchParams(location.hash.slice(1)).get('invite');
-  const locales = {munro: 'Mi Gusto Munro', torcuato: 'Mi Gusto Don Torcuato'};
+  const locales = {
+    munro: {nombre: 'Mi Gusto Munro', whatsapp: '5491171446654'},
+    torcuato: {nombre: 'Mi Gusto Don Torcuato', whatsapp: '5491176617182'}
+  };
   const premios = ['5% OFF', '1 giro más', '10% OFF', '1 giro más', '15% OFF', '1 giro más', '1 lata de regalo', '1 giro más'];
   const girar = document.getElementById('girar');
   const rueda = document.querySelector('.ruleta');
@@ -13,26 +16,56 @@
   const telefono = document.getElementById('telefono');
   const formulario = document.getElementById('datos-cliente');
   const participar = document.getElementById('participar');
+  const marco = document.getElementById('marco-ruleta');
+  const cartel = document.getElementById('premio-cartel');
+  const tituloPremio = document.getElementById('premio-titulo');
+  const nombrePremio = document.getElementById('premio-nombre');
+  const detallePremio = document.getElementById('premio-detalle');
+  const codigoPremio = document.getElementById('premio-codigo');
+  const whatsapp = document.getElementById('premio-whatsapp');
   let rotacion = 0, girando = false, registrando = false;
 
   async function api(accion, datos = {}) {
     const res = await fetch(API, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      // El servidor lee JSON desde el texto. Evita una solicitud CORS previa.
+      headers: {'Content-Type': 'text/plain;charset=UTF-8'},
       body: JSON.stringify({...datos, accion, invitacion})
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'No se pudo conectar con la ruleta.');
     if (!Object.hasOwn(locales, data.sucursal)) throw new Error('Sucursal inválida.');
-    nombreLocal.textContent = locales[data.sucursal];
+    nombreLocal.textContent = locales[data.sucursal].nombre;
     return data;
   }
 
   function mostrarPremio(data) {
+    const premio = premios[Number(data.premio_id) - 1];
+    if (!premio || !data.codigo || premio === '1 giro más') throw new Error('Resultado inválido.');
     formulario.hidden = true;
+    participar.disabled = true;
     girar.disabled = true;
-    resultado.textContent = '¡Ganaste ' + premios[data.premio_id - 1] + '! ' +
+    // La pantalla final reemplaza el juego una vez confirmado el premio.
+    marco.hidden = true;
+    girar.hidden = true;
+    tituloPremio.textContent = data.usado ? 'PREMIO UTILIZADO' : '¡GANASTE!';
+    nombrePremio.textContent = premio;
+    detallePremio.textContent = data.usado ? 'Este cupón ya fue canjeado.' : 'en tu próximo pedido';
+    codigoPremio.textContent = data.codigo;
+    whatsapp.hidden = Boolean(data.usado);
+    if (data.usado) {
+      whatsapp.removeAttribute('href');
+    } else {
+      const local = locales[data.sucursal];
+      const mensaje = '¡Hola, ' + local.nombre + '! Gané ' + premio +
+        ' en la ruleta. Mi código es ' + data.codigo + '. Quiero canjear mi premio. ¡Gracias!';
+      whatsapp.href = 'https://wa.me/' + local.whatsapp + '?text=' + encodeURIComponent(mensaje);
+    }
+    resultado.textContent = '¡Ganaste ' + premio + '! ' +
       (data.usado ? 'Cupón utilizado.' : 'Tu código: ' + data.codigo);
+    resultado.classList.add('solo-lectores');
+    cartel.hidden = false;
+    tituloPremio.focus();
   }
 
   function mostrarError(error) {
@@ -40,8 +73,7 @@
     girar.disabled = true;
   }
 
-  async function estado() {
-    const data = await api('estado');
+  function aplicarEstado(data) {
     if (data.codigo) {
       mostrarPremio(data);
     } else if (data.registrado === true) {
@@ -55,6 +87,10 @@
       girar.disabled = true;
       resultado.textContent = 'Completá tus datos para participar.';
     }
+  }
+
+  async function estado() {
+    aplicarEstado(await api('estado'));
   }
 
   girar.disabled = true;
@@ -82,11 +118,12 @@
     }
     registrando = true;
     participar.disabled = true;
+    participar.textContent = 'Guardando…';
     resultado.textContent = 'Guardando tus datos…';
     try {
       const datosCliente = {nombre: nombreCliente, telefono: telefonoCliente};
-      await api('registrar', datosCliente);
-      await estado();
+      const data = await api('registrar', datosCliente);
+      aplicarEstado(data);
     } catch (error) {
       girar.disabled = true;
       resultado.textContent = error.message;
@@ -99,33 +136,63 @@
     } finally {
       registrando = false;
       participar.disabled = formulario.hidden;
+      participar.textContent = 'Participar';
     }
   });
+
+  // Comenzamos el movimiento al tocar el botón, sin esperar a Supabase.
+  // El servidor sigue decidiendo el premio; la rueda solo se detiene al confirmarlo.
+  const ciclo = 650;
+  function iniciarMovimiento() {
+    rueda.style.transition = 'none';
+    return rueda.animate([
+      {transform: 'rotate(' + rotacion + 'deg)'},
+      {transform: 'rotate(' + (rotacion + 360) + 'deg)'}
+    ], {duration: ciclo, iterations: Infinity, easing: 'linear'});
+  }
+
+  function detenerMovimiento(animacion) {
+    if (!animacion) return;
+    rotacion += ((Number(animacion.currentTime) || 0) % ciclo) / ciclo * 360;
+    rueda.style.transform = 'rotate(' + rotacion + 'deg)';
+    animacion.cancel();
+  }
 
   girar.addEventListener('click', async () => {
     if (girando || girar.disabled) return;
     girando = true;
     girar.disabled = true;
-    resultado.textContent = '';
+    girar.textContent = 'Girando…';
+    resultado.textContent = '¡Mucha suerte!';
+    let animacion;
     try {
+      animacion = iniciarMovimiento();
       const data = await api('girar');
       const index = Number(data.premio_id) - 1;
       if (!Number.isInteger(index) || index < 0 || index > 7) throw new Error('Resultado inválido.');
+      detenerMovimiento(animacion);
+      animacion = null;
       const destino = (360 - (22.5 + index * 45)) % 360;
-      rotacion += 360 * 5 + (destino - rotacion % 360 + 360) % 360;
-      rueda.style.transition = 'transform 4s cubic-bezier(.12,.72,.12,1)';
+      rotacion += 360 * 2 + (destino - rotacion % 360 + 360) % 360;
+      // Fijar el ángulo actual antes de iniciar la frenada.
+      void rueda.offsetWidth;
+      rueda.style.transition = 'transform 1.8s cubic-bezier(.13,.63,.18,1)';
       rueda.style.transform = 'rotate(' + rotacion + 'deg)';
-      await new Promise(resolve => setTimeout(resolve, 4100));
+      await new Promise(resolve => setTimeout(resolve, 1850));
       if (data.giro_extra) {
         resultado.textContent = '¡Un giro más!';
         girar.disabled = false;
       } else mostrarPremio(data);
     } catch (error) {
+      detenerMovimiento(animacion);
       try {
         await estado();
         if (!girar.disabled) resultado.textContent = 'No se completó el giro. Intentá otra vez.';
       } catch { mostrarError(error); }
-    } finally { girando = false; }
+    } finally {
+      girando = false;
+      girar.textContent = 'Girar Ruleta';
+    }
   });
 
   estado().catch(mostrarError);
