@@ -84,7 +84,7 @@ export function StockRuntime() {
       await load("/stock/gestlok-updates.js?rev=avisos-solo-por-solicitud-20261113");
       if (!visitor) await load("/stock/gestlok-push.js?rev=hq-push-20261125");
       await load("/stock/munro-daily.js");
-      await load("/stock/mi-gusto-resenas.js?rev=ruleta-sin-login-20261211");
+      await load("/stock/mi-gusto-resenas.js?rev=ruleta-historial-unico-20261211");
       if (!visitor) await load("/stock/mi-gusto-resenas-contactos.js?rev=whatsapp-cupon-20261030");
       if (!visitor) await load("/stock/gestlok-reclamos-internos.js?rev=reclamos-global-20261029");
       if (!visitor) await load("/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127");

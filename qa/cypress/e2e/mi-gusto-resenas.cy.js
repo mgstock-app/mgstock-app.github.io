@@ -20,11 +20,15 @@ function launch(tenant = TENANT) {
   cy.get('#au-in').should('be.visible');
 }
 const dia = d => cy.window().then(w => { w.__resenasDia = d; });
+// Sembrar un cupón histórico directamente en el servidor simulado.
 const nuevo = (nombre, tel) => {
-  cy.get('.rv-page [data-rv="new"]').click();
-  cy.get('#rv-form input[name="name"]').type(nombre);
-  cy.get('#rv-form input[name="phone"]').type(tel);
-  cy.get('#rv-form').submit();
+  cy.get('.rv-page').should('not.contain.text','Cargando cupones');
+  cy.window().then(async w=>{
+    const loc=w.document.querySelector('.rv-page').textContent.includes('Sucursal Torcuato')?'torcuato':'munro';
+    const r=await w.GestLokSupabase.rpc('gestlok_resenas_create',{p_local:loc,p_name:nombre,p_phone:tel});
+    expect(r.error).to.eq(null);w.dispatchEvent(new w.Event('focus'));
+  });
+  cy.contains('.rv-table tbody tr',nombre).find('[data-rv="edit"]').click();
 };
 const cerrar = () => cy.get('.rv-modal [data-rv="close"]').click();
 
@@ -33,7 +37,7 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
     if (error.message.includes('Minified React error #418')) return false;
   });
 
-  it('gerente de Munro registra un cliente, recibe un cupón único y lo marca usado una sola vez', () => {
+  it('gerente de Munro consulta cupones históricos y los marca usados una sola vez', () => {
     launch(); login('gerente.munro@example.com'); dia('2026-11-03');
     cy.get('#snav .snav-folder [data-go="resenas"]').click();
     cy.get('.rv-page').should('contain.text', 'Sucursal Munro').and('contain.text', 'independiente de publicar reseñas en Google');
@@ -43,9 +47,10 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
       cy.get('.rv-stats .pending strong').should('have.text', '1');
       cy.get('.rv-badge.pending').should('contain.text', 'Pendiente');
       // Un cupón por teléfono y mes en la sucursal, aunque cambie el formato del número.
-      nuevo('Mismo cliente', '011 2233 7788');
-      cy.get('.rv-modal [role="alert"]').should('contain.text', 'ya tiene un cupón para este período');
-      cerrar();
+      cy.window().then(async w=>{
+        const r=await w.GestLokSupabase.rpc('gestlok_resenas_create',{p_local:'munro',p_name:'Mismo cliente',p_phone:'011 2233 7788'});
+        expect(r.error.message).to.contain('ya tiene cupón');
+      });
       // Buscador por nombre, teléfono o cupón.
       cy.get('#rv-search').type(code);
       cy.get('.rv-table tbody tr').should('have.length', 1).and('contain.text', 'Cliente ficticio');
@@ -137,6 +142,31 @@ describe('Reseñas: Mi Gusto, Munro y Torcuato con datos propios', () => {
       const r = await w.GestLokSupabase.rpc('gestlok_resenas_redeem', {p_local:'torcuato', p_id:w.__resenas.find(c => c.local === 'munro').id});
       expect(r.error.message).to.match(/otra sucursal/);
     });
+  });
+
+  it('un solo historial muestra premios de la ruleta y cupones históricos; canje por sucursal',()=>{
+    launch();login('gerente.munro@example.com');dia('2026-11-03');
+    cy.window().then(w=>{w.__ruleta=[
+      {local:'munro',nombre:'Cliente Ruleta',telefono:'1144556677',prize_id:5,code:'FGH234',created_at:'2026-11-03T12:00:00Z',used_at:null},
+      {local:'torcuato',nombre:'Otro Local',telefono:'1144556688',prize_id:7,code:'XYZ234',created_at:'2026-11-03T12:00:00Z',used_at:null}
+    ];});
+    cy.get('#snav [data-go="resenas"]').click();
+    nuevo('Cupón histórico','1122334455');cerrar();
+    cy.get('.rv-table').should('have.length',1);
+    cy.get('[data-rv="new"]').should('not.exist');
+    cy.get('.rv-stats .total strong').should('have.text','2');
+    cy.contains('.rv-table tbody tr','Cliente Ruleta').should('contain.text','FGH234').and('contain.text','15% OFF');
+    cy.get('.rv-table').should('not.contain.text','Otro Local');
+    cy.get('#rv-search').type('FGH234');
+    cy.get('.rv-table tbody tr').should('have.length',1);
+    cy.get('[data-wheel="redeem"]').click();
+    cy.contains('.rv-table tbody tr','Cliente Ruleta').should('contain.text','Usado').find('[data-wheel="redeem"]').should('not.exist');
+    cy.get('.rv-stats .used strong').should('have.text','1');
+    cy.get('#rv-search').clear();
+    cy.get('[data-wheel="toggle"]').click();
+    cy.get('[data-wheel="invite"]').click();
+    cy.get('#rv-wheel-link').should('have.value','https://gestlok.com.ar/ruleta/index.html#invite='+'a'.repeat(64));
+    cy.get('.rv-table').should('have.length',1);
   });
 
   it('gerente de Torcuato usa Reseñas de Torcuato; en celular no hay desbordes', () => {

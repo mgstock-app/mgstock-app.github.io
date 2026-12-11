@@ -9,9 +9,13 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
  const db = new PGlite();
  try {
   await db.exec(`create role anon; create role authenticated; create role service_role;
-    create schema auth; create schema gestlok_resenas_private;
+    create schema auth; create schema gestlok_tenancy;
     create function auth.uid() returns uuid language sql as $$select '11111111-1111-4111-8111-111111111111'::uuid$$;
-    create function gestlok_resenas_private.authorized(p text) returns boolean language sql as $$select p=any(string_to_array(current_setting('test.local',true),','))$$;`);
+    create function gestlok_tenancy.current_tenant_id() returns uuid language sql as $$select 'cb0dc04a-9a13-434f-a3d0-47f1d8f39670'::uuid$$;
+    create function public.mi_rol() returns text language sql as $$select 'gerente'::text$$;
+    create function public.puede_editar_local(p text) returns boolean language sql as $$select p=any(string_to_array(current_setting('test.local',true),','))$$;`);
+  await db.exec(read('supabase/migrations/20261027015411_mi_gusto_resenas_cupones.sql'));
+  await db.exec(read('supabase/migrations/20261027030000_mi_gusto_resenas_registro_y_edicion.sql'));
   await db.exec(read('supabase/migrations/20261210050000_mi_gusto_ruleta_invitaciones.sql'));
   await db.exec(read('supabase/migrations/20261211140000_mi_gusto_ruleta_sin_login.sql'));
   const scalar = async (q,args=[]) => (await db.query(q,args)).rows[0]?.v;
@@ -23,6 +27,9 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
   const oldPrize = await spin(old);
   await db.exec(read('supabase/migrations/20261211154925_mi_gusto_ruleta_registro_cliente.sql'));
   await db.exec(read('supabase/migrations/20261211162305_mi_gusto_ruleta_registro_obligatorio.sql'));
+  await db.exec(read('supabase/migrations/20261211173815_mi_gusto_ruleta_codigo_corto.sql'));
+  const legacy=await scalar("select public.gestlok_resenas_create('munro','Histórico','1100000000') v");
+  assert.match(legacy.code,/^[A-HJ-NP-Z2-9]{6}$/);
   assert.equal((await access('estado',old)).codigo,oldPrize.codigo);
   assert.equal((await access('girar',old)).codigo,oldPrize.codigo);
   await assert.rejects(access('registrar',old,{nombre:'Persona Prueba',telefono:'1100000000'}),/ya utilizada/);
@@ -38,6 +45,8 @@ test('Registro de cliente sin exposición pública, por sucursal y sin alterar p
    assert.deepEqual(await access('registrar',token,{nombre:'Persona Prueba',telefono:'1100000000'}),result);
    await assert.rejects(access('registrar',token,{nombre:'Otra Persona',telefono:'1100000000'}),/ya registrada/);
    const prize = await spin(token);
+   assert.match(prize.codigo,/^[A-HJ-NP-Z2-9]{6}$/);
+   assert.notEqual(prize.codigo,legacy.code);
    assert.equal((await access('estado',token)).codigo,prize.codigo);
    assert.equal((await access('girar',token)).codigo,prize.codigo);
    assert.equal(Object.hasOwn(prize,'telefono'),false);

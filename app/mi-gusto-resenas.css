@@ -59,3 +59,9 @@
 .rv-benefit-terms p{margin:8px 0 0;font-size:12px;line-height:1.55;color:#36556b!important}
 .rv-page .rv-copy-coupon{display:flex;align-items:center;justify-content:center;gap:7px;font-weight:700;background:#eef7fd;color:#164c6b;border-radius:10px;min-height:42px}
 @media(max-width:680px){.rv-message-panel{padding:13px}.rv-contact-actions,.rv-row-actions{gap:4px}.rv-page .rv-clip,.rv-page .rv-whatsapp{width:38px;min-width:38px;height:38px}.rv-table td:last-child{min-width:185px}}
+
+/* Historial unificado: los códigos anteriores se conservan y no ensanchan la tabla. */
+.rv-table td:nth-child(3) b{display:inline-block;max-width:150px;overflow-wrap:anywhere;letter-spacing:.025em}
+.rv-table td:nth-child(4){white-space:nowrap}
+.rv-page .rv-whatsapp[data-wheel]{background:#25d366;color:#fff;font-size:12px;font-weight:800}
+@media(max-width:680px){.rv-page .rv-table table{min-width:740px}}
