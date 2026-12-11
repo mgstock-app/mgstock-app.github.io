@@ -3,13 +3,22 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Mi Gusto · Girá y ganá</title><link rel="stylesheet" href="./style.css">
-<script defer src="./script.js"></script>
+<title>Mi Gusto · Girá y ganá</title><link rel="stylesheet" href="./style.css?v=registro1">
+<script defer src="./script.js?v=registro1"></script>
 </head>
 <body>
 <main>
 <h1>Mi Gusto</h1><h2>Girá y GANÁ</h2><p>Descubrí tu sorpresa</p>
 <p id="nombre-local">Mi Gusto</p>
+<form id="datos-cliente" hidden>
+  <h3>Completá tus datos</h3>
+  <label for="nombre">Nombre y apellido</label>
+  <input type="text" id="nombre" placeholder="Ingresá tu nombre y apellido" autocomplete="name" minlength="3" maxlength="120" required>
+  <label for="telefono">Número de teléfono</label>
+  <input type="tel" id="telefono" placeholder="Ej: 11 1234-5678" autocomplete="tel" maxlength="35" required>
+  <p class="nota">Usaremos estos datos para identificar tu premio y contactarte por el canje.</p>
+  <button type="submit" id="participar" disabled>Participar</button>
+</form>
 <div class="marco"><div class="flecha"></div><div class="ruleta">
 <div class="segmento">5% OFF</div><div class="segmento">1 giro más</div><div class="segmento">10% OFF</div><div class="segmento">1 giro más</div><div class="segmento">15% OFF</div><div class="segmento">1 giro más</div><div class="segmento">1 lata</div><div class="segmento">1 giro más</div><div class="centro">MG</div>
 </div></div>

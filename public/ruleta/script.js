@@ -9,13 +9,17 @@
   const rueda = document.querySelector('.ruleta');
   const resultado = document.getElementById('resultado');
   const nombreLocal = document.getElementById('nombre-local');
-  let rotacion = 0, girando = false;
+  const nombre = document.getElementById('nombre');
+  const telefono = document.getElementById('telefono');
+  const formulario = document.getElementById('datos-cliente');
+  const participar = document.getElementById('participar');
+  let rotacion = 0, girando = false, registrando = false;
 
-  async function api(accion) {
+  async function api(accion, datos = {}) {
     const res = await fetch(API, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({accion, invitacion})
+      body: JSON.stringify({...datos, accion, invitacion})
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'No se pudo conectar con la ruleta.');
@@ -25,6 +29,7 @@
   }
 
   function mostrarPremio(data) {
+    formulario.hidden = true;
     girar.disabled = true;
     resultado.textContent = '¡Ganaste ' + premios[data.premio_id - 1] + '! ' +
       (data.usado ? 'Cupón utilizado.' : 'Tu código: ' + data.codigo);
@@ -37,8 +42,19 @@
 
   async function estado() {
     const data = await api('estado');
-    if (data.codigo) mostrarPremio(data);
-    else girar.disabled = false;
+    if (data.codigo) {
+      mostrarPremio(data);
+    } else if (data.registrado === true) {
+      formulario.hidden = true;
+      participar.disabled = true;
+      girar.disabled = false;
+      resultado.textContent = '';
+    } else {
+      formulario.hidden = false;
+      participar.disabled = registrando;
+      girar.disabled = true;
+      resultado.textContent = 'Completá tus datos para participar.';
+    }
   }
 
   girar.disabled = true;
@@ -46,6 +62,45 @@
     resultado.textContent = 'Pedí tu enlace individual al equipo de Mi Gusto.';
     return;
   }
+
+  // Validar y registrar antes de permitir el giro.
+  formulario.addEventListener('submit', async evento => {
+    evento.preventDefault();
+    if (registrando || participar.disabled) return;
+    const nombreCliente = nombre.value.trim();
+    const telefonoCliente = telefono.value.trim();
+    const digitos = telefonoCliente.replace(/\D/g, '');
+    if (nombreCliente.length < 3 || nombreCliente.length > 120 || !/\p{L}/u.test(nombreCliente)) {
+      resultado.textContent = 'Ingresá un nombre válido.';
+      nombre.focus();
+      return;
+    }
+    if (!/^\+?[0-9 .()-]+$/.test(telefonoCliente) || digitos.length < 10 || digitos.length > 15) {
+      resultado.textContent = 'Ingresá un teléfono válido.';
+      telefono.focus();
+      return;
+    }
+    registrando = true;
+    participar.disabled = true;
+    resultado.textContent = 'Guardando tus datos…';
+    try {
+      const datosCliente = {nombre: nombreCliente, telefono: telefonoCliente};
+      await api('registrar', datosCliente);
+      await estado();
+    } catch (error) {
+      girar.disabled = true;
+      resultado.textContent = error.message;
+      // Si la respuesta se perdió, el estado permite recuperar el registro confirmado.
+      try {
+        const mensaje = resultado.textContent;
+        await estado();
+        if (!formulario.hidden) resultado.textContent = mensaje;
+      } catch { /* El cliente podrá reintentar. */ }
+    } finally {
+      registrando = false;
+      participar.disabled = formulario.hidden;
+    }
+  });
 
   girar.addEventListener('click', async () => {
     if (girando || girar.disabled) return;
