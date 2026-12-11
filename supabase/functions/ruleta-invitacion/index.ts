@@ -40,7 +40,7 @@ Deno.serve(async req => {
       body: JSON.stringify({p_accion:d.accion, p_datos:datos})
     });
     const data = await res.json();
-    if (!res.ok) return reply({error: ["Enlace inválido", "Datos inválidos", "Invitación ya registrada", "Invitación ya utilizada"].includes(data?.message) ? data.message : "No se pudo completar la operación"}, 400);
+    if (!res.ok) return reply({error: ["Enlace inválido", "Datos inválidos", "Invitación ya registrada", "Invitación ya utilizada", "Completá tus datos antes de girar"].includes(data?.message) ? data.message : "No se pudo completar la operación"}, 400);
     return reply(data);
   } catch {
     return reply({error: "No se pudo conectar con la ruleta"}, 400);
