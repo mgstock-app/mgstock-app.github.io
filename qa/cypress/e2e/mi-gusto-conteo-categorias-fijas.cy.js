@@ -15,7 +15,7 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
   cy.window().then(win=>{
    const products=[
     ...Array.from({length:18},(_,i)=>({id:'emp-'+i,name:'E'+i,section:'EMPANADAS',position:i+1,units_per_chapa:30,active:true})),
-    ...['SALSAS','PIZZAS','BEBIDAS','HELADOS'].flatMap((name,i)=>Array.from({length:4},(_,j)=>({id:'p-'+i+'-'+j,name:name+' '+j,section:name,position:30+i*4+j,units_per_chapa:0,active:true})))
+    ...['SALSAS','PIZZAS','HELADOS','GASEOSAS 2,25 L','GASEOSAS 1,75 L','GASEOSAS 354 CC','AGUAS'].flatMap((name,i)=>Array.from({length:4},(_,j)=>({id:'p-'+i+'-'+j,name:name+' '+j,section:name,position:30+i*4+j,units_per_chapa:0,active:true})))
    ];
    const state={products,counts:[],history:[],settings:{locked:true,hidden_sections:[]}};
    win.qaCalls=[];
@@ -97,5 +97,25 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    cy.document().then(doc=>expect(doc.documentElement.scrollWidth).to.be.at.most(width+1));
   });
  }
+ for(const [local,width] of [['munro',768],['torcuato',1280]]){
+  it(local+': la categoría de latas coincide con la visible al navegar y redibujar',()=>{
+   entrar(local,width);
+   const active='.gcm-category-nav [aria-current="true"]';
+   cy.get('[data-gcm-nav-section="GASEOSAS 1,75 L"]').click();
+   cy.get(active).should('have.attr','data-gcm-nav-section','GASEOSAS 1,75 L');
+   cy.get('[data-gcm-nav-section="GASEOSAS 354 CC"]').click();
+   cy.get('[data-gcm-section="GASEOSAS 354 CC"]').should($section=>{
+    const r=box($section),ruler=$section[0].ownerDocument.querySelector('.gcm-expiry-ruler').getBoundingClientRect();
+    expect(r.top).to.be.within(ruler.bottom-2,ruler.bottom+100);
+   });
+   cy.get(active).should('have.attr','data-gcm-nav-section','GASEOSAS 354 CC');
+   cy.window().then(win=>win.qaRender());
+   cy.get(active).should('have.attr','data-gcm-nav-section','GASEOSAS 354 CC');
+   cy.get('[data-gcm-nav-section="GASEOSAS 1,75 L"]').click();
+   cy.get(active).should('have.attr','data-gcm-nav-section','GASEOSAS 1,75 L');
+   cy.window().then(win=>expect(win.qaCalls).to.deep.equal(['gestlok_'+local+'_conteo_state']));
+  });
+ }
+
 });
 

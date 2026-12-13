@@ -886,14 +886,20 @@ function updateCategoryFromScroll(){
  if(!root)return;
  updateCategoryDock(root);
  const sections=[...root.querySelectorAll('.gcm-count-main .gcm-section,.gcm-count-main .gcm-extras')];
- // El ancla de navegación deja el título debajo de la barra fija de vencimientos.
- // Usar el borde real de esa barra: 205 px quedaba por encima del título y
- // mantenía marcada la categoría anterior (p. ej., Helados al ver Gaseosas).
+ // La cabecera fija y el margen del salto pueden dejar un hueco variable,
+ // sobre todo en tablets. No marcar una sección que ya quedó detrás de la
+ // cabecera; si hay un hueco, elegir la siguiente categoría visible.
  const rulerBottom=root.querySelector?.('.gcm-expiry-ruler')?.getBoundingClientRect?.().bottom;
- const threshold=Number.isFinite(rulerBottom)&&rulerBottom>0?rulerBottom+12:237;
- let last=null;
- for(const section of sections){if(section.getBoundingClientRect().top<=threshold)last=section;}
- const current=last||sections[0];
+ const visibleTop=Number.isFinite(rulerBottom)?Math.max(0,rulerBottom):225;
+ const readingLine=visibleTop+48;
+ let current=null,next=null;
+ for(const section of sections){
+  const rect=section.getBoundingClientRect();
+  if(rect.bottom<=visibleTop)continue;
+  if(rect.top<=readingLine)current=section;
+  else if(!next)next=section;
+ }
+ current=current||next||sections[sections.length-1];
  if(current)selectCategoryButton(root,current.dataset.gcmSection||current.dataset.gcmKind);
 }
 
@@ -1299,6 +1305,7 @@ document.addEventListener('toggle',e=>{
  if(e.target.matches?.('.gcm-section')){
   const name=e.target.dataset.gcmSection;
   if(e.target.open)opened.add(name);else opened.delete(name);
+  queueActiveCategoryUpdate();
  }
 },true);
 document.addEventListener('click',async e=>{
