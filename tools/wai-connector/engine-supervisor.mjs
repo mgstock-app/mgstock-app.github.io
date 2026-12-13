@@ -39,7 +39,9 @@ export async function supervise({root,env,worker,args=[env],available=async()=>t
      else if(candidate)request();
      else void poll();
     });
-    if(trial)bootTimer=setTimeout(()=>child?.kill(),readyTimeout);
+    // Every startup needs a ready deadline, including the bundled and cached engines.
+    // A stuck worker must not leave an otherwise authorised PC silent indefinitely.
+    bootTimer=setTimeout(()=>child?.kill(),readyTimeout);
     child.once('close',(code)=>{requested=code===UPDATE_EXIT;clearTimeout(bootTimer);child=null;resolve(code);});
     // Baseline starts immediately; do not wait for the download.
     if(!trial)void poll();
