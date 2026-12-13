@@ -67,7 +67,7 @@ test("SQL real: guarda entrada sin salida, marca No trabaja, audita, rechaza con
  // Instalar la consulta real del historial y simular el lunes siguiente al corte.
  const obtener=read("supabase/migrations/20261116094500_munro_staff_cierre_semanal.sql").split("create or replace function public.rm_munro_horarios_obtener")[1];
  await db.exec(("create or replace function public.rm_munro_horarios_obtener"+obtener).replace("v_actual date := (now() at time zone 'America/Argentina/Buenos_Aires')::date","v_actual date := date '2026-12-14'"));
- await db.exec(read("supabase/migrations/20261213233000_munro_historial_solo_semanas_finalizadas.sql"));
+ await db.exec(read("supabase/migrations/20261213231956_munro_historial_solo_semanas_finalizadas.sql"));
  const rpc=(n,args)=>db.query("select public."+n+"("+args.map((_,i)=>"$"+(i+1)).join(",")+") r",args).then(x=>x.rows[0].r);
  const guardar=(d,v)=>rpc("rm_munro_horarios_guardar",[1,dia,"Persona ficticia","activo",JSON.stringify(d),v]);
  await assert.rejects(()=>guardar({},0),/Sin permiso/);
