@@ -175,11 +175,11 @@ for(const local of ['munro','torcuato']){
 for(const local of ['munro','torcuato']){
  test('Conteo '+local+': resalta la categoría visible debajo de la barra fija, no la anterior',async()=>{
   const a=mount(local);a.mod.view();await tick();
-  const positions={'HELADOS':75,'GASEOSAS 2,25 L':225,'GASEOSAS 1,75 L':540};
+  const positions={'HELADOS':75,'GASEOSAS 2,25 L':225,'GASEOSAS 1,75 L':540,'GASEOSAS 354 CC':960,'AGUAS':1380};
   const categories=Object.keys(positions);
   const sections=categories.map(name=>({
    dataset:{gcmSection:name},
-   getBoundingClientRect:()=>({top:positions[name]})
+   getBoundingClientRect:()=>({top:positions[name],bottom:positions[categories[categories.indexOf(name)+1]]-11||positions[name]+409})
   }));
   const buttons=categories.map(name=>{
    const attrs=new Map(),classes=new Set();
@@ -203,12 +203,31 @@ for(const local of ['munro','torcuato']){
   positions['HELADOS']=-420;
   positions['GASEOSAS 2,25 L']=60;
   positions['GASEOSAS 1,75 L']=225;
+  positions['GASEOSAS 354 CC']=645;positions['AGUAS']=1065;
   scroll();
   assert.equal(buttons.find(b=>b.attrs.get('aria-current')==='true')?.dataset.gcmNavSection,'GASEOSAS 1,75 L');
   assert.equal(buttons.filter(b=>b.classes.has('is-active')).length,1);
+  // Regresión de la foto: la sección 1,75 L quedó atrás; la de latas
+  // empieza 40 px debajo de la regla, fuera de la antigua tolerancia de 12.
+  positions['HELADOS']=-500;
+  positions['GASEOSAS 2,25 L']=-250;
+  positions['GASEOSAS 1,75 L']=40;
+  positions['GASEOSAS 354 CC']=260;
+  positions['AGUAS']=680;
+  scroll();
+  assert.equal(buttons.find(b=>b.attrs.get('aria-current')==='true')?.dataset.gcmNavSection,'GASEOSAS 354 CC');
+  assert.equal(buttons.filter(b=>b.classes.has('is-active')).length,1);
+  // Una separación mayor tampoco puede dejar activa una categoría oculta.
+  positions['GASEOSAS 354 CC']=306;
+  sections[2].getBoundingClientRect=()=>({top:40,bottom:219});
+  scroll();
+  assert.equal(buttons.find(b=>b.attrs.get('aria-current')==='true')?.dataset.gcmNavSection,'GASEOSAS 354 CC');
+  // Volver hacia arriba, con el menú siguiendo al usuario.
   positions['HELADOS']=225;
   positions['GASEOSAS 2,25 L']=610;
   positions['GASEOSAS 1,75 L']=1020;
+  positions['GASEOSAS 354 CC']=1440;positions['AGUAS']=1860;
+  sections[2].getBoundingClientRect=()=>({top:1020,bottom:1429});
   scroll();
   assert.equal(buttons.find(b=>b.attrs.get('aria-current')==='true')?.dataset.gcmNavSection,'HELADOS');
   assert.equal(a.calls.length,1,'el indicador visual no debe guardar ni alterar el conteo');
