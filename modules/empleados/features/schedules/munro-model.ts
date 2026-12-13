@@ -8,7 +8,13 @@ export type DiaHorarios = Partial<Record<CampoHora,string>> & { feriado?:boolean
 export type SemanaHorarios = Record<string,DiaHorarios>;
 export type Persona = {id:number; nombre:string; modalidad:Modalidad; estado:Estado; inactivo_desde?:string|null};
 export type Registro = {id:number; semana:string; datos:SemanaHorarios; nombre:string; modalidad:Modalidad; version:number; estado?:Estado; inactivo_desde?:string|null};
-export type Planilla = {semana:string; personas:Persona[]; planillas:Registro[]; historial:Registro[]; puede_editar:boolean; semana_cerrada?:boolean; cierres?:string[]; feriados?:string[]; feriados_version?:number; feriados_historial?:Record<string,string[]>};
+export type Planilla = {semana:string; personas:Persona[]; planillas:Registro[]; historial:Registro[]; puede_editar:boolean; semana_cerrada?:boolean; cierres?:string[]; semanas_pendientes?:string[]; feriados?:string[]; feriados_version?:number; feriados_historial?:Record<string,string[]>};
+// Las semanas previas a la revisión explícita conservan su historial original.
+export const INICIO_CIERRE_OBLIGATORIO="2026-12-07";
+export const HORARIO_PENDIENTE="Horario pendiente, falta completar";
+export function semanaPendiente(semana:string,cierres:readonly string[]=[]):boolean {
+ return semana>=INICIO_CIERRE_OBLIGATORIO&&!cierres.includes(semana);
+}
 const FORMATO=/^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const minutos=(hora?:string)=>hora&&FORMATO.test(hora)?Number(hora.slice(0,2))*60+Number(hora.slice(3)):null;
 export function fechaAR(now=new Date()):string {
