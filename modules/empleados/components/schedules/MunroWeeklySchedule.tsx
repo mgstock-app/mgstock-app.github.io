@@ -7,7 +7,7 @@ import { rpc } from "@/features/access/api";
 import { ScheduleHistory } from "./ScheduleHistory";
 import { MunroEmployeeLinks } from "./MunroEmployeeLinks";
 import {
- diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,revisarFranjas,resumenPersona,resumenLiquidacion,semanaActual,
+ diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,revisarFranjas,resumenPersona,resumenLiquidacion,semanaActual,semanaPendiente,HORARIO_PENDIENTE,INICIO_CIERRE_OBLIGATORIO,
  sumarDias,type Estado,type Modalidad,type Persona,type Planilla,type Registro,type SemanaHorarios,type CampoHora,
 } from "@/features/schedules/munro-model";
 import "./munro-weekly.css";
@@ -89,6 +89,9 @@ export function MunroWeeklySchedule(){
  },[claveBorrador,persistir]);
 
  const semanaCerrada=planilla?.semana_cerrada===true;
+ const cierrePendiente=!semanaCerrada&&semanaPendiente(semana);
+ const consultaDueño=user?.role==="owner"||user?.role==="admin"||!planilla?.puede_editar;
+ const ocultarResumen=consultaDueño&&cierrePendiente;
  const puedeEditar=planilla?.puede_editar===true; // Con permiso, una semana cerrada admite correcciones auditadas.
  const dias=useMemo(()=>diasSemana(semana),[semana]);
  const enRevision=revisarSemana(semana,momento);
@@ -407,7 +410,7 @@ export function MunroWeeklySchedule(){
      setError("La semana sigue vigente. Podés finalizarla a partir del lunes siguiente.");
      return;
    }
-   if(semana>="2026-12-07"&&pendientesRevision.length){
+   if(semana>=INICIO_CIERRE_OBLIGATORIO&&pendientesRevision.length){
      setError("Revisá los horarios faltantes o marcá No trabaja antes de finalizar la semana.");return;
    }
    const hasSaved=filas.some(f=>f.nombre.trim()&&f.version>0); // Incluir guardados confirmados sin esperar sincronización.
@@ -437,7 +440,7 @@ export function MunroWeeklySchedule(){
    },{})
  ).sort((a,b)=>b[0].semana.localeCompare(a[0].semana)),[planilla?.historial]);
  const semanasResumen=[...new Set([
-  semanaActual(momento),...(planilla?.cierres||[]),...registros.map(grupo=>grupo[0].semana)
+  semanaActual(momento),...(planilla?.cierres||[]),...(planilla?.semanas_pendientes||[]),...registros.map(grupo=>grupo[0].semana)
  ])].filter(inicio=>inicio<=semanaActual(momento)).sort((a,b)=>b.localeCompare(a));
  const fuentesResumen=filas; // Actualizar en pantalla el total apenas se corrigen horarios.
  const filasResumen=fuentesResumen.filter(f=>f.nombre.trim()).map(f=>({
@@ -512,7 +515,7 @@ export function MunroWeeklySchedule(){
      <div className="mhs-liq-total"><dt>Total final a liquidar</dt>
        <dd className="mhs-total-liquidacion">{r.errores.length>0
          ?<span className="mhs-liquidacion-error">Revisar</span>
-         :r.pendientes>0?"Pendiente":r.total===null?"Revisar":<strong>{cantidad(modalidad,r.total)}</strong>}</dd></div>
+         :cierrePendiente?HORARIO_PENDIENTE:r.pendientes>0?"Pendiente":r.total===null?"Revisar":<strong>{cantidad(modalidad,r.total)}</strong>}</dd></div>
      {(r.observaciones||nota)&&<div className="mhs-liq-nota"><dt>Observaciones</dt>
        <dd><small className="mhs-nota-auto">{r.observaciones||"—"}</small>{nota}</dd></div>}
      </dl>
@@ -579,6 +582,7 @@ export function MunroWeeklySchedule(){
  const feriadoDelDia=(f:Borrador,dia:string)=>
    fechasFeriadoColaborador(f.datos,semana,feriados).includes(dia);
  const resumenCorto=(f:Borrador,r:ReturnType<typeof resumenPersona>)=>{
+   if(ocultarResumen)return HORARIO_PENDIENTE;
    if(r.errores)return "Total semanal: revisar";
    if(f.modalidad==="turno")return "Total semanal: "+formatoTurnos(r.turnos);
    const off=minutosOffSemana(f.datos,semana);
@@ -685,7 +689,7 @@ export function MunroWeeklySchedule(){
            disabled={guardando||cerrandoSemana} onClick={()=>void guardar(true)}>
            <CheckCircle2 size={18}/> {guardando?"Guardando…":"Guardar"}
          </button>}
-         {pestana==="semana"&&!semanaCerrada&&<button type="button" className="mhs-cierre-semanal" disabled={guardando||cerrandoSemana||pendientes.length>0||semana>=semanaActual(momento)}
+         {pestana==="semana"&&!semanaCerrada&&<button type="button" className="mhs-cierre-semanal" disabled={guardando||cerrandoSemana||pendientes.length>0||(semana>=INICIO_CIERRE_OBLIGATORIO&&pendientesRevision.length>0)||semana>=semanaActual(momento)}
            onClick={()=>void finalizarSemana()}><CheckCircle2 size={18}/> Semana finalizada</button>}
          {pestana==="semana"&&!semanaCerrada&&semana>=semanaActual(momento)&&
            <small className="mhs-ayuda">La semana está vigente. El cierre se habilita el lunes {fechaCorta(sumarDias(semana,7))}.</small>}
@@ -694,6 +698,7 @@ export function MunroWeeklySchedule(){
        </div>}
        {avisoManual&&estadoGuardado(true)}
      </div>}
+     {cierrePendiente&&pestana==="semana"&&<p className="mhs-alerta" role="status"><strong>{HORARIO_PENDIENTE}</strong> · Los horarios se conservan; esta semana todavía no está archivada.</p>}
      {enRevision&&(pestana==="semana"||resumenDetalle)&&<p className="mhs-alerta" role="status">
        Revisión semanal desde el domingo a las 19:30 (hora argentina).
        {faltantes.length>0?" Pendientes: "+faltantes.join(", ")+".":" Todos los turnos están revisados."}
@@ -835,7 +840,9 @@ export function MunroWeeklySchedule(){
           aria-label={"Abrir resumen de la semana del "+semanaLabel(inicio)}
           onClick={()=>{if(seleccionarSemana(inicio))setResumenDetalle(true);}}>
           <CalendarDays size={19} aria-hidden="true"/>
-          <span>Semana del {semanaLabel(inicio)}</span>
+          <span>Semana del {semanaLabel(inicio)}
+            {semanaPendiente(inicio,planilla.cierres)&&<small className="mhs-semana-pendiente">{HORARIO_PENDIENTE}</small>}
+          </span>
           <ChevronRight size={19} aria-hidden="true"/>
         </button>)}
        </div>
@@ -845,6 +852,8 @@ export function MunroWeeklySchedule(){
        <button type="button" className="mhs-volver-semanas" onClick={()=>setResumenDetalle(false)}>
          <ChevronLeft size={18}/> Volver a semanas
        </button>
+       {cierrePendiente&&<p className="mhs-alerta" role="status"><strong>{HORARIO_PENDIENTE}</strong> · El resumen definitivo estará disponible al finalizar la semana completa.</p>}
+       {!ocultarResumen&&<>
        <section className="mhs-feriados-semana" aria-label="Resumen individual por colaborador">
          <div className="mhs-feriados-cabeza">
            <strong>Resumen individual por colaborador</strong>
@@ -877,6 +886,7 @@ export function MunroWeeklySchedule(){
        <p>Criterio de liquidación: Trabajado + OFF + Vacaciones + adicional de Feriado.
          OFF inicial: 1 turno o 4:30 horas (modificable). Vacaciones y feriados son opcionales.
          El feriado suma exclusivamente lo trabajado en los días seleccionados.</p>
+       </>}
        <details className="mhs-archivo-anterior">
          <summary>Historial anterior conservado</summary>
          <div className="mhs-archivo-contenido">
