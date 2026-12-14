@@ -147,7 +147,7 @@ test("cierre automático real: solo una semana pasada completa; OFF y No trabaja
  await db.exec(read("supabase/migrations/20261213231956_munro_historial_solo_semanas_finalizadas.sql"));
  const rpc=(n,args)=>db.query("select public."+n+"("+args.map((_,i)=>"$"+(i+1)).join(",")+") r",args).then(x=>x.rows[0].r);
 
- const nuevo=read("supabase/migrations/20261214155112_munro_staff_cierre_automatico.sql")
+ const nuevo=read("supabase/migrations/20261214155553_munro_staff_cierre_automatico.sql")
    .replaceAll("(now() at time zone 'America/Argentina/Buenos_Aires')::date","date '2026-12-14'");
  await db.exec(nuevo);
  await db.exec("set t.uid='00000000-0000-0000-0000-000000000001';set t.permiso='yes'");
