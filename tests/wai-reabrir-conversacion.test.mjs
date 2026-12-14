@@ -58,7 +58,7 @@ test('El panel ofrece Reabrir chat en historial conectado y respeta el permiso',
  const js=readFileSync('public/chat/wai/wai.js','utf8');
  const ctx={sessionLocal:{nivel:'gestionar'},rows:[{id:'linea',estado:'conectado',recepcion_prueba:true}]};
  vm.createContext(ctx);
- vm.runInContext(js.slice(js.indexOf('function canReopenConversation('),js.indexOf('function orderReady(')),ctx);
+ vm.runInContext(js.slice(js.indexOf('function canReopenConversation('),js.indexOf('function renderCanalState(')),ctx);
  const chat={archivado:true,linea:'linea',mensajes:[{direccion:'entrada'}]};
  assert.equal(ctx.canReopenConversation(chat),true);
  assert.equal(ctx.canReopenConversation({...chat,archivado:false,cerrado_at:'ayer'}),true);
