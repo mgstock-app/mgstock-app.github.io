@@ -118,3 +118,80 @@ test("resumen pendiente solo desde la semana actual hasta su cierre",()=>{
  assert.match(ui,/planilla\?\.semanas_pendientes/);
  assert.equal(model.HORARIO_PENDIENTE,"Horario pendiente, falta completar");
 });
+
+
+test("cierre automático real: solo una semana pasada completa; OFF y No trabaja cuentan, sin actor falso ni duplicados",async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`
+ create role anon;create role authenticated;create schema auth;create schema rm_test_private;
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('t.uid',true),'')::uuid$$;
+ create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb);
+ create function rm_test_private.horarios_puede_archivar(text) returns boolean language sql stable as $$select current_setting('t.permiso',true)='yes' and $1='munro'$$;
+ create function rm_test_private.munro_horarios_semana_editable(date) returns boolean language sql as $$select true$$;
+ create table rm_test_private.munro_horarios_colaboradores(id integer primary key,nombre text,modalidad text,estado text,inactivo_desde date,actualizado_at timestamptz);
+ create table rm_test_private.munro_horarios_planillas(colaborador_id int,semana date,datos jsonb,nombre_semana text,modalidad_semana text,version int,actualizado_por uuid,actualizado_at timestamptz,primary key(colaborador_id,semana));
+ create table rm_test_private.munro_horarios_auditoria(colaborador_id int,semana date,version_anterior int,version_nueva int,datos_antes jsonb,datos_despues jsonb,nombre_antes text,nombre_despues text,estado_antes text,estado_despues text,inactivo_desde_antes date,inactivo_desde_despues date,editado_por uuid,editado_at timestamptz default now());
+ create table rm_test_private.munro_horarios_correcciones_cierre(colaborador_id int,semana date,version_anterior int,version_nueva int,datos_antes jsonb,datos_despues jsonb,motivo text,corregido_por uuid,corregido_at timestamptz default now());
+ create table rm_test_private.munro_horarios_semanas_cerradas(semana date primary key,registros jsonb,feriados jsonb,cerrado_por uuid);
+ create table rm_test_private.munro_horarios_feriados(semana date,dias jsonb,version int default 0);
+ create function rm_test_private.horarios_puede_ver(text) returns boolean language sql stable as $$select current_setting('t.permiso',true)='yes' and $1='munro'$$;
+ insert into auth.users values('00000000-0000-0000-0000-000000000001','gerente@example.invalid','{"full_name":"Gerente ficticio"}');
+ insert into rm_test_private.munro_horarios_colaboradores values(1,'Persona ficticia','hora','activo',null,now());
+ `);
+ const migration=fs.readdirSync(new URL("../supabase/migrations/",import.meta.url)).find(n=>n.endsWith("_munro_horarios_revision_segura.sql"));
+ assert.ok(migration);await db.exec(read("supabase/migrations/"+migration));
+ // Instalar la consulta real del historial y simular el lunes siguiente al corte.
+ const obtener=read("supabase/migrations/20261116094500_munro_staff_cierre_semanal.sql").split("create or replace function public.rm_munro_horarios_obtener")[1];
+ await db.exec(("create or replace function public.rm_munro_horarios_obtener"+obtener).replace("v_actual date := (now() at time zone 'America/Argentina/Buenos_Aires')::date","v_actual date := date '2026-12-14'"));
+ await db.exec(read("supabase/migrations/20261213231956_munro_historial_solo_semanas_finalizadas.sql"));
+ const rpc=(n,args)=>db.query("select public."+n+"("+args.map((_,i)=>"$"+(i+1)).join(",")+") r",args).then(x=>x.rows[0].r);
+
+ const nuevo=read("supabase/migrations/20261214155112_munro_staff_cierre_automatico.sql")
+   .replaceAll("(now() at time zone 'America/Argentina/Buenos_Aires')::date","date '2026-12-14'");
+ await db.exec(nuevo);
+ await db.exec("set t.uid='00000000-0000-0000-0000-000000000001';set t.permiso='yes'");
+ await db.exec(`insert into rm_test_private.munro_horarios_colaboradores values
+   (2,'Persona por turno','turno','activo',null,now()),
+   (3,'Persona inactiva','hora','inactivo',date '2026-12-07',now())`);
+ const guardar=(id,semana,nombre,d,v=0)=>rpc("rm_munro_horarios_guardar",[id,semana,nombre,"activo",JSON.stringify(d),v]);
+ const auto=()=>db.query("select rm_test_private.munro_horarios_cierre_automatico() n").then(x=>x.rows[0].n);
+ const completo=Object.fromEntries(model.diasSemana(dia).map((d,i)=>[d,i===0?{descanso:"off"}:{tm_no_trabaja:true,tt_e:"19:00",tt_s:"23:00"}]));
+ const falta={...completo,[dia]:{}};
+ await guardar(1,dia,"Persona ficticia",completo);
+ await guardar(2,dia,"Persona por turno",falta);
+ assert.equal(await auto(),0);
+ assert.deepEqual((await rpc("rm_munro_horarios_obtener",[dia])).semanas_listas_cierre,[]);
+ // Una planilla legada no se archiva, aunque cada franja exista.
+ const anterior="2026-11-30";
+ const siguiente="2026-12-14";
+ const cambiarSemana=s=>Object.fromEntries(model.diasSemana(s).map(d=>[d,{tm_no_trabaja:true,tt_no_trabaja:true}]));
+ for(const s of [anterior,siguiente]){
+  await guardar(1,s,"Persona ficticia",cambiarSemana(s));
+  await guardar(2,s,"Persona por turno",cambiarSemana(s));
+ }
+ assert.equal(await auto(),0);
+ await guardar(2,dia,"Persona por turno",completo,1);
+ const antes=await rpc("rm_munro_horarios_obtener",[dia]);
+ assert.deepEqual(antes.semanas_listas_cierre,[siguiente,dia]);
+ assert.equal(model.estadoSemanaSinCerrar(dia,siguiente,antes.semanas_listas_cierre),"Horarios completos · cierre automático");
+ assert.equal(model.estadoSemanaSinCerrar(siguiente,siguiente,antes.semanas_listas_cierre),"Semana en curso");
+ assert.equal(model.estadoSemanaSinCerrar(dia,siguiente,[]),model.HORARIO_PENDIENTE);
+ assert.equal(await auto(),1);
+ assert.equal(await auto(),0);
+ const archivos=(await db.query("select semana::text,cierre_automatico,cerrado_por,registros from rm_test_private.munro_horarios_semanas_cerradas")).rows;
+ assert.equal(archivos.length,1);
+ assert.equal(archivos[0].semana,dia);
+ assert.equal(archivos[0].cierre_automatico,true);
+ assert.equal(archivos[0].cerrado_por,null);
+ assert.deepEqual(archivos[0].registros.find(r=>r.id===1).datos,completo);
+ assert.deepEqual(archivos[0].registros.find(r=>r.id===2).datos,completo);
+ assert.equal((await rpc("rm_munro_horarios_obtener",[dia])).semana_cerrada,true);
+ const grants=(await db.query("select has_function_privilege('authenticated','rm_test_private.munro_horarios_cierre_automatico()','execute') as auto,has_function_privilege('authenticated','rm_test_private.munro_horarios_archivar(date,uuid)','execute') as interno")).rows[0];
+ assert.deepEqual(grants,{auto:false,interno:false});
+ const correccion={...completo,[model.diasSemana(dia)[1]]:{tm_no_trabaja:true,tt_e:"19:00",tt_s:"23:15"}};
+ assert.equal((await rpc("rm_munro_horarios_corregir_cierre",[1,dia,JSON.stringify(correccion),1,"Corrección posterior al cierre automático"])).version,2);
+ await db.exec("set t.permiso='no'");
+ await assert.rejects(()=>rpc("rm_munro_horarios_finalizar_semana",[siguiente]),/No tenés permiso/);
+ }finally{await db.close();}
+});
