@@ -1899,6 +1899,39 @@ function orderLinkForm(r,enlaces,{disabled=()=>false,onSaved=()=>{}}={}){
    finally{save.disabled=input.disabled=false;}
   }},node('h4',{},'Enlace para realizar pedidos'),node('label',{},'URL externa de pedidos',input),node('p',{class:'hint'},'El bot enviará este enlace al elegir Hacer un pedido. Dejalo vacío para usar la opción actual.'),save,feedback);
  }
+function orderMessageForm(r,data,{disabled=()=>false}={}){
+ const answer=node('textarea',{rows:10,maxlength:850,required:true,'aria-label':'Mensaje de pedidos de '+r.nombre});answer.value=data.plantilla;
+ const feedback=node('p',{role:'status','aria-live':'polite',class:'hint'});
+ const save=node('button',{type:'submit',class:'btn primary'},'Guardar mensaje');
+ const restore=button('Restaurar mensaje original',()=>{answer.value=data.predeterminado;feedback.textContent='Mensaje original listo. Presioná Guardar mensaje para aplicarlo.';},'btn');
+ async function submit(e){
+  e.preventDefault();if(save.disabled||disabled())return;
+  const text=answer.value.trim();
+  if(!text||text.length>850||text.split('{{enlace}}').length!==2){feedback.textContent='Incluí {{enlace}} una sola vez y usá hasta 850 caracteres.';return;}
+  save.disabled=answer.disabled=restore.disabled=true;feedback.textContent='Guardando mensaje…';
+  try{
+   const result=await rpc('wai_admin_mensaje_pedido',{p_accion:text===data.predeterminado?'restaurar':'guardar',p_tenant:r.tenant,p_local:r.local_id,p_plantilla:text});
+   if(result?.sucursal_id!==r.id||typeof result.plantilla!=='string')throw Error('No se confirmó el guardado del mensaje.');
+   if(disabled())return;
+   data=result;answer.value=result.plantilla;feedback.textContent='Mensaje guardado exitosamente para '+r.nombre+'.';
+  }catch(err){if(!disabled())feedback.textContent=err.message||'No se pudo guardar el mensaje.';}
+  finally{save.disabled=answer.disabled=restore.disabled=false;}
+ }
+ return node('form',{class:'wa-admin-order-message',onsubmit:submit},node('h4',{},'Mensaje automático para realizar pedidos'),
+  node('p',{class:'hint'},'Se envía al cliente cuando hace un pedido con el enlace externo del local. Podés cambiar el saludo, texto y emojis.'),
+  node('label',{},'Mensaje de '+r.nombre,answer),
+  node('p',{class:'hint'},'Dejá {{enlace}} una sola vez en el texto: WAI lo reemplaza por el enlace guardado de esta tienda. El aviso de local cerrado se agrega automáticamente donde corresponda.'),
+  node('div',{class:'actions'},save,restore),feedback);
+}
+async function renderOrderMessageSettings(host,store,current){
+ host.replaceChildren(node('p',{class:'hint'},'Cargando mensaje de pedidos…'));
+ try{
+  const data=await rpc('wai_admin_mensaje_pedido',{p_accion:'obtener',p_tenant:store.tenant,p_local:store.local_id});
+  if(!current()||!host.isConnected)return;
+  if(data?.sucursal_id!==store.id||typeof data.plantilla!=='string'||typeof data.predeterminado!=='string')throw Error('No se pudo consultar el mensaje de este local.');
+  host.replaceChildren(orderMessageForm(store,data,{disabled:()=>!current()||!host.isConnected}));
+ }catch(e){if(current()&&host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar mensaje',()=>void renderOrderMessageSettings(host,store,current),'btn'));}
+}
 async function renderOrderLinkSettings(host){
  if(portal?.administradora!==true)return;
  const mine=generation,local=sessionLocal?.id;
@@ -1909,7 +1942,9 @@ async function renderOrderLinkSettings(host){
   if(!current())return;
   const store=stores.find(r=>r.id===local);
   if(!store||!Array.isArray(links))throw Error('No se pudo consultar el enlace de este local.');
-  host.replaceChildren(orderLinkForm(store,links,{disabled:()=>!current()}));
+  const msgHost=node('section',{class:'wai-settings-order-message'});
+  host.replaceChildren(orderLinkForm(store,links,{disabled:()=>!current()}),msgHost);
+  void renderOrderMessageSettings(msgHost,store,current);
  }catch(e){if(current())host.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void renderOrderLinkSettings(host),'btn'));}
 }
 async function renderAttentionSettings(host){
