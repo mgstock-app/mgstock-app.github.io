@@ -41,7 +41,7 @@ function changeScale(delta){
 let cashOkSaving=false;
 let archivedShift=null, archivedMovement=null, archivedSaving=false;
 function clearArchivedEdit(){archivedShift=null;archivedMovement=null;}
-let api=null, snapshot=null, tab='movimientos', error='', loading=false, saving=false, editing=null, opened=null, filter='', viewMode='dia', shiftFilter='todos', modalDay=null, modalTab='dia', activeMethodFilter='todos', historyMethodFilter='todos', uploading=null, choosingPhoto=false, photoUrls={}, photoError='', saveNotice=false, showAllMoves=false, emptyCheckedFor=null, gen=0;
+let api=null, snapshot=null, tab='movimientos', error='', loading=false, saving=false, editing=null, opened=null, filter='', viewMode='dia', shiftFilter='todos', modalDay=null, modalTab='dia', activeMethodFilter='todos', historyMethodFilter='todos', uploading=null, choosingPhoto=false, photoUrls={}, photoError='', saveNotice=false, showAllMoves=true, emptyCheckedFor=null, gen=0;
 const local=()=>api?.S?.local;
 const allowed=()=>!!api&&api.S?.me?.tenant_id===TENANT&&local() in LOCALS &&
   !window.GestLokCreatorSupport?.previewRol?.() &&
@@ -51,8 +51,8 @@ const online=()=>api&&!api.S?.offline&&navigator.onLine!==false;
 const writable=()=>allowed()&&online()&&!saving&&!archivedSaving;
 const hasPosnet=s=>!!s&&Array.isArray(s.movements)&&s.movements.some(m=>!m.pya&&(m.method==='getnet'||m.method==='mercado_pago'));
 const emptySelected=s=>!!s&&!hasPosnet(s)&&emptyCheckedFor===s.id;
-function openForEntry(){clearArchivedEdit();modalDay=null;tab='movimientos';editing=null;saveNotice=false;showAllMoves=false;activeMethodFilter='todos';emptyCheckedFor=null;error='';}
-function reset(){++gen;cashOkSaving=false;archivedSaving=false;clearArchivedEdit();snapshot=null;tab='movimientos';error='';loading=false;saving=false;editing=null;opened=null;filter='';viewMode='dia';shiftFilter='todos';modalDay=null;modalTab='dia';activeMethodFilter='todos';historyMethodFilter='todos';uploading=null;choosingPhoto=false;photoUrls={};photoError='';saveNotice=false;showAllMoves=false;emptyCheckedFor=null;}
+function openForEntry(){clearArchivedEdit();modalDay=null;tab='movimientos';editing=null;saveNotice=false;showAllMoves=true;activeMethodFilter='todos';emptyCheckedFor=null;error='';}
+function reset(){++gen;cashOkSaving=false;archivedSaving=false;clearArchivedEdit();snapshot=null;tab='movimientos';error='';loading=false;saving=false;editing=null;opened=null;filter='';viewMode='dia';shiftFilter='todos';modalDay=null;modalTab='dia';activeMethodFilter='todos';historyMethodFilter='todos';uploading=null;choosingPhoto=false;photoUrls={};photoError='';saveNotice=false;showAllMoves=true;emptyCheckedFor=null;}
 async function rpc(name,args={}){
  if(!allowed())throw Error('Sin autorización para el local');
  if(!online())throw Error('Sin conexión. Guardar y cerrar turnos requiere internet.');
@@ -122,22 +122,26 @@ function nav(){
 function filterPayments(rows,method){
  return method==='todos'?rows:rows.filter(m=>m.method===method);
 }
+// Orden de pantalla únicamente: no cambiar el orden de los datos guardados.
+function comandasDesc(rows){
+ return [...rows].reverse().sort((a,b)=>Number(b.comanda)-Number(a.comanda));
+}
 function paymentFilterControl(scope,selected){
  return '<label class="mg-on-pay-filter">Filtrar por pago<select data-mgon-payment-filter="'+scope+'" aria-label="Filtrar movimientos por forma de pago">'+
   PAYMENT_FILTERS.map(([key,name])=>'<option value="'+key+'" '+(selected===key?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
 }
 function movementList(){
- const all=[...(snapshot?.active?.movements||[])].reverse();
+ const all=comandasDesc(snapshot?.active?.movements||[]);
  const matched=filterPayments(all,activeMethodFilter);
- // Cuando se filtra, mostrar todas las coincidencias, no solo las últimas seis.
+ // Cuando se filtra, mostrar todas las coincidencias, no solo las seis mayores.
  const rows=activeMethodFilter!=='todos'||showAllMoves?matched:matched.slice(0,6);
- const heading='<header class="mg-on-recent-head"><div class="mg-on-recent-title"><span class="mg-on-recent-icon" aria-hidden="true">☷</span><h3>Últimos movimientos</h3></div>'+
+ const heading='<header class="mg-on-recent-head"><div class="mg-on-recent-title"><span class="mg-on-recent-icon" aria-hidden="true">☷</span><h3>Movimientos del turno</h3></div>'+
   '<span class="mg-on-recent-count">'+(activeMethodFilter==='todos'?String(all.length):matched.length+' de '+all.length)+' '+(all.length===1?'comanda':'comandas')+'</span></header>';
  const tags='<div class="mg-on-recent-tags" aria-label="Datos del turno"><span>'+date(snapshot?.active?.day)+'</span><span>Turno '+esc(shiftName(snapshot?.active?.turno))+'</span><span>'+esc(LOCALS[local()]||'')+'</span></div>';
  const filterBar='<div class="mg-on-recent-filters">'+paymentFilterControl('active',activeMethodFilter)+'</div>';
- if(!all.length)return '<section class="mg-on-recent" aria-label="Últimos movimientos">'+heading+tags+filterBar+
+ if(!all.length)return '<section class="mg-on-recent" aria-label="Movimientos del turno">'+heading+tags+filterBar+
    '<p class="mg-on-empty">Todavía no hay comandas cargadas en este turno.</p></section>';
- if(!matched.length)return '<section class="mg-on-recent" aria-label="Últimos movimientos">'+heading+tags+filterBar+
+ if(!matched.length)return '<section class="mg-on-recent" aria-label="Movimientos del turno">'+heading+tags+filterBar+
    '<p class="mg-on-empty">No hay movimientos de '+esc(METHODS[activeMethodFilter]||activeMethodFilter)+' en este turno.</p></section>';
  const method=r=>'<span class="mg-on-method"><span class="mg-on-method-mark mg-on-method-'+esc(r.method)+'" aria-hidden="true">'+
   esc(({transferencia:'T',getnet:'G',mercado_pago:'MP',efectivo:'E'})[r.method]||'•')+'</span>'+esc(METHODS[r.method]||r.method)+'</span>';
@@ -148,7 +152,7 @@ function movementList(){
  const actions=r=>'<div class="mg-on-rowbuttons"><button type="button" data-mgon-edit="'+esc(r.id)+'" '+(!writable()?'disabled':'')+'>Editar</button>'+
    '<button type="button" class="mg-on-danger" data-mgon-delete="'+esc(r.id)+'" '+(!writable()?'disabled':'')+'>Quitar</button></div>';
  const card=r=>'<article class="mg-on-recent-card '+(r.pya?'mg-on-pya-row':r.method==='efectivo'?'mg-on-cash-row':'')+'">'+
-  '<div class="mg-on-recent-row-main">'+
+  '<div class="mg-on-recent-row-main'+(String(r.comanda).length>5?' mg-on-recent-long-order':'')+'">'+
   '<strong class="mg-on-recent-order" aria-label="Comanda número '+esc(r.comanda)+'">#'+esc(r.comanda)+'</strong>'+
   '<div class="mg-on-recent-amount"><strong>'+cash(r.amount)+'</strong>'+
    (r.method==='efectivo'?'<small class="mg-on-cash-detail">Bruto '+cash(r.gross_amount??r.amount)+' · 10% OFF '+cash(r.discount_amount||0)+'</small>':'')+(r.pya?'<small class="mg-on-pya-note">PYA · simbólico · no suma</small>':'')+'</div>'+
@@ -159,13 +163,13 @@ function movementList(){
   '</article>';
  const desktop='<div class="mg-on-recent-desktop"><div class="mg-on-recent-stack">'+rows.map(card).join('')+'</div></div>';
  const mobile='<div class="mg-on-recent-mobile">'+rows.map(card).join('')+'</div>';
- return '<section class="mg-on-recent" aria-label="Últimos movimientos">'+heading+tags+filterBar+desktop+mobile+
+ return '<section class="mg-on-recent" aria-label="Movimientos del turno">'+heading+tags+filterBar+desktop+mobile+
  (activeMethodFilter==='todos'&&all.length>6?'<button type="button" class="mg-on-more" data-mgon-recent-all aria-expanded="'+showAllMoves+'">'+
- (showAllMoves?'Mostrar solo los últimos 6':'Ver los '+all.length+' movimientos del turno')+'</button>':'')+'</section>';
+ (showAllMoves?'Mostrar solo las 6 comandas mayores':'Ver los '+all.length+' movimientos del turno')+'</button>':'')+'</section>';
 }
 function cashMovementDetail(s=snapshot?.active){
  const closed=s?.status==='cerrado';
- const rows=[...(s?.movements||[])].filter(r=>r.method==='efectivo').reverse();
+ const rows=comandasDesc((s?.movements||[]).filter(r=>r.method==='efectivo'));
  const total=rows.reduce((v,r)=>v+(r.pya?0:Number(r.amount)||0),0);
  const discountTotal=rows.reduce((v,r)=>r.ok||r.pya?v:v+(Number(r.discount_amount)||0),0);
  if(closed&&!rows.length)return '';
@@ -309,7 +313,7 @@ function summary(){
  '<button type="button" data-mgon-jump-history>Ver historial</button></div></section>';
 }
 function oldRows(s){
- const rows=filterPayments(s.movements||[],historyMethodFilter);
+ const rows=filterPayments(comandasDesc(s.movements||[]),historyMethodFilter);
  return '<div class="mg-on-detail"><h4>Movimientos individuales · '+esc(shiftName(s.turno))+'</h4>'+
  '<div class="mg-on-tablewrap"><table><thead><tr><th>Comanda</th><th>Pago</th><th>Importe</th><th>APP</th><th>PYA</th><th>Observaciones</th></tr></thead><tbody>'+
  (rows.length?rows.map(m=>'<tr><td>#'+esc(m.comanda)+'</td><td>'+esc(METHODS[m.method]||m.method)+'</td><td>'+cash(m.amount)+(m.pya?' <small class="mg-on-pya-note">No suma</small>':'')+'</td><td>'+(m.app?'Sí':'No')+'</td><td>'+(m.pya?'Simbólico':'No')+'</td><td class="mg-on-observation-cell">'+esc(m.observacion||'—')+'</td></tr>').join(''):
@@ -355,7 +359,7 @@ function archivedEditor(s){
  return '<div class="mg-on-history-edit"><strong>Editar cierre · '+date(s.day)+' · '+shiftName(s.turno)+'</strong>'+
  '<p>Corregí una comanda por vez. El turno seguirá cerrado y se conservarán los demás movimientos.</p>'+
  '<label>Elegí la comanda<select data-mgon-archive-select aria-label="Comanda a corregir" '+(archivedSaving?'disabled':'')+'><option value="">Seleccionar comanda</option>'+
- (s.movements||[]).map(m=>'<option value="'+esc(m.id)+'" '+(m.id===archivedMovement?'selected':'')+'>#'+esc(m.comanda)+' · '+esc(METHODS[m.method]||m.method)+' · '+cash(m.amount)+'</option>').join('')+
+ comandasDesc(s.movements||[]).map(m=>'<option value="'+esc(m.id)+'" '+(m.id===archivedMovement?'selected':'')+'>#'+esc(m.comanda)+' · '+esc(METHODS[m.method]||m.method)+' · '+cash(m.amount)+'</option>').join('')+
  '</select></label><p class="mg-on-error" data-mgon-archive-error role="alert" hidden></p>'+
  (selected?entry(s):'<button type="button" data-mgon-archive-cancel>Cancelar edición</button>')+'</div>';
 }
@@ -390,7 +394,7 @@ async function saveArchived(form){
  finally{if(token===gen){archivedSaving=false;controls.forEach((el,i)=>el.disabled=disabled[i]);}}
 }
 function reportTurn(s,turno){
- const rows=filterPayments(s?.movements||[],historyMethodFilter);
+ const rows=filterPayments(comandasDesc(s?.movements||[]),historyMethodFilter);
  if(!s)return '<div class="mg-on-report-turn"><h3>'+esc(shiftName(turno))+'</h3><p class="mg-on-empty">Sin cierre registrado para este turno.</p></div>';
  return '<section class="mg-on-report-turn"><header><h3>'+esc(shiftName(turno))+'</h3>'+
  '<span class="mg-on-closed">✓ Cerrado'+(s.sin_movimientos?' · Sin movimientos de Posnet':'')+'</span></header>'+
@@ -584,7 +588,7 @@ function attach(h){
     emptyCheckedFor=null;
     void action(declared?'gestlok_mg_online_close_sin_movimientos':'gestlok_mg_online_close',
      {p_shift:s.id},declared?'Turno cerrado sin movimientos de Posnet. Transferencias y efectivo conservados; se abrió el siguiente.':'Turno cerrado. Se abrió el siguiente.');
-    tab='movimientos';showAllMoves=false;
+    tab='movimientos';showAllMoves=true;
    }
    return;
   }
@@ -642,5 +646,5 @@ function subscribe(loc,push){
 }
 document.addEventListener('input',e=>{if(e.target?.matches?.('#mg-online-form [name=amount]')||e.target?.matches?.('#mg-online-history-form [name=amount]')){const field=e.target;const before=field.value;const cursor=field.selectionStart??before.length;const digitsBefore=before.slice(0,cursor).replace(/[^0-9,]/g,'').length;const formatted=formatAmountTyping(before);field.value=formatted;let pos=0,seen=0;while(pos<formatted.length&&seen<digitsBefore){if(/[0-9,]/.test(formatted[pos]))seen++;pos++;}field.setSelectionRange(pos,pos);}const form=e.target?.closest?.('#mg-online-form, #mg-online-history-form');if(form)updateCashPreview(form);});
 document.addEventListener('change',e=>{const form=e.target?.closest?.('#mg-online-form, #mg-online-history-form');if(form)updateCashPreview(form);});
-window.GestLokMiGustoOnline=Object.freeze({attach,view,subscribe,reset,openForEntry,permitido:allowed,syncCashPreview:updateCashPreview,_test:{date,shiftName,historyGroups,clampScale,getScale,todayArgentina,timeOf,safeShiftState,stateAfterCashOk,filterPayments,paymentFilterControl}});
+window.GestLokMiGustoOnline=Object.freeze({attach,view,subscribe,reset,openForEntry,permitido:allowed,syncCashPreview:updateCashPreview,_test:{date,shiftName,historyGroups,clampScale,getScale,todayArgentina,timeOf,safeShiftState,stateAfterCashOk,filterPayments,comandasDesc,paymentFilterControl}});
 })();

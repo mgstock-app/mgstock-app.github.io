@@ -42,7 +42,7 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/gestlok-updates.js?rev=avisos-solo-por-solicitud-20261113",
     "/stock/gestlok-push.js?rev=hq-push-20261125",
     "/stock/munro-daily.js",
-    "/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127",
+    "/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213",
     "/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130",
     "/stock/gestlok-caja-diaria.js?rev=caja-integrada-20261104",
     "/stock/gestlok-creator-support.js?rev=creadora-permisos-20261108",
@@ -87,7 +87,7 @@ export function StockRuntime() {
       await load("/stock/mi-gusto-resenas.js?rev=ruleta-juga-y-gana-20261211");
       if (!visitor) await load("/stock/mi-gusto-resenas-contactos.js?rev=ruleta-eliminar-creadora-20261211");
       if (!visitor) await load("/stock/gestlok-reclamos-internos.js?rev=reclamos-global-20261029");
-      if (!visitor) await load("/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127");
+      if (!visitor) await load("/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213");
       if (!visitor) await load("/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117");
       if (!visitor) await load("/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212");
       if (!visitor) await load("/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130");
