@@ -76,7 +76,7 @@ test('WAI muestra el botón aun sin canal y sólo permite invitar manualmente co
   button:(label,fn,cls,attrs)=>({label,fn,cls,attrs}),refresh:async()=>{},rpc:async()=>{throw Error('No debe enviarse sin confirmación');},orderLabels:{},
  };
  vm.createContext(context);
- vm.runInContext(js.slice(js.indexOf('const canalReady='),js.indexOf('const readBusy=')) + js.slice(js.indexOf('function orderReady('),js.indexOf('async function orderAction(')) + js.slice(js.indexOf('function renderOrder(c)'),js.indexOf('// Historical rows')),context);
+ vm.runInContext(js.slice(js.indexOf('const canalReady='),js.indexOf('const readBusy=')) + js.slice(js.indexOf('const canalLabel='),js.indexOf('function unreadIds(')) + js.slice(js.indexOf('function orderReady('),js.indexOf('async function orderAction(')) + js.slice(js.indexOf('function renderOrder(c)'),js.indexOf('// Historical rows')),context);
  const getButton=()=>context.orderHost.items[0].children.find(x=>x?.cls?.includes('wai-canal-direct'));
  context.renderOrder(c);
  assert.equal(getButton().attrs.disabled,true);
