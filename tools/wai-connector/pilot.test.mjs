@@ -286,3 +286,47 @@ test('un envío sin respuesta libera la cola y nunca se reintenta ni cambia por 
  assert.ok(signals.includes('whatsapp_send_slow'));
 });
 
+
+test('una invitación registra su clave antes de enviar y una respuesta tardía confirma sin reenvío',async()=>{
+ const t=Date.now(),calls=[],sends=[];let pending={id:'invite',jid,texto:'Invitación ficticia',canal_invitacion:true},late;
+ const engine=pilotTransport({active:()=>true,newMessageId:()=>'WA-PREPARED',sendTimeoutMs:10,
+  socket:{sendMessage:async(target,content,options)=>{sends.push([target,content.text,options.messageId]);assert.ok(calls.some(x=>x.p_accion==='preparar_invitacion'));return new Promise(resolve=>{late=resolve;});}},
+  rpc:async(_n,a)=>{calls.push(a);if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',vence_at:new Date(t+60000).toISOString(),confirmaciones_invitacion_v1:true};
+   if(a.p_accion==='tomar'){const j=pending;pending=null;return j;}
+   if(['preparar_invitacion','resultado','confirmar_invitacion','entrega'].includes(a.p_accion))return {ok:true};
+   return null;
+  }});
+ await engine.tick('rev');
+ assert.equal(calls.find(x=>x.p_accion==='resultado').p_estado,'incierto');
+ late({key:{id:'WA-PREPARED'}});await new Promise(r=>setImmediate(r));
+ await engine.tick('rev');
+ const result=calls.find(x=>x.p_accion==='confirmar_invitacion');
+ assert.deepEqual([result.p_mensaje,result.p_evento,result.p_jid],['invite','WA-PREPARED',jid]);
+ assert.equal(sends.length,1);
+ await engine.receipt([{key:{id:'WA-PREPARED',remoteJid:jid,fromMe:true},update:{status:3}}]);
+ await engine.tick('rev');assert.ok(calls.some(x=>x.p_accion==='entrega'&&x.p_evento==='WA-PREPARED'));
+});
+
+test('la confirmación tras reconexión exige ID registrado y recibo del mismo contacto',async()=>{
+ const t=Date.now(),calls=[];
+ const engine=pilotTransport({active:()=>true,socket:{sendMessage:async()=>assert.fail('No se reenvía')},
+  rpc:async(_n,a)=>{calls.push(a);if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',vence_at:new Date(t+60000).toISOString(),salientes:[{wa_id:'WA-DURABLE',ruta:jid,invitacion_prevista:true}]};
+   if(a.p_accion==='entrega')return {ok:true};return null;}});
+ await engine.tick('rev');
+ await engine.receipt([{key:{id:'WA-DURABLE',remoteJid:other,fromMe:true},update:{status:3}},{key:{id:'WA-UNKNOWN',remoteJid:jid,fromMe:true},update:{status:3}},{key:{id:'WA-DURABLE',remoteJid:jid,fromMe:true},update:{status:2}}]);
+ await engine.tick('rev');assert.equal(calls.filter(a=>a.p_accion==='entrega').length,0);
+ await engine.receive({type:'notify',messages:[{key:{id:'WA-DURABLE',remoteJid:jid,fromMe:true},status:3,message:{conversation:'Invitación ficticia'},messageTimestamp:Math.floor(t/1000)}]});
+ await engine.tick('rev');
+ assert.deepEqual(calls.filter(a=>a.p_accion==='entrega').map(a=>a.p_evento),['WA-DURABLE']);
+ assert.equal(calls.filter(a=>a.p_accion==='recibir_salida').length,0);
+});
+
+test('una invitación sin registro previo exitoso no se envía',async()=>{
+ const t=Date.now();let job={id:'invite',jid,texto:'Ficticio',canal_invitacion:true};
+ const engine=pilotTransport({active:()=>true,newMessageId:()=>'WA-NOT-REGISTERED',socket:{sendMessage:async()=>assert.fail('Sin registro no se envía')},
+  rpc:async(_n,a)=>{if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',vence_at:new Date(t+60000).toISOString(),confirmaciones_invitacion_v1:true};
+   if(a.p_accion==='tomar'){const j=job;job=null;return j;}
+   if(a.p_accion==='preparar_invitacion')return {ok:false};
+   if(a.p_accion==='resultado'){assert.equal(a.p_estado,'incierto');return {ok:true};}return null;}});
+ await engine.tick('rev');assert.equal(job,null);
+});
