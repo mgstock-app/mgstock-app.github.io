@@ -14,7 +14,7 @@ const lidJid=jid=>{
 };
 const phone=jid=>{const pn=pnJid(jid);return pn?phoneKey('+'+pn.split('@')[0]):null;};
 
-export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},monitor=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout}){
+export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},monitor=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout,sendTimeoutMs=20000}){
  let pilot=null,inbox=[],working=false,epoch=0,replyRoute=null,lookup=null,lookupAt=0,serverOffset=0,lastLog=new Map(),pendingName=null,lastName=null,readyLogged=false,syncRequested=false;
  const known=new Map(),delivered=new Set(),alerts=new Set(),pendingDelivery=new Map();
  let lastRevision=null,rerun=false,scheduled=false,waitTimer=null;
@@ -200,17 +200,24 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
  async function transmit(target,content,requestedId=null){
   const proposed=keyId(requestedId||newMessageId());if(proposed)known.set(proposed,target);
   const started=now();
+  let deadline,timedOut=false;
   try{
-   const result=await socket.sendMessage(target,content,proposed?{messageId:proposed}:{});
+   // A stalled Baileys send must not freeze the contact's worker or line.
+   // The claimed job stays uncertain; never retry a possibly completed send.
+   const send=Promise.resolve().then(()=>socket.sendMessage(target,content,proposed?{messageId:proposed}:{}));
+   const limit=new Promise(resolve=>{deadline=setTimeout(()=>{timedOut=true;resolve(null);},sendTimeoutMs);});
+   const result=await Promise.race([send,limit]);
    const id=keyId(result?.key?.id);
-   if(proposed&&proposed!==id){known.delete(proposed);delivered.delete(proposed);}
+   if(proposed&&proposed!==id&&!timedOut){known.delete(proposed);delivered.delete(proposed);}
    if(id){known.set(id,target);return id;}
   }catch{/* Ambiguous transport result: never retry a message or correction. */}
   finally{
+   clearTimeout(deadline);
    const elapsed=Math.max(0,now()-started);
-   if(elapsed>10000){monitor('whatsapp_send_slow');note('slow-send','Envío al transporte de WhatsApp demorado: '+Math.round(elapsed/1000)+' s. No se reenvía automáticamente.');}
+   if(timedOut||elapsed>10000){monitor('whatsapp_send_slow');note('slow-send','Envío al transporte de WhatsApp demorado: '+Math.round(elapsed/1000)+' s. No se reenvía automáticamente.');}
   }
-  if(proposed){known.delete(proposed);delivered.delete(proposed);}
+  if(proposed&&!timedOut){known.delete(proposed);delivered.delete(proposed);}
+  // Keep a timed-out proposed ID known until reset, so a late own echo isn't human activity.
   monitor('whatsapp_send_uncertain');return null;
  }
  async function tick(revision){
