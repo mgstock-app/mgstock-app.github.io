@@ -68,4 +68,7 @@ entornos/sql/wai-invitar-canal-manual.sql
 
 # Opción del canal en el saludo y estado persistente del contacto.
 entornos/sql/wai-canal-menu-invitado.sql
+
+# Retorno tras una pausa por envío humano ante un saludo nuevo, sin interrumpir atención activa.
+entornos/sql/wai-regreso-saludo-pausa-humana.sql
 entornos/sql/catalogo-demo.sql
