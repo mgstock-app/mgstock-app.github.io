@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 
 const sql=readFileSync('entornos/sql/wai-canal-menu-invitado.sql','utf8');
+const visible=readFileSync('entornos/sql/wai-canal-opcion-siempre-visible.sql','utf8');
 const m='00000000-0000-4000-8000-000000000001',t='00000000-0000-4000-8000-000000000002',p='00000000-0000-4000-8000-000000000003',next='00000000-0000-4000-8000-000000000004',tp='00000000-0000-4000-8000-000000000005',other='00000000-0000-4000-8000-000000000006',line='00000000-0000-4000-8000-000000000007';
 const link='https://whatsapp.com/channel/PruebaMunro',text='Te invitamos a sumarte! '+link;
 test('Canal en menús: opt-in, mismo texto, marca persistente, aislamiento y deduplicación manual/automática',async()=>{
@@ -76,5 +77,31 @@ test('Canal en menús: opt-in, mismo texto, marca persistente, aislamiento y ded
  assert.equal((await query("select public.gestlok_chat_wai_bandeja($1,'listar',$2,null,null) r",[m,next]))[0].r.canal_invitacion_estado,'enviada');
  await db.exec(sql); // Idempotent migration, no extra invitations.
  assert.equal((await messages()).length,2);
+ // Nueva regla: la marca de envío es para el equipo, no para ocultar una opción al cliente.
+ await db.exec(visible);
+ assert.equal(await state(other),'enviada');
+ assert.equal(has(await menu(other,'regreso-visible','regreso')),true);
+ assert.equal(has(await menu(next,'inicio-visible')),true);
+ assert.equal(has(await menu(next,'cerrado-visible','cerrado')),true);
+ assert.equal(has(await menu(tp,'sin-canal')),false);
+ assert.equal((await messages()).length,2);
+ const click=async(id,event)=> {
+  await query("update gestlok_chat_private.wai_mensajes set estado='aceptado' where piloto_id=$1 and evento=$2",[id,event]);
+  return (await query("select gestlok_chat_private.wai_recibir_voto(p,'cliente',$2,'canal_whatsapp') r from gestlok_chat_private.wai_pilotos p where id=$1",[id,event]))[0].r;
+ };
+ assert.equal((await click(next,'inicio-visible')).ok,true);
+ assert.equal((await messages()).length,3);
+ assert.equal((await messages()).find(x=>x.piloto_id===next).texto,text);
+ assert.equal(await state(next),'enviada');
+ // Reintento del mismo voto y otro mientras está pendiente: no repetir.
+ await click(next,'inicio-visible');
+ await click(next,'cerrado-visible');
+ assert.equal((await messages()).length,3);
+ await assert.rejects(()=>query("select public.gestlok_chat_wai_canal_invitar($1,$2,'manual-nuevo')",[m,next]),/ya tiene una invitación/);
+ assert.equal((await click(other,'regreso-visible')).ok,true);
+ assert.equal((await messages()).length,4);
+ assert.equal(await state(other),'enviada');
+ await db.exec(visible);
+ assert.equal((await messages()).length,4);
  }finally{await db.close();}
 });
