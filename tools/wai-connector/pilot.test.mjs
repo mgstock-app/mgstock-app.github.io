@@ -330,3 +330,12 @@ test('una invitación sin registro previo exitoso no se envía',async()=>{
    if(a.p_accion==='resultado'){assert.equal(a.p_estado,'incierto');return {ok:true};}return null;}});
  await engine.tick('rev');assert.equal(job,null);
 });
+
+test('el recibo exacto sobrevive si WhatsApp entrega pero la llamada de envío falla',async()=>{
+ const t=Date.now(),calls=[];let job={id:'invite',jid,texto:'Ficticio',canal_invitacion:true},engine;
+ engine=pilotTransport({active:()=>true,newMessageId:()=>'WA-RECEIPT-FIRST',socket:{sendMessage:async()=>{await engine.receipt([{key:{id:'WA-RECEIPT-FIRST',remoteJid:jid,fromMe:true},update:{status:3}}]);return null;}},
+ rpc:async(_n,a)=>{calls.push(a);if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',vence_at:new Date(t+60000).toISOString(),confirmaciones_invitacion_v1:true};
+ if(a.p_accion==='tomar'){const j=job;job=null;return j;}if(['preparar_invitacion','resultado','entrega'].includes(a.p_accion))return {ok:true};return null;}});
+ await engine.tick('rev');assert.equal(calls.find(a=>a.p_accion==='resultado').p_estado,'incierto');
+ await engine.tick('rev');assert.ok(calls.some(a=>a.p_accion==='entrega'&&a.p_evento==='WA-RECEIPT-FIRST'));
+});
