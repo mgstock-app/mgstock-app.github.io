@@ -41,7 +41,6 @@ const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_
 let canalConfig=null,canalFetchedAt=0,canalFetch=null;
 const canalPending=new Map();
 const canalReady=()=>canalConfig?.sucursal_id===sessionLocal?.id&&canalConfig?.configurado===true;
-const canalLabel=c=>({enviada:'✓ Invitación enviada',pendiente:'Invitación en cola',incierta:'Invitación sin confirmar'}[c?.canal_invitacion_estado]||'');
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
@@ -642,6 +641,7 @@ function updateOrderAlerts(){
  if((fresh.length||freshlyReady.length||freshHuman.length)&&orderAlertsEnabled()){ringOrderAlert();if(fresh.length)desktopOrderAlert(fresh.length);if(freshlyReady.length)desktopOrderAlert(freshlyReady.length,'ready');if(freshHuman.length)desktopOrderAlert(freshHuman.length,'human');}
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
+const canalLabel=c=>({enviada:'✓ Invitación enviada',pendiente:'Invitación en cola',incierta:'Invitación sin confirmar'}[c?.canal_invitacion_estado]||'');
 function unreadIds(c){return (c?.mensajes||[]).filter(m=>m.direccion==='entrada'&&m.leido===false).map(m=>m.id);}
 // Conversaciones ocultas solo en la bandeja del local: el WhatsApp del cliente, los pedidos y el historial no cambian.
 let showArchived=false,conversationMenu=null,archivedToggle=null;
