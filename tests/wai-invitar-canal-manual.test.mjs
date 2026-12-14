@@ -77,7 +77,7 @@ test('WAI muestra el botón aun sin canal y sólo permite invitar manualmente co
  };
  vm.createContext(context);
  vm.runInContext(js.slice(js.indexOf('const canalReady='),js.indexOf('const readBusy=')) + js.slice(js.indexOf('function orderReady('),js.indexOf('async function orderAction(')) + js.slice(js.indexOf('function renderOrder(c)'),js.indexOf('// Historical rows')),context);
- const getButton=()=>context.orderHost.items[0].children.find(x=>x?.label==='📢 Invitar al canal');
+ const getButton=()=>context.orderHost.items[0].children.find(x=>x?.cls?.includes('wai-canal-direct'));
  context.renderOrder(c);
  assert.equal(getButton().attrs.disabled,true);
  context.canalConfig={sucursal_id:torcuato,configurado:true};context.renderOrder(c);
@@ -88,6 +88,8 @@ test('WAI muestra el botón aun sin canal y sólo permite invitar manualmente co
  let sends=0;
  context.confirmInPanel=async()=>true;context.rpc=async(name,p)=>{assert.equal(name,'wai_canal_invitar');assert.equal(p.p_sucursal,munro);assert.equal(p.p_piloto,mChat);sends++;return true;};
  await context.inviteCanal(c);assert.equal(sends,1);
+ assert.equal(getButton().label,'Invitación en cola');assert.equal(getButton().attrs.disabled,true);
+ c.canal_invitacion_estado='enviada';context.renderOrder(c);assert.equal(getButton().label,'✓ Invitación enviada');
  context.rows[0].estado='sin_senal';context.renderOrder(c);
  assert.equal(getButton().attrs.disabled,true);
  await context.inviteCanal(c);assert.equal(sends,1);
