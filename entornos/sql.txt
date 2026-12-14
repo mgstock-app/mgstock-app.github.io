@@ -55,3 +55,6 @@ entornos/sql/wai-canal-menu-invitado.sql
 
 # Retorno tras una pausa por envío humano ante un saludo nuevo, sin interrumpir atención activa.
 entornos/sql/wai-regreso-saludo-pausa-humana.sql
+
+# El cliente siempre puede solicitar el canal; mantener deduplicación del panel y votos.
+entornos/sql/wai-canal-opcion-siempre-visible.sql
