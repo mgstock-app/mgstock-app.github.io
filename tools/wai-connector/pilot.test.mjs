@@ -256,3 +256,33 @@ test('refleja un mensaje del teléfono y la confirmación de entrega sin esperar
  await Promise.race([receiptDone,new Promise((_,rej)=>setTimeout(()=>rej(Error('La confirmación esperó el heartbeat')),500))]);
  assert.deepEqual(seen,['PHONE-FAST','WA-FAST']);
 });
+
+test('un envío sin respuesta libera la cola y nunca se reintenta ni cambia por una respuesta tardía',async()=>{
+ const t=Date.now(),jobs=[{id:'stuck',jid,texto:'Primero'},{id:'next',jid,texto:'Segundo'}];
+ const sends=[],states=[],signals=[];let late;
+ const p=pilotTransport({active:()=>true,sendTimeoutMs:20,monitor:m=>signals.push(m),
+  socket:{sendMessage:async(_target,content)=>{
+   sends.push(content.text);
+   if(content.text==='Primero')return new Promise(resolve=>{late=resolve;});
+   return {key:{id:'wa-next'}};
+  }},
+  rpc:async(_name,a)=>{
+   if(a.p_accion==='control')return {id:'p',tester:'+5491100000003',vence_at:new Date(t+60000).toISOString()};
+   if(a.p_accion==='tomar')return jobs.shift()??null;
+   if(a.p_accion==='resultado'){states.push([a.p_mensaje,a.p_estado,a.p_evento??null]);return {ok:true};}
+   return null;
+  }
+ });
+ await p.tick('rev');
+ assert.deepEqual(states,[['stuck','incierto',null]]);
+ assert.equal(p.idle(),true);
+ await p.tick('rev');
+ assert.deepEqual(states,[['stuck','incierto',null],['next','aceptado','wa-next']]);
+ late({key:{id:'wa-late'}});
+ await new Promise(resolve=>setImmediate(resolve));
+ await p.tick('rev');
+ assert.deepEqual(sends,['Primero','Segundo']);
+ assert.equal(states.length,2);
+ assert.ok(signals.includes('whatsapp_send_slow'));
+});
+
