@@ -6,7 +6,7 @@ import {runInNewContext, Script} from 'node:vm';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const js=read('public/stock/mi-gusto-cierre-online.js');
 const css=read('app/mi-gusto-pagos-online.css');
-const instrumented=js.replace('window.GestLokMiGustoOnline=Object.freeze(', 'window.__recentTest={movementList,configure:(state,handler)=>{snapshot=state;api=handler;}};\nwindow.GestLokMiGustoOnline=Object.freeze(');
+const instrumented=js.replace('window.GestLokMiGustoOnline=Object.freeze(', 'window.__recentTest={movementList,cashMovementDetail,oldRows,reportTurn,configure:(state,handler,method=\'todos\')=>{snapshot=state;api=handler;activeMethodFilter=method;historyMethodFilter=method;showAllMoves=true;}};\nwindow.GestLokMiGustoOnline=Object.freeze(');
 const window={};
 new Script(instrumented);
 runInNewContext(instrumented,{
@@ -51,4 +51,32 @@ test('Mi Gusto: comandas visibles en PC y celular sin afectar historial ni caja'
  assert.match(js,/function reportTurn\(s,turno\)/);
  assert.match(js,/gestlok_mg_online_cash_ok/);
  assert.match(read('components/stock-runtime.tsx'),/mi-gusto-cierre-online\.js\?rev=pya-simbolico-20261123/);
+});
+
+test('Munro y Torcuato: lista completa en orden numérico, no por hora ni texto',()=>{
+ const numbers=['100','1','139','9','138','126','99','1000','1234567890','2'];
+ const movements=numbers.map((comanda,i)=>({...movement,id:'mov-'+i,comanda,method:i%2?'efectivo':'transferencia'}));
+ const expected=['1234567890','1000','139','138','126','100','99','9','2','1'];
+ const ids=html=>Array.from(html.matchAll(/aria-label="Comanda número (\d+)"/g),m=>m[1]);
+ const sorted=window.GestLokMiGustoOnline._test.comandasDesc(movements);
+ assert.deepEqual(Array.from(sorted,m=>m.comanda),expected);
+ assert.deepEqual(movements.map(m=>m.comanda),numbers,'no cambia los datos originales');
+ for(const local of ['munro','torcuato']){
+  const shift={id:'turno',day:'2026-12-13',turno:'tarde',status:'abierto',movements};
+  const handler={S:{local,me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670'},offline:false},miRol:()=> 'dueno',misLocales:()=>['munro','torcuato']};
+  window.__recentTest.configure({active:shift},handler);
+  const html=window.__recentTest.movementList();
+  assert.deepEqual(ids(html),[...expected,...expected],'PC y celular, sin ocultar el #1');
+  assert.match(html,/mg-on-recent-long-order/);
+  const cashExpected=expected.filter(n=>movements.find(m=>m.comanda===n).method==='efectivo');
+  const cash=window.__recentTest.cashMovementDetail(shift);
+  assert.deepEqual(Array.from(cash.matchAll(/aria-label="OK comanda (\d+)"/g),m=>m[1]),cashExpected);
+  window.__recentTest.configure({active:shift},handler,'efectivo');
+  assert.deepEqual(ids(window.__recentTest.movementList()),[...cashExpected,...cashExpected]);
+  const old=window.__recentTest.oldRows({...shift,status:'cerrado'});
+  const report=window.__recentTest.reportTurn({...shift,status:'cerrado'},'tarde');
+  for(const markup of [old,report])assert.deepEqual(Array.from(markup.matchAll(/<td>#(\d+)<\/td>/g),m=>m[1]),cashExpected);
+ }
+ assert.match(css,/\.mg-on-recent-order\{[^}]*white-space:nowrap/);
+ assert.match(css,/@container \(max-width:700px\)/);
 });

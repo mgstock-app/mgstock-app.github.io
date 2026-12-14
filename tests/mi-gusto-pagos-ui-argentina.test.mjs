@@ -15,7 +15,7 @@ test('Pagos Online muestra tarjeta de carga, lista responsive y confirmación re
  assert.match(source,/data-mgon-recent-all/);
  assert.match(source,/mg-on-observation-details/);
  assert.match(source,/Guardar movimiento/);
- assert.match(source,/Últimos movimientos/);
+ assert.match(source,/Movimientos del turno/);
  assert.match(source,/mg-on-recent-desktop/);
  assert.match(source,/mg-on-recent-mobile/);
  assert.match(source,/mg-on-success/);
