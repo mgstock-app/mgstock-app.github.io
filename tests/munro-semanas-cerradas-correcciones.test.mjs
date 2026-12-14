@@ -30,3 +30,17 @@ test("la corrección de snapshot no elude permisos y conserva un historial de ca
  assert.match(migration,/grant execute on function public\.rm_munro_horarios_corregir_cierre.*authenticated/);
  assert.doesNotMatch(migration,/update rm_test_private\.munro_horarios_planillas|update rm_test_private\.munro_horarios_colaboradores/);
 });
+
+test("los resúmenes pendientes permiten abrir exactamente la semana y la persona para completar horarios",()=>{
+ const abrir=ui.slice(ui.indexOf("const abrirHorariosDesdeResumen="),ui.indexOf("// Semana vigente editable"));
+ assert.match(abrir,/if\(!puedeEditar\)return;/);
+ assert.match(abrir,/setPestana\("semana"\);setResumenDetalle\(false\)/);
+ assert.match(abrir,/setPersonaMovilAbierta\(id\)/);
+ assert.match(abrir,/setBusquedaMovil\(""\)/);
+ assert.doesNotMatch(abrir,/seleccionarSemana\(|setSemana\(|rpc\(/);
+ assert.match(ui,/planilla\.puede_editar&&<div className="mhs-acciones">\s*\{pestana==="resumen"&&resumenDetalle&&!semanaCerrada&&<button[\s\S]*?onClick=\{\(\)=>abrirHorariosDesdeResumen\(\)\}/);
+ assert.match(ui,/\{puedeEditar&&!semanaCerrada&&<div className="mhs-control-persona">[\s\S]*?aria-label=\{"Editar horarios de "\+f\.nombre\} onClick=\{\(\)=>abrirHorariosDesdeResumen\(f\.id\)\}/);
+ assert.match(ui,/data-mhs-persona=\{f\.id\}/);
+ assert.match(ui,/const ocultarResumen=consultaDueño&&cierrePendiente/);
+ assert.match(ui,/\{!ocultarResumen&&<>/);
+});

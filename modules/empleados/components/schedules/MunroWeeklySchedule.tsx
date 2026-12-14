@@ -55,6 +55,7 @@ export function MunroWeeklySchedule(){
  const fallosAutomaticos=useRef(0);
  const guardadoEnCurso=useRef(false);
  const intentoAutomatico=useRef("");
+ const personaDestinoHorarios=useRef<number|null>(null);
 
  const claveBorrador=user?.user_id?"gestlok:staff:munro:"+user.user_id+":"+semana:"";
  const baseServidor=useRef<Record<number,Borrador>>({});
@@ -149,6 +150,24 @@ export function MunroWeeklySchedule(){
   },15000);
   return()=>{activo=false;window.clearInterval(timer);};
  },[semana,editando,pendientes.length,guardando,actualizarServidor]);
+ // Cambiar de vista conservando la semana y el colaborador elegidos en el resumen.
+ const abrirHorariosDesdeResumen=(id?:number)=>{
+  if(!puedeEditar)return;
+  if(id!==undefined){
+   personaDestinoHorarios.current=id;
+   setPersonaMovilAbierta(id);
+   setBusquedaMovil("");
+  }
+  setPestana("semana");setResumenDetalle(false);
+ };
+ useEffect(()=>{
+  if(pestana!=="semana"||cargando||personaDestinoHorarios.current===null)return;
+  const id=personaDestinoHorarios.current;
+  personaDestinoHorarios.current=null;
+  const destino=Array.from(document.querySelectorAll<HTMLElement>(`[data-mhs-persona="${id}"]`))
+   .find(el=>el.getClientRects().length>0);
+  destino?.scrollIntoView({block:"start"});
+ },[pestana,cargando]);
  // Semana vigente editable directamente. Modificar únicamente en historial finalizado.
  const editarPersona=(id:number)=>puedeEditar&&(!semanaCerrada||(editando&&personaEnEdicion===id));
  const empezarEdicionPersona=(id:number)=>{
@@ -530,7 +549,7 @@ export function MunroWeeklySchedule(){
    {activa?<>
      <span className="mhs-persona-editando">Editando esta persona</span>
      {desdeResumen&&<button type="button" className="mhs-persona-ir-horarios"
-       onClick={()=>{setPestana("semana");setResumenDetalle(false);}}>
+       onClick={()=>abrirHorariosDesdeResumen(f.id)}>
        <CalendarDays size={15}/> Editar horarios
      </button>}
      <button type="button" className="mhs-editar-persona"
@@ -685,6 +704,10 @@ export function MunroWeeklySchedule(){
            onClick={()=>seleccionarSemana(sumarDias(semana,7))}><ChevronRight size={18}/></button>}
        </div>
        {planilla.puede_editar&&<div className="mhs-acciones">
+         {pestana==="resumen"&&resumenDetalle&&!semanaCerrada&&<button type="button"
+           className="mhs-primario" onClick={()=>abrirHorariosDesdeResumen()}>
+           <Pencil size={17}/> Editar horarios
+         </button>}
          {(!semanaCerrada||editando)&&<button type="button" className="mhs-primario mhs-guardar"
            disabled={guardando||cerrandoSemana} onClick={()=>void guardar(true)}>
            <CheckCircle2 size={18}/> {guardando?"Guardando…":"Guardar"}
@@ -754,7 +777,7 @@ export function MunroWeeklySchedule(){
            <thead><tr><th scope="col">Colaborador</th>{dias.map((dia,i)=><th key={dia} scope="col">{DIAS[i]}<small>{fechaCorta(dia)}</small></th>)}</tr></thead>
            <tbody>{filas.map(f=>{
              const r=resumenPersona(f.modalidad,f.datos,semana,momento,feriados);
-             return <tr key={f.id} className={f.estado==="inactivo"?"mhs-inactivo":""}>
+             return <tr key={f.id} data-mhs-persona={f.id} className={f.estado==="inactivo"?"mhs-inactivo":""}>
                <th scope="row"><div className="mhs-matriz-colaborador"><div className="mhs-colaborador">
                  <span className="mhs-modalidad">{f.modalidad==="turno"?"Por turno":"Por hora"}</span>
                  {editarPersona(f.id)&&!semanaCerrada?<input type="text" maxLength={80} placeholder={"Nombre · "+cabecera(f)}
@@ -791,7 +814,7 @@ export function MunroWeeklySchedule(){
          ].filter(Boolean).join(" · ");
          const abierta=personaMovilAbierta===f.id||(editando&&personaEnEdicion===f.id);
          const marcadoFeriado=feriadoDelDia(f,dia);
-         return <article className={"mhs-card"+(abierta?" mhs-card--abierta":" mhs-card--cerrada")+
+         return <article data-mhs-persona={f.id} className={"mhs-card"+(abierta?" mhs-card--abierta":" mhs-card--cerrada")+
            (marcadoFeriado?" mhs-card--feriado":"")} key={f.id}>
            <header>
              <div className="mhs-card-identidad">
@@ -865,6 +888,12 @@ export function MunroWeeklySchedule(){
          return <details className="mhs-colab" key={semana+":"+f.id}>
            <summary><span className="mhs-colab-nombre">{f.nombre}</span>
              <span className="mhs-modalidad">{porHora?"Por hora":"Por turno"}</span></summary>
+           {puedeEditar&&!semanaCerrada&&<div className="mhs-control-persona">
+             <button type="button" className="mhs-persona-ir-horarios"
+               aria-label={"Editar horarios de "+f.nombre} onClick={()=>abrirHorariosDesdeResumen(f.id)}>
+               <Pencil size={15}/> Editar horarios
+             </button>
+           </div>}
            {controlesPersona(f,true)}
             {tablaDias(f.modalidad,f.datos,semana,feriados,enRevision)}
            {liquidacion(f.modalidad,r,
