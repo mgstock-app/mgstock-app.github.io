@@ -1765,7 +1765,7 @@ dialog.gcm-add-product-dialog::backdrop{
 .gcm-morning-instructions{color:#8d1b22;font-weight:700}
 .gcm-morning-items{
  list-style:none;padding:4px;margin:8px 0 0;display:grid;gap:5px;
- max-height:340px;overflow-y:auto;overscroll-behavior:contain
+ max-height:340px;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none
 }
 .gcm-morning-item{
  display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,320px);
