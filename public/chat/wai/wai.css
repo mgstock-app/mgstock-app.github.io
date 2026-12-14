@@ -476,3 +476,5 @@ html.wai-install-on .overlay{bottom:var(--wai-install-h,0px)}
 .chat-row[aria-current=true]{outline:2px solid #225c74;outline-offset:-2px}
 
 .wa-admin-order-link{display:grid;gap:.65rem;margin:1rem 0;padding:1rem;border:1px solid var(--border,#d8dee8);border-radius:12px;min-width:0}.wa-admin-order-link label{display:grid;gap:.4rem}.wa-admin-order-link input{width:100%;min-width:0;box-sizing:border-box}.wa-admin-order-link h4,.wa-admin-order-link p{margin:0}
+
+.wa-admin-order-message{display:grid;gap:.65rem;margin:1rem 0;padding:1rem;border:1px solid var(--border,#d8dee8);border-radius:12px;min-width:0}.wa-admin-order-message label{display:grid;gap:.4rem}.wa-admin-order-message textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical;font:inherit;line-height:1.5;padding:.75rem}.wa-admin-order-message h4,.wa-admin-order-message p{margin:0}.wa-admin-order-message .actions{flex-wrap:wrap}
