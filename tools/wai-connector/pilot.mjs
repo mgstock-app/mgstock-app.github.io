@@ -16,7 +16,7 @@ const phone=jid=>{const pn=pnJid(jid);return pn?phoneKey('+'+pn.split('@')[0]):n
 
 export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},monitor=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout,sendTimeoutMs=20000}){
  let pilot=null,inbox=[],working=false,epoch=0,replyRoute=null,lookup=null,lookupAt=0,serverOffset=0,lastLog=new Map(),pendingName=null,lastName=null,readyLogged=false,syncRequested=false;
- const known=new Map(),delivered=new Set(),alerts=new Set(),pendingDelivery=new Map();
+ const known=new Map(),delivered=new Set(),alerts=new Set(),pendingDelivery=new Map(),invitationKeys=new Set(),pendingConfirmations=new Map();
  let lastRevision=null,rerun=false,scheduled=false,waitTimer=null;
  const pendingImages=new Set();
  // A fresh authorized event, confirmed send or explicit unreserved wait wakes this worker.
@@ -48,7 +48,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
  function note(code,message){const t=now();if(!lastLog.has(code)||t-lastLog.get(code)>=15000){lastLog.set(code,t);logger(message);}}
  function report(code){monitor(code);alerts.add(code);wake();}
  function matches(jid){return valid()&&phone(jid)!==null&&phone(jid)===phoneKey(pilot.tester);}
- function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingDelivery.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
+ function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingDelivery.clear();invitationKeys.clear();pendingConfirmations.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
  async function expectedLid(tester){
   const mapping=socket.signalRepository?.lidMapping;
   if(typeof mapping?.getLIDForPN!=='function')return null;
@@ -104,7 +104,12 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    if(!active()||mine!==epoch||!valid())return;
    if(m.broadcast||typeof m.key?.id!=='string'||m.key.id.length<1||m.key.id.length>200)continue;
    const fromPhone=m.key?.fromMe===true;
-   if(fromPhone&&(!keyId(m.key.id)||known.has(m.key.id)))continue;
+   if(fromPhone&&(!keyId(m.key.id)||known.has(m.key.id))){
+    // A known invitation echo with a real delivery status is evidence, never a
+    // second human message. Receipt validation still checks the authorized route.
+    if(invitationKeys.has(m.key.id)&&[3,4,5].includes(Number(m.status)))await receipt([{key:m.key,update:{status:m.status}}]);
+    continue;
+   }
    const timestamp=Number(m.messageTimestamp)*1000;
    const startedAt=Date.parse(p.creado_at);
    // An append can be a genuine offline-delivered new message. Never import
@@ -197,7 +202,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
   }
   if(added)wake();
  }
- async function transmit(target,content,requestedId=null){
+ async function transmit(target,content,requestedId=null,onLate=null){
   const proposed=keyId(requestedId||newMessageId());if(proposed)known.set(proposed,target);
   const started=now();
   let deadline,timedOut=false;
@@ -205,6 +210,9 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    // A stalled Baileys send must not freeze the contact's worker or line.
    // The claimed job stays uncertain; never retry a possibly completed send.
    const send=Promise.resolve().then(()=>socket.sendMessage(target,content,proposed?{messageId:proposed}:{}));
+   // A late transport reply can settle a durably registered invitation. It
+   // never initiates another WhatsApp send and must match the original key.
+   if(onLate&&proposed)void send.then(result=>{if(timedOut&&keyId(result?.key?.id)===proposed)onLate(proposed);},()=>{});
    const limit=new Promise(resolve=>{deadline=setTimeout(()=>{timedOut=true;resolve(null);},sendTimeoutMs);});
    const result=await Promise.race([send,limit]);
    const id=keyId(result?.key?.id);
@@ -216,7 +224,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    const elapsed=Math.max(0,now()-started);
    if(timedOut||elapsed>10000){monitor('whatsapp_send_slow');note('slow-send','Envío al transporte de WhatsApp demorado: '+Math.round(elapsed/1000)+' s. No se reenvía automáticamente.');}
   }
-  if(proposed&&!timedOut){known.delete(proposed);delivered.delete(proposed);}
+  if(proposed&&!timedOut&&!invitationKeys.has(proposed)){known.delete(proposed);delivered.delete(proposed);}
   // Keep a timed-out proposed ID known until reset, so a late own echo isn't human activity.
   monitor('whatsapp_send_uncertain');return null;
  }
@@ -247,6 +255,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
     const route=routeOf(item?.ruta);
     if(!route)continue;
     for(const id of [keyId(item.wa_id),keyId(item.accion_id)])if(id)known.set(id,route);
+    if(item.invitacion_prevista===true&&keyId(item.wa_id))invitationKeys.add(item.wa_id);
    }
    for(const code of [...alerts]){
     const result=await call('alerta',{p_piloto:pilot.id,p_estado:code});if(result?.ok)alerts.delete(code);
@@ -261,8 +270,13 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
     inbox.shift();
    }
    for(const [id,started] of pendingDelivery){if(now()-started>30000){pendingDelivery.delete(id);monitor('delivery_confirmation_delayed');}}
+   for(const [id,confirmation] of pendingConfirmations){
+    const result=await call('confirmar_invitacion',{p_piloto:pilot.id,p_mensaje:confirmation.job,p_evento:id,p_jid:confirmation.route});
+    if(result?.ok===true||result?.ok===false)pendingConfirmations.delete(id);
+   }
    for(const id of [...delivered]){
-    await call('entrega',{p_piloto:pilot.id,p_evento:id});delivered.delete(id);
+    const result=await call('entrega',{p_piloto:pilot.id,p_evento:id});
+    if(!invitationKeys.has(id)||result?.ok===true||result?.ok===false)delivered.delete(id);
    }
    if(!active())return;
    const fast=next.siguiente_v2===true;
@@ -288,8 +302,20 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    if(!job||!active()||!matches(job.jid)||typeof job.texto!=='string'||job.texto.length>1000)return;
    // Server granted a single atomic claim; no retry even if socket lost after send.
    const target=replyRoute?.phone===phone(job.jid)?replyRoute.jid:job.jid;
-   let id=null,mediaFailure=null;
-   if(job.interaccion){
+   let id=null,mediaFailure=null,registered=null;
+   if(job.canal_invitacion===true&&next.confirmaciones_invitacion_v1===true&&!job.interaccion&&!job.imagen_url){
+    const proposed=keyId(newMessageId()),mine=epoch,owner=pilot.id;
+    if(proposed){
+     const prepared=await call('preparar_invitacion',{p_piloto:owner,p_mensaje:job.id,p_evento:proposed,p_jid:target});
+     if(prepared?.ok&&active()&&valid()&&mine===epoch&&pilot.id===owner){
+      registered=proposed;invitationKeys.add(proposed);
+      const confirm=key=>{if(active()&&valid()&&mine===epoch&&pilot.id===owner){pendingConfirmations.set(key,{job:job.id,route:target});wake();}};
+      id=await transmit(target,{text:job.texto},proposed,confirm);
+      if(id!==proposed)id=null;
+      if(id)confirm(id);
+     }
+    }
+   }else if(job.interaccion){
     const spec=normalizePoll(job.interaccion),proposed=keyId(newMessageId());
     // Never downgrade a queued native selection to an accidental text send.
     if(spec&&proposed&&pollStore&&decryptVote){
@@ -313,6 +339,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    if(id&&!delivered.has(id)){if(pendingDelivery.size>=100)pendingDelivery.delete(pendingDelivery.keys().next().value);pendingDelivery.set(id,now());}
    const state=id?'aceptado':'incierto';
    const reported=await call('resultado',{p_piloto:pilot.id,p_mensaje:job.id,p_estado:state,...(id?{p_evento:id,p_jid:target}:mediaFailure?{p_texto:mediaFailure}:{})});
+   if(registered&&id&&reported?.ok)pendingConfirmations.delete(id);
    if(!reported?.ok)monitor('outgoing_result_unconfirmed');
    logger(id?'Respuesta enviada al transporte de WhatsApp.':'Resultado de envío incierto. No se reintenta.');
    // An uncertain photo is not retried; the server may have queued navigation.
