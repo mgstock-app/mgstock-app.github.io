@@ -74,4 +74,7 @@ entornos/sql/wai-regreso-saludo-pausa-humana.sql
 
 # El cliente siempre puede solicitar el canal; mantener deduplicación del panel y votos.
 entornos/sql/wai-canal-opcion-siempre-visible.sql
+
+# Reapertura manual de historial de un contacto existente.
+entornos/sql/wai-reabrir-conversacion.sql
 entornos/sql/catalogo-demo.sql
