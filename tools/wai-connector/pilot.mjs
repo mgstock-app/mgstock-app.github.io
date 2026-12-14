@@ -216,7 +216,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    const limit=new Promise(resolve=>{deadline=setTimeout(()=>{timedOut=true;resolve(null);},sendTimeoutMs);});
    const result=await Promise.race([send,limit]);
    const id=keyId(result?.key?.id);
-   if(proposed&&proposed!==id&&!timedOut){known.delete(proposed);delivered.delete(proposed);}
+   if(proposed&&proposed!==id&&!timedOut&&!invitationKeys.has(proposed)){known.delete(proposed);delivered.delete(proposed);}
    if(id){known.set(id,target);return id;}
   }catch{/* Ambiguous transport result: never retry a message or correction. */}
   finally{
