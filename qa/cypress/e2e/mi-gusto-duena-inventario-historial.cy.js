@@ -8,6 +8,10 @@ describe('Mi Gusto · dueña consulta inventario e historiales de ambas sucursal
   });
 
   function setup(email='dueno@example.com'){
+    // Este fixture verifica un turno programado. Fijar un martes evita que
+    // los lunes/sábados (sin stock local) fallen las expectativas del turno.
+    // Solo Date: el autoguardado y los demás temporizadores siguen corriendo.
+    cy.clock(Date.UTC(2026,11,15,15),['Date']);
     cy.task('mockSupabase').then(body=>{
       cy.intercept('GET','**/vendor/supabase.js',{
         statusCode:200,headers:{'content-type':'application/javascript'},body
@@ -42,7 +46,7 @@ describe('Mi Gusto · dueña consulta inventario e historiales de ambas sucursal
         const producto=rows.find(r=>r.col===catalogo);
         if(producto)add(catalogo,'c-owner-qa',{...producto.data,hoja:'h-qa-owner-cajas',nombre:'Caja '+local,stock:14});
         add(local+'/conteos','conteo-owner-qa',{
-          fecha:Date.now(),tipo:'fabrica',hoja:'h-qa-owner-stock',
+          fecha:w.Date.now(),tipo:'fabrica',hoja:'h-qa-owner-stock',
           autor:'dueno@example.com',filas:[{nombre:'Registro exclusivo '+local,local:7,fabrica:2,total:9},
             {nombre:'Agotado QA '+local,local:0,fabrica:0,total:0,sin:true}]
         });
