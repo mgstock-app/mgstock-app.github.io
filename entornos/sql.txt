@@ -46,3 +46,6 @@ entornos/sql/qa-wai-carta-vencida.sql
 
 # Mensaje externo de pedidos editable por sucursal.
 entornos/sql/wai-mensaje-pedido-editable.sql
+
+# Canal de WhatsApp: invitación manual y enlace independiente por sucursal.
+entornos/sql/wai-invitar-canal-manual.sql
