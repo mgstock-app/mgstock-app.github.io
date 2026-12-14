@@ -41,6 +41,7 @@ const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_
 let canalConfig=null,canalFetchedAt=0,canalFetch=null;
 const canalPending=new Map();
 const canalReady=()=>canalConfig?.sucursal_id===sessionLocal?.id&&canalConfig?.configurado===true;
+const canalLabel=c=>({enviada:'✓ Invitación enviada',pendiente:'Invitación en cola',incierta:'Invitación sin confirmar'}[c?.canal_invitacion_estado]||'');
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
@@ -659,7 +660,7 @@ function renderList(){
  list.replaceChildren(...(matching.length?matching.slice().sort((a,b)=>Number(!!b.reclamo_pendiente)-Number(!!a.reclamo_pendiente)||Number(!!b.pedido_pendiente)-Number(!!a.pedido_pendiente)||Number(!!b.atencion_pendiente)-Number(!!a.atencion_pendiente)).map(c=>{
   const count=unreadIds(c).length;
   let suppressClick=false,hold=null,startX=0,startY=0;
-  const chatRow=node('button',{class:'chat-row'+(count?' unread':'')+(c.reclamo_pendiente?' complaint':c.pedido_pendiente?' order-pending':c.atencion_pendiente?' needs-human':''),type:'button','aria-current':String(c.id===selected),'aria-haspopup':'dialog',title:'Mantené presionado o hacé clic derecho para ver opciones','aria-label':displayName(c)+(displayName(c)!==c.cliente?' · '+c.cliente:'')+(count?' · '+count+' mensaje(s) sin leer':'')+(c.reclamo_pendiente?' · Reclamo pendiente':''),onclick:e=>{if(suppressClick){suppressClick=false;e.preventDefault();return;}selection(c.id);}},node('span',{class:'avatar'},'WA'),node('div',{class:'preview'},node('strong',{},displayName(c)),displayName(c)!==c.cliente?node('span',{class:'contact-number'},c.cliente):null,node('small',{},c.mensajes?.at(-1)?.texto||'Esperando primer mensaje de prueba'),c.reclamo_pendiente?node('span',{class:'complaint-label'},'⚠ Reclamo pendiente'):c.pedido_pendiente?node('span',{class:'pending-order-label'},'Pedido para confirmar'):c.atencion_pendiente?node('span',{class:'human-label'},'Solicita atención humana'):null,c.visibilidad==='archivada'?node('span',{class:'history-label'},'Archivada · vuelve con un mensaje nuevo'):c.cerrado_at?node('span',{class:'history-label'},'Finalizado · historial guardado'):c.archivado?node('span',{class:'history-label'},'Historial guardado'):c.conexion_activa===false?node('span',{class:'history-label'},'Sin conexión · historial guardado'):null),count?node('span',{class:'unread-badge',title:count+' mensaje(s) sin leer','aria-hidden':'true'},count):null);
+  const chatRow=node('button',{class:'chat-row'+(count?' unread':'')+(c.reclamo_pendiente?' complaint':c.pedido_pendiente?' order-pending':c.atencion_pendiente?' needs-human':''),type:'button','aria-current':String(c.id===selected),'aria-haspopup':'dialog',title:'Mantené presionado o hacé clic derecho para ver opciones','aria-label':displayName(c)+(displayName(c)!==c.cliente?' · '+c.cliente:'')+(count?' · '+count+' mensaje(s) sin leer':'')+(c.reclamo_pendiente?' · Reclamo pendiente':''),onclick:e=>{if(suppressClick){suppressClick=false;e.preventDefault();return;}selection(c.id);}},node('span',{class:'avatar'},'WA'),node('div',{class:'preview'},node('strong',{},displayName(c)),displayName(c)!==c.cliente?node('span',{class:'contact-number'},c.cliente):null,node('small',{},c.mensajes?.at(-1)?.texto||'Esperando primer mensaje de prueba'),c.reclamo_pendiente?node('span',{class:'complaint-label'},'⚠ Reclamo pendiente'):c.pedido_pendiente?node('span',{class:'pending-order-label'},'Pedido para confirmar'):c.atencion_pendiente?node('span',{class:'human-label'},'Solicita atención humana'):null,canalLabel(c)?node('span',{class:'wai-canal-label '+c.canal_invitacion_estado},canalLabel(c)):null,c.visibilidad==='archivada'?node('span',{class:'history-label'},'Archivada · vuelve con un mensaje nuevo'):c.cerrado_at?node('span',{class:'history-label'},'Finalizado · historial guardado'):c.archivado?node('span',{class:'history-label'},'Historial guardado'):c.conexion_activa===false?node('span',{class:'history-label'},'Sin conexión · historial guardado'):null),count?node('span',{class:'unread-badge',title:count+' mensaje(s) sin leer','aria-hidden':'true'},count):null);
   const cancelHold=()=>{clearTimeout(hold);hold=null;};
   const open=()=>{cancelHold();suppressClick=true;openConversationMenu(c,chatRow);};
   chatRow.addEventListener('contextmenu',e=>{e.preventDefault();open();});
@@ -901,15 +902,15 @@ function loadCanal(){
  }).finally(()=>{if(canalFetch===request)canalFetch=null;});
 }
 async function inviteCanal(c){
- if(orderBusy||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||selected!==c.id||!canalReady()||!orderReady(c)||c.cerrado_at)return;
+ if(orderBusy||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||canalLabel(c)||selected!==c.id||!canalReady()||!orderReady(c)||c.cerrado_at)return;
  const mine=generation,id=sessionLocal.id;
  if(!await confirmInPanel('Se enviará la invitación al canal de WhatsApp de este local únicamente a este cliente.',{title:'¿Invitar al canal?',accept:'Enviar invitación'}))return;
  const current=chats.find(x=>x.id===c.id);
- if(mine!==generation||sessionLocal?.id!==id||selected!==c.id||orderBusy||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!canalReady()||!orderReady(current)||current.cerrado_at)return;
+ if(mine!==generation||sessionLocal?.id!==id||selected!==c.id||orderBusy||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!canalReady()||!orderReady(current)||current.cerrado_at||canalLabel(current))return;
  const event=crypto.randomUUID();orderBusy=true;renderCanalState();orderMessage('Enviando invitación…');
  try{
   if(await rpc('wai_canal_invitar',{p_sucursal:id,p_piloto:c.id,p_evento:event})!==true)throw Error('No confirmado');
-  if(mine===generation&&selected===c.id)orderMessage('Invitación en cola. Verificá el envío en el chat.');
+  if(mine===generation){const target=chats.find(x=>x.id===c.id);if(target)target.canal_invitacion_estado=target.canal_invitacion_estado||'pendiente';if(selected===c.id)orderMessage('Invitación en cola. Verificá el envío en el chat.');}
  }catch(e){
   if(mine===generation){
    if(e.waiRejected){if(selected===c.id)orderMessage(e.message);}
@@ -1149,7 +1150,7 @@ function renderOrder(c){
  const ready=orderReady(c),orderTransport=orderReady({...c,puede_responder:c.puede_operar_pedido??c.puede_responder}),orders=c.pedidos||[],last=orders[0],issues=orders.filter(o=>o.valoracion==='problema'&&!o.resuelto);
  const scheduledFuture=!!c.ficha?.programado_para&&Date.parse(c.ficha.programado_para)>Date.now();
  const postventaActiva=Date.parse(c.postventa_hasta||'')>Date.now();
- const sig=JSON.stringify([c.id,ready,orderTransport,scheduledFuture,postventaActiva,c.postventa_hasta,!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000,c.transferencia_configurada,c.resena_configurada,canalReady(),canalPending.has(c.id),claimed,pendingUnknown.has(c.id),orders,c.ficha,orderBusy,c.opciones_activas,c.imagenes_activas,c.atencion_manual,c.atencion_pendiente,c.pedido_pendiente,c.pedido_texto,c.pedidos_habilitados,c.modalidad_detectada,c.seguimiento_min,c.agente_activo,c.ciclo_activo,c.cerrado_at,c.aviso_cierre,c.aviso_cierre_estado,c.alerta_sync,c.alerta_sync_at]);
+ const sig=JSON.stringify([c.id,ready,orderTransport,scheduledFuture,postventaActiva,c.postventa_hasta,!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000,c.transferencia_configurada,c.resena_configurada,canalReady(),canalPending.has(c.id),c.canal_invitacion_estado,claimed,pendingUnknown.has(c.id),orders,c.ficha,orderBusy,c.opciones_activas,c.imagenes_activas,c.atencion_manual,c.atencion_pendiente,c.pedido_pendiente,c.pedido_texto,c.pedidos_habilitados,c.modalidad_detectada,c.seguimiento_min,c.agente_activo,c.ciclo_activo,c.cerrado_at,c.aviso_cierre,c.aviso_cierre_estado,c.alerta_sync,c.alerta_sync_at]);
  if(sig===orderSignature)return;orderSignature=sig;
  const disabled=orderBusy||!ready||!!c.cerrado_at;
  const recent=!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000, activeOrder=recent&&last.estado!=='entregado'&&!last.atencion_finalizada_at, collecting=!!c.ficha&&!['pendiente','confirmado'].includes(c.ficha.estado),newRequest=!!c.pedido_pendiente||collecting,ficha=newRequest?c.ficha:last?.ficha||c.ficha,modeKey=newRequest?c.modalidad_detectada:recent?last.modalidad:c.modalidad_detectada;
@@ -1188,7 +1189,7 @@ function renderOrder(c){
  }
  const transferSelected=ficha?.pago==='transferencia'&&(newRequest||recent);
  const transfer=transferSelected?button('Enviar datos de transferencia',()=>void orderAction(c,'transferencia'),'btn order-btn wai-transfer-direct',{disabled:orderDisabled||!c.transferencia_configurada,title:c.transferencia_configurada?'Enviar el alias y titular de este local':'Completá los datos en Ajustes'}):null;
- const canal=button('📢 Invitar al canal',()=>void inviteCanal(c),'btn order-btn wai-canal-direct',{disabled:disabled||!canalReady()||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id),title:!canalReady()?'Este local todavía no tiene un canal configurado':canalPending.has(c.id)?'Invitación sin confirmar; verificá el chat':'Enviar la invitación al canal de este local'});
+ const canal=button(canalLabel(c)||'📢 Invitar al canal',()=>void inviteCanal(c),'btn order-btn wai-canal-direct',{disabled:disabled||!canalReady()||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!!canalLabel(c),title:canalLabel(c)||(!canalReady()?'Este local todavía no tiene un canal configurado':canalPending.has(c.id)?'Invitación sin confirmar; verificá el chat':'Enviar la invitación al canal de este local')});
  const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,next,menu);
  const content=[panel];
  if(c.alerta_sync&&c.alerta_sync_at)content.unshift(node('div',{class:'order-complaint compact'},node('strong',{},'⚠ Incidencia de sincronización · '+time(c.alerta_sync_at)),node('small',{},c.alerta_sync.startsWith('voto_')?'Una selección no se confirmó. Pedile al cliente que escriba su respuesta.':(c.alerta_sync==='foto_descarga_fallida'?'La foto no se pudo preparar; no llegó a WhatsApp.':c.alerta_sync==='foto_transporte_incierto'?'WhatsApp no confirmó la foto. No se reenvía automáticamente.':c.alerta_sync==='foto_sesion_no_vigente'?'La sesión cambió antes del envío de la foto.':'Revisá la conexión y los mensajes recibidos.')),button('Marcar revisado',()=>void attentionAction(c,'sync_revisado'),'btn order-btn',{disabled:orderBusy})));
