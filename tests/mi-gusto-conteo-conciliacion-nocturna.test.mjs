@@ -151,3 +151,88 @@ test('Noche pendiente: botón accesible arriba y en comparación, solo cuando el
  assert.equal(h.mod.previousNightPending(),false);
  assert.equal(h.mod.recoveryPanel(),'');
 });
+
+for(const local of ['munro','torcuato']){
+ test(local+': cada OK guardado baja al grupo verificado, los pendientes mantienen la prioridad',async()=>{
+  const events=new Map(),win={confirm:()=>true};
+  const document={addEventListener:(name,fn)=>events.set(name,fn),querySelector:()=>null};
+  vm.runInNewContext(morning,{window:win,document,Date,setTimeout,clearTimeout,console});
+  const products=[
+   {id:'emp',section:'EMPANADAS',acknowledged:false},
+   {id:'pizza',section:'PIZZAS',acknowledged:true},
+   {id:'ajo',section:'SALSAS',acknowledged:false},
+   {id:'pink',section:'HELADOS',acknowledged:true},
+   {id:'franui',section:'HELADOS',acknowledged:false},
+   {id:'match',section:'HELADOS',acknowledged:false,difference:0}
+  ].map(p=>({difference:1,night_total:10,morning_total:11,night_updated_at:'2026-12-13T23:00:00Z',name:p.id,...p}));
+  const original=products.map(p=>p.id);
+  let reject=false;
+  const rpc=async(name,args)=>{
+   if(name.endsWith('_compare_morning'))return {baseline_ready:true,previous_day:'2026-12-13',rows:products.map(p=>({...p}))};
+   assert.ok(name.endsWith('_ack_morning'));
+   if(reject)throw Error('No se pudo guardar');
+   products.find(p=>p.id===args.p_product).acknowledged=args.p_confirm;
+   return {ok:true,acknowledged:args.p_confirm};
+  };
+  const mod=win.GestLokConteoMorning;
+  await mod.load({local,day:'2026-12-14',editable:true,rpc},false);
+  const rendered=()=>Array.from(mod.panel().matchAll(/data-gcm-morning-ok="([^"]+)"/g),m=>m[1]);
+  const toggle=async(id,checked)=>{
+   const input={dataset:{gcmMorningOk:id},checked,closest:s=>s==='[data-gcm-morning-ok]'?input:s==='.gcm-count-screen'?{}:null};
+   events.get('change')({target:input,preventDefault(){},stopImmediatePropagation(){}});
+   for(let i=0;i<4;i++)await new Promise(resolve=>setImmediate(resolve));
+   return input;
+  };
+  assert.deepEqual(rendered(),['emp','ajo','franui','pizza','pink']);
+  assert.equal(mod.pending().length,3);
+  win.confirm=()=>false;
+  assert.equal((await toggle('ajo',true)).checked,false,'cancelar no verifica ni mueve');
+  assert.deepEqual(rendered(),['emp','ajo','franui','pizza','pink']);
+  win.confirm=()=>true;reject=true;
+  assert.equal((await toggle('emp',true)).checked,false,'error de guardado no verifica');
+  assert.equal(mod.pending().length,3);
+  reject=false;
+  await toggle('emp',true);
+  assert.deepEqual(rendered(),['ajo','franui','emp','pizza','pink']);
+  assert.equal(mod.pending().length,2);
+  await toggle('franui',true);
+  assert.deepEqual(rendered(),['ajo','emp','pizza','pink','franui']);
+  await toggle('ajo',true);
+  assert.equal(mod.ready(),true);
+  assert.deepEqual(rendered(),['emp','pizza','ajo','pink','franui']);
+  await toggle('pink',false);
+  assert.equal(mod.ready(),false);
+  assert.deepEqual(rendered(),['pink','emp','pizza','ajo','franui']);
+  assert.deepEqual(products.map(p=>p.id),original,'no reordena los datos fuente');
+ });
+}
+
+test('La lista conserva su scroll y enfoca un pendiente sin desplazar la pantalla',()=>{
+ const win={},doc={addEventListener(){},activeElement:null};
+ vm.runInNewContext(morning,{window:win,document:doc,Date,setTimeout,clearTimeout,console});
+ const {updatePanel}=win.GestLokConteoMorning._test;
+ const input=(id,checked=false)=>({dataset:{gcmMorningOk:id},checked,focus(options){this.focused=options;}});
+ // Simula la lista desplazable de la tablet: 5 tarjetas de 100px, ventana de 200px.
+ const makeList=(items,scrollTop=0)=>{
+  const list={scrollTop,getBoundingClientRect:()=>({top:50}),contains:el=>items.includes(el)};
+  const cards=items.map((el,index)=>({getBoundingClientRect:()=>({top:50+index*100-list.scrollTop,bottom:150+index*100-list.scrollTop}),
+   querySelector:()=>el}));
+  list.querySelectorAll=selector=>selector==='[data-gcm-morning-ok]'?items:cards.filter((_,i)=>!items[i].checked);
+  return list;
+ };
+ let list=makeList([input('a'),input('b'),input('c'),input('d'),input('e',true)],150);
+ doc.activeElement=list.querySelectorAll('[data-gcm-morning-ok]')[2];
+ const next=[input('a'),input('b'),input('d'),input('c',true),input('e',true)];
+ const holder={html:'old',get innerHTML(){return this.html;},set innerHTML(v){this.html=v;list=makeList(next);},
+  querySelector:()=>list};
+ updatePanel(holder,'new');
+ assert.equal(list.scrollTop,150,'no vuelve a cero');
+ assert.equal(next[1].focused?.preventScroll,true,'foco en un pendiente visible');
+ assert.equal(next[3].focused,undefined,'no sigue al OK hacia abajo');
+ list.scrollTop=290;
+ next[1].checked=true;next[2].checked=true;doc.activeElement=null;
+ // Solo queda el primer pendiente: acercarlo y no dejar únicamente verificados.
+ updatePanel(holder,'newer');
+ assert.equal(list.scrollTop,0);
+ assert.match(css,/\.gcm-morning-items\{[^}]*overflow-anchor:none/);
+});

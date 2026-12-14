@@ -39,7 +39,9 @@ function panel(){
   '</strong>'+refreshButton+'</header><p>Falta cerrar Noche salida del día anterior. No se puede finalizar Mañana entrada sin ese conteo.</p>'+
   '<button type="button" data-gcm-open-pending-night'+(context?.editable?'':' disabled')+'>Abrir Noche salida pendiente</button>'+err+'</section>';
  const rows=differences(),issues=pending();
- const items=rows.map(x=>{
+ // Conservar la prioridad original del servidor dentro de cada grupo.
+ const ordered=[...issues,...rows.filter(x=>x.acknowledged)];
+ const items=ordered.map(x=>{
   const yes=!!x.acknowledged,diff=Number(x.difference),sign=diff>0?'+':'';
   return '<li class="gcm-morning-item'+(yes?' is-confirmed':' is-difference')+'">'+
    '<div><strong>'+esc(x.section+' · '+x.name)+'</strong>'+
@@ -52,7 +54,7 @@ function panel(){
   '<header><div><strong>'+esc(title)+'</strong><p>Prioridad de revisión: empanadas y pizzas. Se comparan todos los productos.</p></div>'+
   '<div class="gcm-morning-actions"><strong>'+ (issues.length?issues.length+' pendiente'+(issues.length===1?'':'s'):'✓ Sin pendientes')+
   '</strong>'+refreshButton+'</div></header>'+
-  (rows.length?'<p class="gcm-morning-instructions">Los productos en rojo tienen diferencia. Volvé a contarlos: corregí Mañana entrada o, si la noche anterior estaba mal, confirmá con OK cada producto revisado.</p>'+
+  (rows.length?'<p class="gcm-morning-instructions">Los productos en rojo tienen diferencia. Volvé a contarlos: corregí Mañana entrada o, si la noche anterior estaba mal, confirmá con OK cada producto revisado. Los verificados quedan al final.</p>'+
    '<ul class="gcm-morning-items">'+items+'</ul>':
    '<p class="gcm-morning-match">✓ Todos los totales coinciden con la noche anterior.</p>')+err+'</section>';
 }
@@ -62,6 +64,35 @@ function row(productId){
  return {different:true,acknowledged:!!x.acknowledged,
   label:'Noche '+x.night_total+' · Mañana '+x.morning_total+(x.acknowledged?' · OK':' · DIFERENCIA')};
 }
+// La lista tiene su propio scroll. Al redibujarla, mantener los pendientes a mano
+// sin desplazar la planilla ni seguir al producto confirmado hasta el final.
+function updatePanel(holder,html){
+ if(holder.innerHTML===html)return;
+ const previous=holder.querySelector('.gcm-morning-items');
+ const offset=previous?.scrollTop||0;
+ const focused=previous?.contains(document.activeElement)?document.activeElement:null;
+ const focusedId=focused?.dataset?.gcmMorningOk;
+ holder.innerHTML=html;
+ const list=holder.querySelector('.gcm-morning-items');
+ if(!list)return;
+ list.scrollTop=offset;
+ const remaining=Array.from(list.querySelectorAll('.gcm-morning-item.is-difference'));
+ const last=remaining[remaining.length-1];
+ const top=list.getBoundingClientRect().top;
+ // Si se agotaron los pendientes en la parte baja, no dejar visibles solo los OK.
+ if(last){
+  const lastTop=list.scrollTop+last.getBoundingClientRect().top-top;
+  list.scrollTop=Math.min(list.scrollTop,Math.max(0,lastTop));
+ }
+ if(focusedId){
+  const inputs=Array.from(list.querySelectorAll('[data-gcm-morning-ok]'));
+  const same=inputs.find(el=>el.dataset.gcmMorningOk===focusedId);
+  const visiblePending=remaining.find(el=>el.getBoundingClientRect().bottom>top);
+  const target=same&&!same.checked?same:visiblePending?.querySelector('[data-gcm-morning-ok]')||same;
+  // Importante para teclado y tablet: enfocar sin devolver el scroll al inicio.
+  target?.focus({preventScroll:true});
+ }
+}
 function paint(){
  const root=document.querySelector('.gcm-count-screen'),holder=root?.querySelector('[data-gcm-morning-holder]');
  if(!holder||!context)return;
@@ -70,7 +101,7 @@ function paint(){
  if(recovery){const html=recoveryPanel();if(recovery.innerHTML!==html)recovery.innerHTML=html;}
  // Evita la reconstrucción si nada cambió.
  const next=panel();
- if(holder.innerHTML!==next)holder.innerHTML=next;
+ updatePanel(holder,next);
  for(const tr of root.querySelectorAll('[data-gcm-morning-row]')){
   const x=row(tr.dataset.gcmMorningRow);
   tr.classList.toggle('gcm-morning-difference',x.different&&!x.acknowledged);
@@ -99,11 +130,11 @@ function schedule(c){
  if(timer!==null)clearTimeout(timer);
  timer=setTimeout(()=>{timer=null;void load(c,false);},450);
 }
-async function acknowledge(id,checked){
- const ctx=context,x=differences().find(r=>r.id===id);
- if(!ctx||!x||!ctx.editable)return;
+async function acknowledge(id,checked,input){
+ const k=current,ctx=context,x=differences().find(r=>r.id===id);
+ if(!ctx||!x||!ctx.editable){if(input)input.checked=!!x?.acknowledged;return;}
  if(checked&&!window.confirm('¿Volviste a controlar '+x.name+' y confirmás que Mañana entrada ('+x.morning_total+
- ') está correcta aunque Noche salida registró '+x.night_total+'? Quedará guardado quién dio OK.')){paint();return;}
+ ') está correcta aunque Noche salida registró '+x.night_total+'? Quedará guardado quién dio OK.')){if(input)input.checked=!!x.acknowledged;paint();return;}
  try{
   const res=await ctx.rpc('gestlok_munro_conteo_ack_morning',{
    p_day:ctx.day,p_product:id,p_confirm:checked,
@@ -111,9 +142,11 @@ async function acknowledge(id,checked){
    p_night_updated_at:x.night_updated_at
   });
   if(!res?.ok)throw Error('No se confirmó el OK en el servidor');
+  if(k!==current)return;
   await load(ctx,false);
+  if(k!==current)return;
   ctx.toast?.(checked?'OK registrado para '+x.name:'OK retirado para '+x.name);
- }catch(e){error=e.message||'No se pudo confirmar la diferencia';paint();ctx.toast?.(error);}
+ }catch(e){if(k!==current)return;if(input)input.checked=!!x.acknowledged;error=e.message||'No se pudo confirmar la diferencia';paint();ctx.toast?.(error);}
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-gcm-compare-refresh]');
@@ -125,9 +158,9 @@ document.addEventListener('change',e=>{
  const input=e.target.closest?.('[data-gcm-morning-ok]');
  if(!input||!input.closest('.gcm-count-screen'))return;
  e.preventDefault();e.stopImmediatePropagation();
- void acknowledge(input.dataset.gcmMorningOk,input.checked);
+ void acknowledge(input.dataset.gcmMorningOk,input.checked,input);
 },true);
 function clear(){++token;if(timer!==null)clearTimeout(timer);timer=null;current='';context=null;data=null;error='';loading=false;}
 window.GestLokConteoMorning=Object.freeze({connect,load,schedule,panel,recoveryPanel,previousNightPending,row,paint,ready,pending,clear,
- _test:{dayLabel,plusDays}});
+ _test:{dayLabel,plusDays,updatePanel}});
 })();
