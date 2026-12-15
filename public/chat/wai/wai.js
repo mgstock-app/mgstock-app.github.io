@@ -1387,6 +1387,21 @@ async function renderWaiAutogestion(host){
  try{
   let data=await rpc('wai_autogestion',{p_sucursal:local});
   if(!alive())return;
+  if(data.franquicia&&!data.franquicia.modelo){
+   const dates=new Set(data.config?.cierres||[]), date=node('input',{type:'date','aria-label':'Fecha de cierre excepcional'}),list=node('div',{class:'wai-autog-dates'});
+   const draw=()=>list.replaceChildren(...[...dates].sort().map(d=>node('div',{class:'actions'},node('span',{},d.split('-').reverse().join('/')),button('Quitar',()=>{dates.delete(d);draw();}))));
+   draw();
+   const save=button('Guardar horarios especiales',async()=>{
+    save.disabled=true;status.textContent='Guardando…';
+    try{await rpc('wai_autogestion',{p_sucursal:local,p_accion:'guardar',p_version:data.version,p_config:{...data.config,cierres:[...dates].sort()}});if(alive())await renderWaiAutogestion(host);}
+    catch(e){if(alive())status.textContent=e.message||'No se pudo guardar.';}
+    finally{save.disabled=false;}
+   },'btn primary');
+   status.textContent='Bot de franquicia · compartido desde '+data.franquicia.nombre+'.';
+   host.append(node('p',{class:'hint'},'Editá los menús, promociones, botones y textos en el local modelo. Tus horarios, enlaces y disponibilidad son propios.'),
+    node('section',{class:'connection-card wai-autog-card'},node('h3',{},'Horarios especiales de este local'),node('div',{class:'actions'},date,button('Agregar fecha',()=>{if(date.value&&dates.size<60){dates.add(date.value);date.value='';draw();}})),list,save));
+   return;
+  }
   let draft=structuredClone(data.config||{}),busy=false;
   const form=node('div',{class:'wai-settings wai-autog-form'});
   const label=(text,input,hint)=>node('label',{},node('strong',{},text),input,hint?node('small',{class:'hint'},hint):null);
@@ -1485,7 +1500,7 @@ async function renderWaiAutogestion(host){
    }catch(e){if(alive())status.textContent=e.message||'No se pudo guardar.';}
    finally{busy=false;form.inert=false;}
   }
-  form.append(node('p',{class:'hint'},'Controlás todos los menús del bot de este local. En cada botón elegís qué hace: una acción del sistema o tu propio mensaje, con foto si querés. Los productos, salsas y precios del pedido salen de la carta. No requiere reinstalar el conector.'),
+  form.append(node('p',{class:'hint'},(data.franquicia?.modelo?'Local modelo: los menús, títulos y respuestas se comparten con todas las sucursales de la franquicia. Los cierres son solo de este local. ':'Controlás todos los menús del bot de este local. ')+'Los productos, salsas y precios del pedido salen de la carta.'),
    ...menus.map(m=>m.view),
    card('Títulos de los pasos del pedido',node('p',{class:'hint'},'Los botones de estos pasos salen de la carta y de los medios de pago. Podés cambiar el texto que acompaña a cada paso; vacío = el predeterminado.'),...titleFields),
    card('Horarios especiales',node('p',{class:'hint'},'Agregá cierres de día completo. Los horarios regulares se editan en Datos del local.'),node('div',{class:'actions'},date,button('Agregar fecha',()=>{if(date.value&&closures.size<60){closures.add(date.value);date.value='';dateList();}})),dates),
@@ -1503,7 +1518,7 @@ async function renderAutomaticReplies(host){
  host.waiReplies=identity;
  const alive=()=>host.isConnected&&mine===generation&&host.waiReplies===identity&&sessionLocal?.id===local&&puedeEditarLocal();
  const status=node('p',{class:'hint',role:'status','aria-live':'polite'},'Cargando respuestas…');
- host.replaceChildren(node('h2',{},'Respuestas automáticas'),node('p',{class:'hint'},'Configuración de '+(sessionLocal.nombre||'este local')+'. Los cambios no afectan a otras sucursales.'),status);
+ host.replaceChildren(node('h2',{},'Respuestas automáticas'),node('p',{class:'hint'},'Configuración de '+(sessionLocal.nombre||'este local')+'.'),status);
  try{
   const data=await rpc('wai_autogestion',{p_sucursal:local});
   if(!alive())return;
@@ -1569,7 +1584,8 @@ async function renderAutomaticReplies(host){
    ...[...groups].map(([group,cards],i)=>node('details',{class:'connection-card wai-autog-card',open:i===0},node('summary',{},group+' ('+cards.length+')'),...cards)),
    card('Textos adicionales de pedidos y reseña',node('p',{class:'hint'},'Dejá vacío un texto adicional para no agregarlo al aviso del sistema. Los datos del pedido se mantienen.'),...inputs,label('Cuándo pedir la reseña',review,'Conserva el enlace de Google de Datos del local.')),
    node('div',{class:'actions wai-autog-save'},button('Guardar respuestas',()=>void save(),'btn primary'),button('Descartar cambios',async()=>{if(!busy&&await confirmInPanel('¿Descartar los cambios sin guardar?',{accept:'Descartar cambios',danger:true})&&alive())void renderAutomaticReplies(host);},'btn')));
-  status.textContent='Versión '+data.version+' · configuración guardada';
+  status.textContent=data.franquicia?(data.franquicia.modelo?'Local modelo · respuestas compartidas con toda la franquicia':'Respuestas compartidas desde '+data.franquicia.nombre+' · solo lectura'):'Versión '+data.version+' · configuración guardada';
+  if(data.franquicia&&!data.franquicia.modelo)form.querySelectorAll('input,textarea,select,button').forEach(x=>{x.disabled=true;});
   host.append(form);
  }catch(e){if(alive())status.textContent=e.message||'No se pudieron cargar las respuestas.';}
 }
@@ -1754,16 +1770,17 @@ async function renderPriceSettings(host){
  const status=node('p',{class:'hint',role:'status'}),list=node('div',{class:'menu-categories'}),editor=node('div',{class:'menu-editor'});
  host.replaceChildren(node('h2',{},'Precios y carta'),node('p',{class:'hint'},(portal?.administradora===true?'Elegí si el precio cambia únicamente en este local o en toda la empresa, incluidos futuros locales. ':'Los cambios de precio se aplican exclusivamente a este local. ')+'No modifica el stock. Si el producto ya figura en una foto, se genera una carta actualizada con sus precios; los nuevos artículos no se agregan a las fotos.'),status,editor,list);
  let data=null,busy=false;
- async function load(){try{data=await rpc('wai_precios',{p_sucursal:local});if(alive())paint();}catch(e){if(alive())status.textContent=e.message;}}
+ async function load(){try{data=await rpc('wai_precios',{p_sucursal:local});if(alive()){paint();if(data.franquicia)status.textContent=data.franquicia.modelo?'Precios compartidos · los cambios se aplican a toda la franquicia.':'Precios compartidos desde '+data.franquicia.nombre+' · solo lectura.';}}catch(e){if(alive())status.textContent=e.message;}}
  function paint(){
   list.replaceChildren(...Object.entries((data?.precios||[]).reduce((acc,p)=>{(acc[p.categoria]??=[]).push(p);return acc;},Object.create(null))).map(([cat,rows])=>node('section',{class:'menu-category'},
     node('div',{class:'menu-category-head','data-color':'azul'},node('h3',{},cat)),
-    node('div',{class:'menu-products'},rows.map(p=>node('div',{class:'menu-product'},node('div',{class:'menu-product-name'},node('strong',{},p.nombre),node('small',{},p.precio==null?'Sin precio':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(p.precio)))),button('Editar precio',()=>edit(p),'menu-control admin')))))));
+    node('div',{class:'menu-products'},rows.map(p=>node('div',{class:'menu-product'},node('div',{class:'menu-product-name'},node('strong',{},p.nombre),node('small',{},p.precio==null?'Sin precio':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(p.precio)))),data.franquicia&&!data.franquicia.modelo?null:button('Editar precio',()=>edit(p),'menu-control admin')))))));
  }
  function edit(p){
   if(busy)return;
   const input=node('input',{type:'number',min:0.01,max:100000000,step:'0.01',required:true,'aria-label':'Nuevo precio'});input.value=p.precio??'';
-  const scope=node('select',{'aria-label':'Aplicar precio'},node('option',{value:'local'},'Solo este local'),portal?.administradora===true?node('option',{value:'empresa'},'Toda la empresa (actuales y futuros locales)'):null);
+  const scope=node('select',{'aria-label':'Aplicar precio'},data.franquicia?.modelo?null:node('option',{value:'local'},'Solo este local'),portal?.administradora===true?node('option',{value:'empresa'},'Toda la empresa (actuales y futuros locales)'):null);
+  if(data.franquicia?.modelo)scope.value='empresa';
   const submit=node('button',{type:'submit',class:'btn primary'},'Guardar precio');
   const form=node('form',{class:'menu-edit-form',onsubmit:async e=>{
    e.preventDefault();if(busy||!alive())return;
@@ -1920,8 +1937,8 @@ async function renderCartaEditor(host){
  try{
   let data=await rpc('wai_carta_editor',{p_sucursal:local});if(!alive())return;
   const list=node('div',{class:'wai-settings'}),status=node('p',{class:'hint',role:'status'});
-  const header=node('div',{class:'actions'},button('+ Agregar botón',()=>edit(null),'btn primary'));
-  function show(){if(!alive())return;showPhotos();list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
+  const header=node('div',{class:'actions'},data.franquicia&&!data.franquicia.modelo?node('p',{class:'hint'},'Carta compartida desde '+data.franquicia.nombre+' · solo lectura.'):button('+ Agregar botón',()=>edit(null),'btn primary'));
+  function show(){if(!alive())return;showPhotos();list.replaceChildren(...(data.paginas.length?data.paginas.map(p=>node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),node('p',{class:'hint'},(p.activa?'Activo':'Archivado')+' · Orden '+p.orden+' · '+(p.categorias||[]).join(', ')),p.imagen_url?node('img',{src:p.imagen_url,alt:'Foto de '+p.titulo,style:'max-width:100%;max-height:130px;object-fit:contain'}):null,data.franquicia&&!data.franquicia.modelo?null:button('Editar',()=>edit(p),'btn'))):[node('p',{class:'hint'},'Todavía no hay botones de carta. Agregá el primero cuando quieras.')]));}
   function edit(p){
    const title=node('input',{type:'text',maxlength:60,required:true,value:p?.titulo||''});
    const order=node('input',{type:'number',min:0,max:9999,required:true,value:p?.orden??Math.min(9999,Math.max(0,...data.paginas.map(x=>x.orden))+10)});
