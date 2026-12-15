@@ -11,7 +11,7 @@ begin
  begin
   create temporary table wai_qa_elogios(texto text,esperado boolean) on commit drop;
   insert into wai_qa_elogios values
-   ('Nos atendió Camila, muchas simpatía y buena onda',true),
+   ('Nos atendió una colaboradora, mucha simpatía y buena onda',true),
    ('Excelente atención de la gerente',true),
    ('Nos atendieron muy bien',true),
    ('La atención de la chica fue impecable',true),
