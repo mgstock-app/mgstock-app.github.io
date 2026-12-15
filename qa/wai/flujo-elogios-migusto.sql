@@ -130,4 +130,4 @@ begin
  exception when sqlstate 'ZX078' then null;end;
  raise notice 'OK: % elogios, % negativos, % flujos, % regresiones. Todo revertido.',positivos,negativos,flujos,regresiones;
 end$qa$;
-select 'OK: 32 elogios, 29 negativos, 128 flujos de elogios y 8 regresiones. Sin datos persistidos.' resultado;
+select 'OK: 32 elogios, 30 negativos, 128 flujos de elogios y 8 regresiones. Sin datos persistidos.' resultado;
