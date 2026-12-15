@@ -39,6 +39,11 @@ test('markup, styles, authentication and business logic match original SHA-256 f
       }
     }
     if (path === 'public/stock/app.js') {
+    // Cierre a las 02:00: revertir sólo los cambios revisados antes de las reglas históricas.
+    for(const {actual,original} of JSON.parse(read('tests/mi-gusto-cierre-0200-hooks.json')).hooks.reverse()){
+      assert.equal(content.split(actual).length-1,1,'Hook revisado del cierre a las 02:00');
+      content=content.replace(actual,()=>original);
+    }
     // Estados de Stock Local y fecha operativa: revertir los fragmentos exactos revisados.
     for(const {actual,original} of JSON.parse(read('tests/stock-local-dias-hooks.json')).hooks.reverse()){
       assert.equal(content.split(actual).length-1,1,'Hook revisado de días y cantidades de Stock Local');

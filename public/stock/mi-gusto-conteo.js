@@ -36,7 +36,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  const packWord=p=>p?.pack_kind==='caja'?'caja':p?.pack_kind==='chapa'?'chapa':
  (p?.units_per_chapa===45&&/caja palito/i.test(p.name)||
   p?.units_per_chapa>0&&/^(franui|pink|le\s*banana)/i.test(p?.name||''))?'caja':'chapa';
-const arDay=()=>{const v=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const n=k=>v.find(t=>t.type===k)?.value||'';return n('year')+'-'+n('month')+'-'+n('day');};
+const arDay=()=>{const v=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Date.now()-120*60000));const n=k=>v.find(t=>t.type===k)?.value||'';return n('year')+'-'+n('month')+'-'+n('day');};
 const labelDay=s=>{const a=String(s||'').split('-');return a.length===3?a[2]+'/'+a[1]+'/'+a[0]:'—';};
 function plusDays(s,n){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function marks(value){
@@ -389,7 +389,7 @@ function historyA4Image(rec){
  const meta=[
   ['Fecha',labelDay(rec.day)],
   ['Turno',historyShiftLabel(rec)],
-  ['Responsable',rec.responsable||(rec.cierre_automatico?'Cierre automático 00:50':'Sin asignar')],
+  ['Responsable',rec.responsable||(rec.cierre_automatico?'Cierre automático':'Sin asignar')],
   ['Estado',rec.status==='finalizado'?'Finalizado':'En curso']
  ];
  const metaW=(W-2*M)/4;
@@ -655,7 +655,7 @@ function historyDetailView(){
    '<div><span class="gcm-eyebrow">MI GUSTO · '+esc(localLabel().toUpperCase())+'</span><h2>Resumen del conteo</h2></div></div></header>'+
   '<div class="gcm-hd-meta" aria-label="Datos del turno"><strong>'+esc(labelDay(rec.day))+'</strong>'+
   '<span>Turno '+esc(historyShiftLabel(rec).replace(' · ',' '))+'</span>'+
-  '<span>Responsable: '+esc(rec.responsable||'Sin asignar')+'</span>'+(rec.cierre_automatico?'<span>Cerrado automáticamente a las 00:50</span>':'')+
+  '<span>Responsable: '+esc(rec.responsable||'Sin asignar')+'</span>'+(rec.cierre_automatico?'<span>Cerrado automáticamente</span>':'')+
   '<span class="gcm-history-status'+(rec.status==='finalizado'?' is-done':'')+'">'+
   (rec.status==='finalizado'?'Finalizado':ownerHistoryOnly()?'Turno abierto':'En curso')+'</span></div>'+
   // Pantalla principal: tarjetas reales en todo el ancho; Empanadas ocupa la
@@ -1112,7 +1112,7 @@ async function verifyTurnSaved(requireExisting=false){
  if(mismatched||decompMismatch||extraMismatch)
   throw Error('Hay cantidades sin confirmar en el servidor. No se cerró el turno.');
  if(requireExisting){
-  if(remote.status==='finalizado')throw Error('Este turno ya está cerrado. Revisá el historial.');
+  if(remote.status==='finalizado')throw Error(remote.cierre_automatico?'Este turno ya se cerró automáticamente y está guardado en Historial.':'Este turno ya fue cerrado manualmente y está guardado en Historial.');
   if(!responsables().includes(remote.responsable))
    throw Error('Seleccioná al gerente responsable antes de cerrar el turno.');
  }
@@ -1211,7 +1211,7 @@ function view(){
  (!closed()?'<div class="gcm-finalize-controls"><label class="gcm-finalize-responsable" for="gcm-responsable"><span>Gerente responsable</span><select id="gcm-responsable"'+(!canWrite?' disabled':'')+' required><option value="">Seleccionar gerente</option>'+
  responsables().map(n=>'<option value="'+esc(n)+'"'+(rec.responsable===n?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label>'+
  '<button type="button" class="gcm-bottom-finalize" data-gcm-finalize'+(!canWrite?' disabled':'')+'>Cerrar turno</button>'+
-  '<small class="gcm-auto-close-note">Si queda abierto, se cierra solo a las 00:50.</small></div>':'<span>Conteo archivado'+(rec.cierre_automatico?' · cierre automático 00:50':'')+'</span>')+'</div>':'')+
+  '<small class="gcm-auto-close-note">Podés cerrar hasta las 02:00 de la madrugada del día siguiente. Si queda abierto, se archiva automáticamente.</small></div>':'<span>Conteo archivado'+(rec.cierre_automatico?' · cierre automático':'')+'</span>')+'</div>':'')+
  '</main></div>'+
  (shift==='manana_entrada'?'<div data-gcm-morning-holder>'+(morning()?.panel()||'<p role="status">Consultando diferencias…</p>')+'</div>':'')+ '':'' )+
  '</div>';

@@ -139,7 +139,7 @@ const REPLIES = {
   rechazos: [['calidad', 'Revisemos los motivos para ajustar carta u horarios.'], ['lider', 'Lo llevo a la próxima reunión.']],
   promo: [['datos', 'Mañana comparo los pedidos contra un jueves común.'], ['atencion', 'Estoy atenta a la mesa de pedidos ese turno.']],
   ticket: [['marketing', 'Con la venta sugerida lo podemos subir.'], ['datos', 'Lo sigo de cerca esta semana.']],
-  conteo: [['lider', 'Bien, el respaldo de las 00:50 nos cubre.'], ['testing', 'Lo tengo en mi lista de recorridos.']],
+  conteo: [['lider', 'Bien, el respaldo de las 02:00 nos cubre.'], ['testing', 'Lo tengo en mi lista de recorridos.']],
   conteo_falta: [['lider', 'Hay que preguntarle al gerente si necesita ayuda.'], ['atencion', 'Le puedo preparar una guía cortita.']],
   sitio: [['testing', 'Perfecto, sigo con las pruebas.'], ['lider', 'Gracias, Facundo.']],
   alerta: [['lider', 'Todos atentos: esto va primero.'], ['desarrollo', 'Lo miro con Facundo, sin tocar nada hasta que lo apruebe la jefa.']],

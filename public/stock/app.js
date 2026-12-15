@@ -238,11 +238,11 @@ const stockLocalEnVista = () => S.me?.tenant_id === MI_GUSTO_TENANT &&
   ['munro','torcuato'].includes(S.local) && S.loaded.h && S.view === miGustoStockLocal()?.id;
 const stockLocalDuena = () => stockLocalEnVista() && miRol() === 'dueno';
 const stockLocalDuenaServidor = () => stockLocalDuena() && !S.stockLocalVerBorrador;
-// Día operativo de Mi Gusto: cambia a las 00:50, igual que el cierre automático de la base.
+// Día operativo de Mi Gusto: cambia a las 02:00, igual que el cierre automático de la base.
 const stockLocalHoyAR = () => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'
-  }).formatToParts(new Date(Date.now() - 50 * 60000)).map(x=>[x.type,x.value]));
+  }).formatToParts(new Date(Date.now() - 120 * 60000)).map(x=>[x.type,x.value]));
   return p.year+'-'+p.month+'-'+p.day;
 };
 // Stock Local no se programa sábados ni lunes; una carga excepcional conserva sus cantidades.
@@ -2030,7 +2030,7 @@ V.fabrica = () => {
   const hoy = stockLocalEnVista() ? stockLocalHoyAR().slice(5).split('-').reverse().join('/') : d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
   const manana = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'});
   const IH = ingHoja(), TN = esc(totalNombre(IH)), auto=stockLocalEnVista();
-  const head = `${banners()}${stockLocalDuenaAviso()}${stockLocalSyncLinea()}${stockLocalDiaAviso()}<div class="bar"><p class="lead">${auto ? 'Cargá las cantidades de Local e Ingreso. Cada cambio se guarda automáticamente para todo el equipo. El historial se registra al cerrar el turno; si nadie lo cierra, se cierra solo a las 00:50.' : IH ? `El gerente carga lo que hay en el <b>Local</b>. El <b>Ingreso</b> se carga a mano o con <b>Ingresar remito</b> (foto o PDF). <b>${TN}</b> = Local + Ingreso, se calcula solo.` : `Cargá el stock del <b>Local</b> y lo que entra de <b>Fábrica</b> mañana. El <b>Total stock</b> se suma solo.`} Unidades enteras, medias o cuartos: tocá <b>− o +</b> para restar o sumar una unidad en Local e Ingreso/Fábrica. En Local usá también <b>¼ ½ ¾</b> o escribí 0,25 · 0,5 · 0,75.${canW() ? ' Tocá el nombre de un producto para modificarlo o eliminarlo.' : ''}</p>
+  const head = `${banners()}${stockLocalDuenaAviso()}${stockLocalSyncLinea()}${stockLocalDiaAviso()}<div class="bar"><p class="lead">${auto ? 'Cargá las cantidades de Local e Ingreso. Cada cambio se guarda automáticamente para todo el equipo. Podés cerrar el turno manualmente hasta las 02:00 de la madrugada del día siguiente. Si queda abierto, a esa hora se guarda automáticamente en Historial.' : IH ? `El gerente carga lo que hay en el <b>Local</b>. El <b>Ingreso</b> se carga a mano o con <b>Ingresar remito</b> (foto o PDF). <b>${TN}</b> = Local + Ingreso, se calcula solo.` : `Cargá el stock del <b>Local</b> y lo que entra de <b>Fábrica</b> mañana. El <b>Total stock</b> se suma solo.`} Unidades enteras, medias o cuartos: tocá <b>− o +</b> para restar o sumar una unidad en Local e Ingreso/Fábrica. En Local usá también <b>¼ ½ ¾</b> o escribí 0,25 · 0,5 · 0,75.${canW() ? ' Tocá el nombre de un producto para modificarlo o eliminarlo.' : ''}</p>
     <div class="bar-a">${IH && esTotal() && !auto ? `<button class="btn sm primary" data-go="ingreso">${ic('in')}Ingresar remito</button><button class="btn sm" data-act="tot-nombre">${ic('edit')}Nombre de «${TN}»</button>` : ''}${its.length && canW() ? `<button class="btn sm" data-act="f-add-dlg">${ic('plus')}Agregar producto</button>` : ''}${its.length ? `${!stockLocalEnVista() ? `<button class="btn sm" data-act="f-zero" ${canW() ? '' : 'disabled'}>${ic('zero')}Poner todo en 0</button>` : ''}${canW() && !stockLocalDuenaServidor() ? `<button class="btn sm danger" data-act="borrar">${ic('trash')}Borrar datos</button>` : ''}${!auto ? `<button class="btn sm" data-act="print">${ic('print')}Imprimir</button><button type="button" class="btn sm" data-act="f-refresh">${ic('zero')}Actualizar datos</button><button class="btn sm primary" data-act="f-copy">${ic('copy')}Copiar planilla</button>` : ''}` : ''}${stockLocalEnVista() ? `<button type="button" class="btn sm" data-act="stock-local-history">${ic('clock')}Historial de turnos</button>${canW() ? (S.loaded.c && stockLocalCierreHoy() ? '<span class="pill ok">Turno cerrado hoy</span>' : `<button type="button" class="btn sm primary" data-act="stock-local-close" ${!S.loaded.c || S.stockLocalClosing ? 'disabled' : ''}>Cerrar turno</button>`) : ''}` : ''}</div></div>`;
   if (!S.loaded.f) return head + loadingList();
   if (!its.length) return head + `<div class="xl"><div class="empty"><b>La planilla está vacía</b>Agregá los productos de ${esc(nom)} uno por uno o pegá la lista completa.<div class="bar-a"><button class="btn primary" data-act="f-add-dlg">${ic('plus')}Agregar productos</button><button class="btn" data-act="aj-open" data-tab="f-paste">Pegar lista</button></div></div></div>`;
@@ -2337,7 +2337,7 @@ function openSaveF(){
 function openCloseStockLocal(){
   if (!stockLocalEnVista() || !needWrite()) return;
   if (!S.loaded.c || !S.loaded.f){ toast('Cargando los datos del servidor. No se cerró el turno.',true); return; }
-  if (stockLocalCierreHoy()){ toast('Este turno ya figura cerrado en el historial.',true); return; }
+  if (stockLocalCierreHoy()){ toast(stockLocalCierreHoy().cierreAutomatico ? 'Este turno ya se cerró automáticamente y está guardado en Historial.' : 'Este turno ya fue cerrado manualmente y está guardado en Historial.',true); return; }
   if (S.stockLocalClosing || S.offline || navigator.onLine===false){
     toast('Para cerrar turno se necesita conexión con el servidor.',true); return;
   }
@@ -2345,12 +2345,12 @@ function openCloseStockLocal(){
     toast('Revisá o descartá el borrador local antes de cerrar.',true); return;
   }
   openConfirm('Cerrar turno de Stock Local',
-    'Se guardarán los cambios y una copia completa en Historial, con fecha de hoy y sucursal. La planilla se vaciará automáticamente a las 00:50 para el próximo día.',
+    'Se guardarán los cambios y una copia completa en Historial, con la fecha operativa y sucursal. A las 02:00 de la madrugada se prepara la planilla del próximo día.',
     'Guardar y cerrar turno','stock-local-close-ok',false);
 }
 async function doSaveF(v = S.view, closeTurn = false){
   if (closeTurn && (!stockLocalEnVista() || !S.loaded.c || !S.loaded.f || stockLocalCierreHoy() || S.stockLocalClosing || S.offline || navigator.onLine===false)){
-    toast('No se pudo cerrar el turno: verificá conexión e historial antes de reintentar.',true); return;
+    toast(stockLocalCierreHoy() ? 'El turno ya está cerrado y guardado en Historial.' : 'No se pudo cerrar el turno. Verificá que los datos estén cargados y tengas conexión; luego reintentá.',true); return;
   }
   if (sinRed()){ queueSave(v, true); return; }
   if (stockLocalDuenaServidor() && (!closeTurn || withCtx(v,()=>fPend().length))){ toast('Primero revisá o descartá el borrador local.',true); return; }
@@ -2617,7 +2617,7 @@ function histCardF(c, q){
   const sinLista = mg && sinN ? `<p class="note" data-hist-sin style="margin:8px 0 0"><b style="color:var(--crit)">Sin stock:</b> ${esc(fl.filter(x => x.sin).map(x => x.nombre).join(', '))}</p>` : '';
   return `<article class="card hc" id="hc-${esc(c.id)}">
     <div class="hc-h"><div class="hc-d" style="background:var(--fab-bg);color:var(--fab-ink)"><b>${esc(dia)}</b><small style="color:inherit">${esc(mes)}</small></div>
-      <div class="hc-m"><b>${esc(hojaLabel(c, 'Conteo Fábrica'))}${estadoStock}${c.cierreAutomatico ? ' · Turno cerrado automáticamente a las 00:50' : `${c.turnoCerrado ? ' · Turno cerrado' : ' · Guardado'} de las ${esc(horaCorta(c.fecha))}`}</b><small>${esc(whoName(c))} · ${plural(fl.length, 'fila', 'filas')}${c.cambiadas ? ` · ${c.cambiadas} cambiadas` : ''}</small></div>
+      <div class="hc-m"><b>${esc(hojaLabel(c, 'Conteo Fábrica'))}${estadoStock}${c.cierreAutomatico ? ' · Turno cerrado automáticamente' : `${c.turnoCerrado ? ' · Turno cerrado' : ' · Guardado'} de las ${esc(horaCorta(c.fecha))}`}</b><small>${esc(whoName(c))} · ${plural(fl.length, 'fila', 'filas')}${c.cambiadas ? ` · ${c.cambiadas} cambiadas` : ''}</small></div>
       <div class="hc-k">${sl?(resumen.hayDatos?stockLocalResumenHTML(resumen):'<span class="pill">Sin cantidades cargadas</span>'):`<span class="pill ok">${ing} ${mg ? 'con ingreso' : 'ingresan mañana'}</span>${sinN ? `<span class="pill crit">${sinN} sin stock</span>` : ''}`}</div></div>${sinLista}
     ${open ? `<div class="hc-t"><div class="mv hd mvf"><div>Producto</div><span>Local</span><span>${mg ? 'Ingreso' : 'Fábrica'}</span><span>Total</span></div>${shown.map(x => `<div class="mv mvf"><div><b style="${x.sin ? 'color:var(--crit)' : ''}">${esc(x.nombre)}</b>${mg && x.sin ? '<small style="color:var(--crit);font-weight:700">Sin stock</small>' : ''}</div><span>${fmt(sl?num(x.local):x.local??0)}</span><span>${fmt(sl?num(x.fabrica):x.fabrica??0)}</span><span><b>${fmt(sl&&num(x.local)==null&&num(x.fabrica)==null&&!x.sin?null:x.total)}</b></span></div>`).join('')}</div>` : ''}
     <div class="hc-a"><button class="btn sm" data-act="hist-toggle" data-id="${esc(c.id)}">${open ? 'Ocultar planilla' : 'Ver planilla'}</button>${stockLocalPuedeEditarCierre(c) ? `<button class="btn sm" data-act="stock-local-edit-closed" data-id="${esc(c.id)}">${ic('edit')}Modificar turno</button>` : ''}${c.modificado && c.turnoCerrado ? '<span class="tagmod">Corregido</span>' : ''}</div>
