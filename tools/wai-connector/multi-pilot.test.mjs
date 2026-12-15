@@ -102,3 +102,21 @@ test('prioriza salida humana antes de admitir respuesta de un contacto nuevo; so
  await m.receive({type:'notify',messages:[msg(true,'OWN'),msg(true,'group','123@g.us'),msg(true,'stale',jids[0],t-120000)]});
  assert.deepEqual(seen.filter(v=>v!=='receive'),['human','admit']);allow=false;m.reset();
 });
+
+test('49 contactos autorizados no vacían el inventario; la concurrencia permanece limitada a ocho',async()=>{
+ const t=Date.now(),grants=Array.from({length:49},(_,i)=>({id:'p'+i,tester:'+54911'+String(10000000+i),creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+60000).toISOString()}));
+ const seen=[];let running=0,max=0;
+ const engine=multiPilotTransport({active:()=>true,initialOpen:true,now:()=>t,
+  rpc:async()=>({ensayos:grants,recepcion_entrante:true}),
+  workerFactory:({initialGrant:g})=>({
+   tick:async()=>{running++;max=Math.max(max,running);await new Promise(resolve=>setImmediate(resolve));seen.push(g.id);running--;},
+   reset(){},idle:()=>true
+  })
+ });
+ await engine.tick('rev');
+ assert.equal(new Set(seen).size,49);
+ assert.ok(max<=8);
+ assert.ok(seen.includes('p48'));
+ assert.equal(engine.idle(),true);
+});
+

@@ -23,8 +23,9 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   children.set(g.id,entry);return entry;
  }
  function reconcile(grants,snapshot=sequence){
-  // Fail closed on invalid or excessively large test inventory.
-  if(!Array.isArray(grants)||grants.length>(open?30:5)||grants.some(g=>!usable(g))||new Set(grants.map(g=>g.id)).size!==grants.length||new Set(grants.map(g=>phoneKey(g.tester))).size!==grants.length)grants=[];
+  // Inventory v2 is a server-authorized window of at most 200 contacts.
+  // This is NOT a concurrency limit: the worker pool remains capped at eight.
+  if(!Array.isArray(grants)||grants.length>(open?200:5)||grants.some(g=>!usable(g))||new Set(grants.map(g=>g.id)).size!==grants.length||new Set(grants.map(g=>phoneKey(g.tester))).size!==grants.length)grants=[];
   const ids=new Set(grants.map(g=>g.id));
   for(const [id,c] of children)if(!ids.has(id)&&c.added<=snapshot){children.delete(id);c.worker.reset();}
   for(const g of grants)add(g);

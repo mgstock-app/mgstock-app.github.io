@@ -35,12 +35,21 @@ const pairingVersion=createPairingVersion({lookup:baileys.fetchLatestWaWebVersio
 async function remote(name,args){
  const started=Date.now();
  try{const r=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'});
- if(!r.ok){if(r.status>=500||r.status===429)monitor('control_unavailable');else if(r.status===401||r.status===403)monitor('control_rejected');throw Error('Control remoto no disponible');}
+ if(!r.ok){if(r.status>=500||r.status===429)monitor('control_unavailable');else if(r.status===401||r.status===403)monitor('control_rejected');throw Object.assign(Error('Control remoto no disponible'),{status:r.status});}
  return await r.json();
  }catch(error){if(error?.message!=='Control remoto no disponible')monitor('control_unavailable');throw error;}
  finally{if(Date.now()-started>4000)monitor('control_slow');}
 }
-const rpc=(s,name,args)=>remote(name,{p_id:s.id,p_clave:s.key,...args});
+// Version the inventory separately: existing installations still receive
+// the legacy window while the updated motor can track a larger authorized set.
+const rpc=async(s,name,args)=>{
+ const payload={p_id:s.id,p_clave:s.key,...args};
+ if(name==='gestlok_chat_wai_ensayos_autorizados'){
+  try{return await remote(name+'_v2',payload);}
+  catch(error){if(error?.status!==404)throw error;}
+ }
+ return remote(name,payload);
+};
 // Bounded media stream, not a public image URL. Do not request view-once
 // media or re-upload old messages. The server rechecks file signature.
 async function receiveAuthorizedImage(message,metadata){
