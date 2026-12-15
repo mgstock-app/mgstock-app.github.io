@@ -98,6 +98,34 @@ const allowed=()=>{
  return servidor.locales.has(local());
 };
 const online=()=>!!api&&!api.S?.offline&&navigator.onLine!==false;
+// Acceso independiente de Central de mensajes: el servidor autoriza WAI por sesión y sucursal.
+const waiSlugs=Object.freeze({munro:'mi-gusto-munro',torcuato:'mi-gusto-torcuato'});
+let waiAccess=null;
+function waiContext(){
+ const t=tenant(),l=String(local()||''),uid=api?.S?.uid;
+ if(!uid||!rolOk()||!exclusivaWai(t,l))return null;
+ return {local:l,slug:waiSlugs[l],key:JSON.stringify([uid,t,l,api.miRol()])};
+}
+function waiShortcut(){
+ const c=waiContext();
+ if(!c){waiAccess=null;return '';}
+ if(waiAccess?.key!==c.key)waiAccess={key:c.key,href:'',nextCheck:0,pending:false};
+ const entry=waiAccess;
+ if(!online())return '';
+ if(!entry.pending&&Date.now()>=entry.nextCheck&&window.GestLokSupabase){
+  entry.pending=true;
+  Promise.resolve().then(()=>window.GestLokSupabase.rpc('gestlok_chat_wai_portal_inicio',{p_slug:c.slug})).then(r=>{
+   if(waiAccess!==entry||waiContext()?.key!==c.key)return;
+   const permitted=!r?.error&&Array.isArray(r?.data?.locales)&&r.data.locales.some(s=>
+    s?.slug===c.slug&&String(s.local_id)===c.local&&['gestionar','configurar'].includes(s.nivel));
+   entry.href=permitted?'/wai/?local='+encodeURIComponent(c.slug):'';
+  }).catch(()=>{entry.href='';}).finally(()=>{
+   entry.pending=false;entry.nextCheck=Date.now()+60000;
+   if(waiAccess===entry&&waiContext()?.key===c.key)window.GestLokNavigation?.refresh?.();
+  });
+ }
+ return entry.href;
+}
 const leer=(data,t)=>{
  const locales=new Map((data?.habilitado?data.sucursales||[]:[]).filter(x=>x?.nivel&&x.local_id&&!exclusivaWai(t,x.local_id)).map(x=>[String(x.local_id),String(x.nombre||x.local_id)]));
  servidor={tenant:t,locales};
@@ -348,11 +376,12 @@ function subscribe(loc,push){
  push(()=>{clearInterval(t);window.removeEventListener('focus',foco);ocultarAviso();});
 }
 function reset(){
+ waiAccess=null;
  epoca++;pendientes=0;pendientesAvisables=0;avisablesVistos=null;enPreparacion=0;vistos=null;reclamos=0;reclamosVistos=null;ocultarAviso();idsSucursal.clear();ultimoAvisoId='';ultimoRecordatorioAt=0;estadoLocal='';servidor={tenant:'',locales:new Map()};buscando='';
  if(panel){panel.destruir();panel=null;}anfitrion=null;panelLocal='';ultimoBadge=-1;actualizarInsignia();
 }
 function attach(h){if(!api)api=h;}
 
-window.GestLokMiGustoOrders=Object.freeze({attach,subscribe,reset,view,permitido:allowed,pendingCount,navBadge,quickAccess,
+window.GestLokMiGustoOrders=Object.freeze({attach,subscribe,reset,view,permitido:allowed,pendingCount,navBadge,quickAccess,waiShortcut,
  _test:{actualizar,consultar,colocar,descubrir,recordarPedido,estado:()=>({pendientes,pendientesAvisables,enPreparacion,reclamos,vistos,soundReady,montado:!!panel,locales:[...servidor.locales.keys()]})}});
 })();
