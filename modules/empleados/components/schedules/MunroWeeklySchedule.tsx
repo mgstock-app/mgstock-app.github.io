@@ -7,7 +7,7 @@ import { rpc } from "@/features/access/api";
 import { ScheduleHistory } from "./ScheduleHistory";
 import { MunroEmployeeLinks } from "./MunroEmployeeLinks";
 import {
- diasSemana,evaluarDia,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,revisarFranjas,resumenPersona,resumenLiquidacion,semanaActual,semanaPendiente,estadoSemanaSinCerrar,INICIO_CIERRE_OBLIGATORIO,
+ diasSemana,evaluarDia,franjaSinTrabajoConfirmada,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,revisarFranjas,resumenPersona,resumenLiquidacion,semanaActual,semanaPendiente,estadoSemanaSinCerrar,INICIO_CIERRE_OBLIGATORIO,
  sumarDias,type Estado,type Modalidad,type Persona,type Planilla,type Registro,type SemanaHorarios,type CampoHora,
 } from "@/features/schedules/munro-model";
 import "./munro-weekly.css";
@@ -650,7 +650,9 @@ export function MunroWeeklySchedule(){
              {d.descanso==="off"?"OFF":"Medio OFF"}
            </span>}
        </div>}
-     {CAMPOS.map(([campo,label])=><label key={campo}>
+     {CAMPOS.map(([campo,label])=>franjaSinTrabajoConfirmada(d,campo.startsWith("tm_")?"tm":"tt")
+       ?<span key={campo} className="mhs-hora-oculta" data-campo-hora={campo} aria-hidden="true"/>
+       :<label key={campo} data-campo-hora={campo}>
        <span>{label}</span>
        <input aria-label={label+" · "+cabecera(f)+" · "+fechaCorta(dia)} type="time" step={60}
          disabled={!editarPersona(f.id)||d.descanso==="off"||
@@ -670,7 +672,9 @@ export function MunroWeeklySchedule(){
              {vacio&&editarPersona(f.id)&&<button type="button" aria-pressed={d[campo]===true}
                aria-label={(i===0?"Mañana":"Noche")+" · No trabaja · "+cabecera(f)+" · "+fechaCorta(dia)}
                onClick={()=>cambiarDia(f.id,dia,campo,d[campo]!==true)}>
-               {d[campo]?"✓ OK":(i===0?"TM":"TT")+" · No trabaja"}</button>}
+               {d[campo]?(i===0?"TM":"TT")+" · ✓ OK":(i===0?"TM":"TT")+" · No trabaja"}</button>}
+             {!enRevision&&!editarPersona(f.id)&&franjaSinTrabajoConfirmada(d,prefijo)&&
+               <small>{i===0?"Mañana":"Noche"}: No trabaja · ✓ OK</small>}
            </div>;
          })}
        </div>}

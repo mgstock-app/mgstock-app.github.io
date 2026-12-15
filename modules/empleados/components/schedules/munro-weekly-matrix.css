@@ -20,7 +20,9 @@
  .mhs-tabla .mhs-cuatro .mhs-descansos{position:absolute;top:0;left:0;right:0;display:block;padding:0;background:transparent}
  .mhs-tabla .mhs-descansos select{width:100%;height:30px;min-height:30px;font-size:clamp(10px,.83vw,11px)}
  .mhs-tabla .mhs-cuatro>label:not(.mhs-dia-extra){display:flex;justify-content:center;align-items:center;width:100%;height:70px;min-height:70px;padding:7px 1px;border-top:1px solid #ebeff5;margin:0}
- .mhs-tabla .mhs-cuatro>label:not(.mhs-dia-extra):nth-of-type(4){border-bottom:1px solid #ebeff5}
+ .mhs-tabla .mhs-cuatro>label[data-campo-hora="tt_s"]{border-bottom:1px solid #ebeff5}
+ /* Cada día mantiene la alineación con las cuatro filas semanales, sin input ni foco en la franja no trabajada. */
+ .mhs-tabla .mhs-cuatro>.mhs-hora-oculta{display:block;flex:0 0 70px;height:70px;min-height:70px;box-sizing:border-box;visibility:hidden}
  .mhs-tabla .mhs-cuatro>label:not(.mhs-dia-extra)>span{display:none}
  .mhs-tabla .mhs-cuatro input[type=time]{display:block;width:100%;min-width:0;max-width:100%;height:40px;min-height:40px;margin:0;padding:5px 1px;background:#fbfcfe;text-align:center;border-radius:8px;font-size:clamp(11px,.93vw,13px)}
  .mhs-tabla .mhs-cuatro .mhs-dia-extra{width:100%;min-height:30px;margin:5px 0 0;padding:5px 2px}
@@ -40,6 +42,7 @@
 }
 @media(max-width:760px){
  /* En teléfonos permanecen las tarjetas del día, con etiquetas en cada campo. */
+ .mhs-card .mhs-hora-oculta{display:none}
  .mhs-matriz-etiquetas{display:none}
  .mhs-matriz-colaborador{display:block}
 }

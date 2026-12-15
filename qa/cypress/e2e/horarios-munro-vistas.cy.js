@@ -75,6 +75,53 @@ function iniciar({editable=true,precargados=[],diasFeriados=[],antesDeGuardar=()
 }
 describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
  Cypress.on("uncaught:exception",e=>e.message.includes("Minified React error #418")?false:undefined);
+ it("OK por franja oculta solo esa pareja y permite recuperarla sin alterar otros días ni personas",()=>{
+  cy.viewport(1320,900);
+  const ultimo=iniciar({precargados:[
+   {id:1,nombre:"Gerente ficticia",modalidad:"turno",version:1,semana:SEMANA,datos:{
+    [SEMANA]:{tm_no_trabaja:true,tt_e:"19:00",tt_s:"23:30"},
+    "2026-11-10":{tm_no_trabaja:true,tt_no_trabaja:true}}},
+   {id:4,nombre:"Colaborador ficticio",modalidad:"hora",version:1,semana:SEMANA,datos:{
+    [SEMANA]:{tt_no_trabaja:true,tm_e:"11:00",tm_s:"14:00"}}}
+  ]});
+  const celda=(id,fecha=SEMANA)=>cy.get(".mhs-tabla #mhs-celda-"+id+"-"+fecha);
+  const ok=(turno)=>'button[aria-label^="'+turno+' · No trabaja"]';
+  celda(1).find('input[type="time"]').should("have.length",2);
+  celda(1).find('input[aria-label^="Entrada TM"]').should("not.exist");
+  celda(1).find('input[aria-label^="Entrada TT"]').should("have.value","19:00");
+  celda(1).find(ok("Mañana")).should("have.attr","aria-pressed","true").click();
+  celda(1).find('input[type="time"]').should("have.length",4);
+  celda(1).find('input[aria-label^="Entrada TM"]').should("be.visible").and("have.value","");
+  celda(1).find(ok("Mañana")).should("have.attr","aria-pressed","false").click();
+  celda(1).find('input[type="time"]').should("have.length",2);
+  celda(4).find('input[type="time"]').should("have.length",2);
+  celda(4).find('input[aria-label^="Entrada TM"]').should("have.value","11:00");
+  celda(4).find('input[aria-label^="Entrada TT"]').should("not.exist");
+  celda(1,"2026-11-10").find('input[type="time"]').should("have.length",0);
+  celda(1,"2026-11-10").find(ok("Noche")).click();
+  celda(1,"2026-11-10").find('input[type="time"]').should("have.length",2);
+  celda(1,"2026-11-10").find('input[aria-label^="Entrada TT"]').should("be.visible");
+  cy.get(".mhs-guardar").click();
+  cy.wrap(null).should(()=>{
+   expect(ultimo().p_persona).to.eq(1);
+   expect(ultimo().p_datos[SEMANA]).to.include({tm_no_trabaja:true,tt_e:"19:00",tt_s:"23:30"});
+   expect(ultimo().p_datos["2026-11-10"]).to.include({tm_no_trabaja:true,tt_no_trabaja:false});
+  });
+ });
+ it("móvil: no ocupa espacio de los turnos confirmados y el OK sigue accesible",()=>{
+  cy.viewport(390,844);
+  iniciar({precargados:[{id:1,nombre:"Persona ficticia",modalidad:"turno",version:1,semana:SEMANA,
+   datos:{[SEMANA]:{tm_no_trabaja:true,tt_no_trabaja:true}}}]});
+  const tarjeta=()=>cy.get('.mhs-movil-lista [data-mhs-persona="1"]');
+  tarjeta().find(".mhs-card-expandir").click();
+  tarjeta().find('input[type="time"]').should("not.exist");
+  tarjeta().find(".mhs-hora-oculta").should("not.be.visible");
+  tarjeta().find('button[aria-label^="Noche · No trabaja"]').should("have.attr","aria-pressed","true").click();
+  tarjeta().find('input[type="time"]').should("have.length",2);
+  tarjeta().find('input[aria-label^="Entrada TT"]').should("be.visible");
+  tarjeta().find('button[aria-label^="Noche · No trabaja"]').click();
+  tarjeta().find('input[type="time"]').should("not.exist");
+ });
  it("semana abierta: edición directa y Guardar manual para todo el personal",()=>{
   cy.viewport(1320,900);const ultimo=iniciar({precargados:[
    {id:1,nombre:"Lucía",modalidad:"turno",version:1,semana:SEMANA,datos:{}},
