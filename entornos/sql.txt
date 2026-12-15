@@ -77,4 +77,10 @@ entornos/sql/wai-canal-opcion-siempre-visible.sql
 
 # Reapertura manual de historial de un contacto existente.
 entornos/sql/wai-reabrir-conversacion.sql
+
+# Inventario WAI compatible y cola priorizada sin invalidar conversaciones autorizadas.
+entornos/sql/wai-inventario-v2-cola.sql
+
+# Confirmación de invitaciones sin reenvíos: identificación previa y recibos tardíos.
+entornos/sql/wai-confirmacion-invitaciones.sql
 entornos/sql/catalogo-demo.sql
