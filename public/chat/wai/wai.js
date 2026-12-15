@@ -1362,7 +1362,7 @@ function openDrawer(kind,section=''){
    h.append(nav,body);open(0);
   };
   if(admin)tab('Local',panel('ajustes'));
-  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')],['Canal de WhatsApp',h=>void renderCanalSettings(h)]])):null;
+  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')],['Canal de WhatsApp',h=>void renderCanalSettings(h)]])):null;
   const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
   if(admin)tab('Estadísticas',h=>void renderWaiStatistics(h));
@@ -1464,13 +1464,8 @@ async function renderWaiAutogestion(host){
   const closures=new Set(draft.cierres||[]);
   function dateList(){dates.replaceChildren(...[...closures].sort().map(d=>node('div',{class:'actions'},node('span',{},d.split('-').reverse().join('/')),button('Quitar',()=>{closures.delete(d);dateList();}))));}
   dateList();
-  const review=node('select',{},node('option',{value:'confirmacion'},'Con el aviso de Listo para retirar / En camino'),node('option',{value:'desactivada'},'No solicitar reseña'));
-  review.value=draft.resena==='desactivada'?'desactivada':'confirmacion';
   const promos=toggle('Aplicar las reglas de promociones del catálogo',draft.promos===true,v=>{draft.promos=v;});
   const discounts=toggle('Aplicar el descuento en efectivo configurado en Datos del local',draft.descuento===true,v=>{draft.descuento=v;});
-  const messages={};
-  const fields=[['confirmacion','Pedido aceptado · mensaje adicional'],['listo','Pedido listo · mensaje adicional'],['en_camino','Pedido en camino · mensaje adicional'],['cerrado','Fuera de horario · mensaje adicional'],['despedida','Cierre de conversación · mensaje adicional'],['resena','Invitación a reseña · texto opcional']];
-  const inputs=fields.map(([k,title])=>{const x=node('textarea',{rows:2,maxlength:320,placeholder:'Dejar vacío para conservar el mensaje predeterminado'});x.value=draft.mensajes?.[k]||'';messages[k]=x;return label(title,x);});
   let revision=node('select',{'aria-label':'Versión anterior'},node('option',{value:''},'Elegí una versión anterior'),...(data.historial||[]).map(h=>node('option',{value:h.version},'Versión '+h.version+' · '+new Date(h.fecha).toLocaleString('es-AR'))));
   async function save(action){
    if(busy||!alive())return;
@@ -1480,8 +1475,7 @@ async function renderWaiAutogestion(host){
     const problem=editors.map(e=>e.error()).find(Boolean);if(problem){status.textContent=problem;return;}
     for(const e of editors)draft[e.key]=e.value();
     draft.titulos=Object.fromEntries(Object.entries(titles).map(([k,x])=>[k,x.value.trim()]));
-    draft.cierres=[...closures].sort();draft.resena=review.value;
-    draft.mensajes=Object.fromEntries(Object.entries(messages).map(([k,x])=>[k,x.value.trim()]));
+    draft.cierres=[...closures].sort();
     draft.promos=promos.input.checked;draft.descuento=discounts.input.checked;
    }
    busy=true;form.inert=true;status.textContent='Guardando…';
@@ -1496,12 +1490,88 @@ async function renderWaiAutogestion(host){
    card('Títulos de los pasos del pedido',node('p',{class:'hint'},'Los botones de estos pasos salen de la carta y de los medios de pago. Podés cambiar el texto que acompaña a cada paso; vacío = el predeterminado.'),...titleFields),
    card('Horarios especiales',node('p',{class:'hint'},'Agregá cierres de día completo. Los horarios regulares se editan en Datos del local.'),node('div',{class:'actions'},date,button('Agregar fecha',()=>{if(date.value&&closures.size<60){closures.add(date.value);date.value='';dateList();}})),dates),
    card('Promociones y descuentos',promos.view,discounts.view,node('p',{class:'hint'},'Activá únicamente las reglas que hayas revisado en Catálogo y promociones y Datos del local.')),
-   card('Mensajes y reseñas',...inputs,label('Cuándo pedir la reseña',review,'Conserva el enlace de Google configurado en Datos del local.')),
    node('div',{class:'actions wai-autog-save'},button('Guardar el bot',()=>void save('guardar'),'btn primary'),button('Descartar cambios',async()=>{if(await confirmInPanel('¿Descartar los cambios sin guardar?',{accept:'Descartar cambios',danger:true})&&alive()&&!busy)void renderWaiAutogestion(host);},'btn')),
    card('Historial del bot',node('p',{class:'hint'},'Recuperá una configuración anterior de este editor.'),revision,button('Restaurar versión',()=>void save('restaurar'),'btn',{disabled:!data.historial?.length})));
   status.textContent='Versión '+data.version+' · cambios guardados';
   host.append(form);
  }catch(e){if(alive())status.textContent=e.message||'No se pudo cargar el editor del bot.';}
+}
+async function renderAutomaticReplies(host){
+ host.classList.add('wai-tab-pad');
+ if(!puedeEditarLocal())return;
+ const local=sessionLocal.id,mine=generation,identity=Symbol();
+ host.waiReplies=identity;
+ const alive=()=>host.isConnected&&mine===generation&&host.waiReplies===identity&&sessionLocal?.id===local&&puedeEditarLocal();
+ const status=node('p',{class:'hint',role:'status','aria-live':'polite'},'Cargando respuestas…');
+ host.replaceChildren(node('h2',{},'Respuestas automáticas'),node('p',{class:'hint'},'Configuración de '+(sessionLocal.nombre||'este local')+'. Los cambios no afectan a otras sucursales.'),status);
+ try{
+  const data=await rpc('wai_autogestion',{p_sucursal:local});
+  if(!alive())return;
+  const defaults=data.respuestas_default;
+  if(!defaults||!Object.keys(defaults).length){status.textContent='El catálogo todavía no está disponible en este entorno. No se hicieron cambios.';return;}
+  const draft=structuredClone(data.config||{}),fieldsByKey={},groups=new Map();
+  const form=node('div',{class:'wai-settings wai-autog-form'});
+  let busy=false;
+  const label=(text,input,hint)=>node('label',{},node('strong',{},text),input,hint?node('small',{class:'hint'},hint):null);
+  const card=(title,...items)=>node('section',{class:'connection-card wai-autog-card'},node('h3',{},title),...items);
+  const examples={empresa:sessionLocal.nombre||'Tu empresa',apertura:'hoy a las 11:00 hs',proxima:' Volvemos a abrir hoy a las 11:00 hs.',fecha:'martes a las 11:00 hs'};
+  for(const [key,base] of Object.entries(defaults)){
+   const config=draft.respuestas_automaticas?.[key]||base;
+   const enabled=node('input',{type:'checkbox',checked:config.habilitado!==false});
+   const input=node('textarea',{rows:4,maxlength:800,'aria-label':base.titulo});
+   input.value=config.texto??base.texto;
+   const state=node('small',{class:'hint'}),preview=node('p',{class:'wai-autog-preview',style:'white-space:pre-wrap'});
+   const refresh=()=>{state.textContent=enabled.checked?'Activada':'Desactivada';preview.textContent=enabled.checked?input.value.replace(/\{\{([^{}]+)\}\}/g,(all,k)=>examples[k]??all):'No se envía esta respuesta automática.';};
+   enabled.onchange=refresh;input.oninput=refresh;refresh();
+   const restore=()=>{enabled.checked=base.habilitado!==false;input.value=base.texto;refresh();};
+   fieldsByKey[key]={base,enabled,input,restore};
+   if(!groups.has(base.grupo))groups.set(base.grupo,[]);
+   groups.get(base.grupo).push(card(base.titulo,node('p',{class:'hint'},base.detalle),
+    node('label',{class:'wai-autog-toggle'},enabled,'Enviar automáticamente · ',state),
+    label('Mensaje',input,base.variables?.length?'Usá las variables: '+base.variables.map(k=>'{{'+k+'}}').join(', '):null),
+    node('strong',{},'Vista previa · no envía mensajes'),preview,button('Restaurar predeterminado',restore,'btn')));
+  }
+  const review=node('select',{},node('option',{value:'confirmacion'},'Con el aviso de Listo para retirar / En camino'),node('option',{value:'entrega'},'Al entregar el pedido'),node('option',{value:'desactivada'},'No solicitar reseña'));
+  review.value=['entrega','desactivada'].includes(draft.resena)?draft.resena:'confirmacion';
+  const messages={};
+  const fields=[['confirmacion','Pedido aceptado · mensaje adicional'],['listo','Pedido listo · mensaje adicional'],['en_camino','Pedido en camino · mensaje adicional'],['entregado','Pedido entregado · mensaje adicional'],['cerrado','Fuera de horario · mensaje adicional'],['despedida','Cierre de conversación · mensaje adicional'],['resena','Invitación a reseña · texto opcional']];
+  const inputs=fields.map(([k,title])=>{const x=node('textarea',{rows:2,maxlength:320,placeholder:'Dejar vacío para conservar el mensaje predeterminado'});x.value=draft.mensajes?.[k]||'';messages[k]=x;return label(title,x);});
+
+  function validate(){
+   const overrides={};
+   for(const [key,{base,enabled,input}] of Object.entries(fieldsByKey)){
+    const value=input.value;
+    if(!value.trim()||value.length>800)throw Error('Completá el mensaje de «'+base.titulo+'» (1 a 800 caracteres).');
+    const vars=[...value.matchAll(/\{\{([^{}]+)\}\}/g)].map(m=>m[1]);
+    if(vars.some(v=>!base.variables?.includes(v)))throw Error('Variable no admitida en «'+base.titulo+'».');
+    if((base.requeridas||[]).some(v=>vars.filter(x=>x===v).length!==1))throw Error('Conservá una vez cada variable obligatoria en «'+base.titulo+'».');
+    if(value!==base.texto||enabled.checked!==(base.habilitado!==false))overrides[key]={texto:value,habilitado:enabled.checked};
+   }
+   draft.respuestas_automaticas=overrides;
+   draft.mensajes={...draft.mensajes,...Object.fromEntries(Object.entries(messages).map(([k,x])=>[k,x.value.trim()]))};
+   draft.resena=review.value;
+  }
+  async function save(){
+   if(busy||!alive())return;
+   try{validate();}catch(e){status.textContent=e.message;return;}
+   busy=true;form.inert=true;status.textContent='Guardando…';
+   try{
+    const result=await rpc('wai_autogestion',{p_sucursal:local,p_accion:'guardar',p_version:data.version,p_config:draft});
+    if(!alive())return;
+    const saved=await rpc('wai_autogestion',{p_sucursal:local});
+    if(!alive())return;
+    if(saved.version!==result.version||Object.keys(fieldsByKey).some(k=>{const actual=saved.config?.respuestas_automaticas?.[k]||defaults[k];const {enabled,input}=fieldsByKey[k];return actual.texto!==input.value||(actual.habilitado!==false)!==enabled.checked;}))throw Error('No se pudo confirmar el guardado. Volvé a cargar antes de editar.');
+    await renderAutomaticReplies(host);
+   }catch(e){if(alive())status.textContent=e.message||'No se pudo verificar el guardado. Volvé a cargar.';}
+   finally{busy=false;form.inert=false;}
+  }
+  form.append(node('p',{class:'hint'},'Editá, activá o desactivá cada respuesta. Las acciones del pedido y de atención humana siguen funcionando aunque apagues sus avisos. Los textos de los botones se editan en Bienvenida y menús.'),
+   ...[...groups].map(([group,cards],i)=>node('details',{class:'connection-card wai-autog-card',open:i===0},node('summary',{},group+' ('+cards.length+')'),...cards)),
+   card('Textos adicionales de pedidos y reseña',node('p',{class:'hint'},'Dejá vacío un texto adicional para no agregarlo al aviso del sistema. Los datos del pedido se mantienen.'),...inputs,label('Cuándo pedir la reseña',review,'Conserva el enlace de Google de Datos del local.')),
+   node('div',{class:'actions wai-autog-save'},button('Guardar respuestas',()=>void save(),'btn primary'),button('Descartar cambios',async()=>{if(!busy&&await confirmInPanel('¿Descartar los cambios sin guardar?',{accept:'Descartar cambios',danger:true})&&alive())void renderAutomaticReplies(host);},'btn')));
+  status.textContent='Versión '+data.version+' · configuración guardada';
+  host.append(form);
+ }catch(e){if(alive())status.textContent=e.message||'No se pudieron cargar las respuestas.';}
 }
 async function renderWaiStatistics(host){
  host.classList.add('wai-tab-pad');
