@@ -102,7 +102,7 @@ begin
      select ciclo_id into ciclo from gestlok_chat_private.wai_mensajes where id=m;
      if not exists(select 1 from gestlok_chat_private.wai_mensajes x where x.id=m and agente_procesado_at is not null) then raise exception 'Entrada no procesada: %/%/%',s.slug,modo,c.texto;end if;
      if (select count(*) from gestlok_chat_private.wai_mensajes where piloto_id=p.id and direccion='salida')<>1
-        or not exists(select 1 from gestlok_chat_private.wai_mensajes where piloto_id=p.id and direccion='salida' and evento='agente:'||m||':elogio' and texto like '¡Muchas gracias por tus lindas palabras!%' and interaccion is null and imagen_url is null and tipo_enlace_pedido is null and not canal_invitacion) then
+        or not exists(select 1 from gestlok_chat_private.wai_mensajes where piloto_id=p.id and direccion='salida' and evento='agente:'||m||':elogio' and texto='¡Muchas gracias por tus lindas palabras! ❤️ Nos alegra mucho saber que tuviste una buena experiencia . ¡Te esperamos pronto!' and interaccion is null and imagen_url is null and tipo_enlace_pedido is null and not canal_invitacion) then
       raise exception 'Elogio envió menú o respuesta duplicada: %/%/%',s.slug,modo,c.texto;
      end if;
      if exists(select 1 from gestlok_chat_private.wai_atencion_hilos a where a.hilo_id=gestlok_chat_private.wai_hilo(p) and (a.manual or a.pendiente or a.ficha is not null or a.modalidad is not null or a.pedido_solicitado_at is not null))
