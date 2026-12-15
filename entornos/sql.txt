@@ -67,3 +67,6 @@ entornos/sql/wai-inventario-v2-cola.sql
 
 # Confirmación de invitaciones sin reenvíos: identificación previa y recibos tardíos.
 entornos/sql/wai-confirmacion-invitaciones.sql
+
+# Reservas serializadas de invitaciones, espera por línea y sin reintentos automáticos.
+entornos/sql/wai-canal-envio-serial.sql
