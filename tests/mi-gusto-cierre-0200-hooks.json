@@ -1,0 +1,32 @@
+{
+  "hooks": [
+    {
+      "actual": "// Día operativo de Mi Gusto: cambia a las 02:00, igual que el cierre automático de la base.",
+      "original": "// Día operativo de Mi Gusto: cambia a las 00:50, igual que el cierre automático de la base."
+    },
+    {
+      "actual": "new Date(Date.now() - 120 * 60000)",
+      "original": "new Date(Date.now() - 50 * 60000)"
+    },
+    {
+      "actual": "Podés cerrar el turno manualmente hasta las 02:00 de la madrugada del día siguiente. Si queda abierto, a esa hora se guarda automáticamente en Historial.",
+      "original": "El historial se registra al cerrar el turno; si nadie lo cierra, se cierra solo a las 00:50."
+    },
+    {
+      "actual": "Se guardarán los cambios y una copia completa en Historial, con la fecha operativa y sucursal. A las 02:00 de la madrugada se prepara la planilla del próximo día.",
+      "original": "Se guardarán los cambios y una copia completa en Historial, con fecha de hoy y sucursal. La planilla se vaciará automáticamente a las 00:50 para el próximo día."
+    },
+    {
+      "actual": " · Turno cerrado automáticamente",
+      "original": " · Turno cerrado automáticamente a las 00:50"
+    },
+    {
+      "actual": "if (stockLocalCierreHoy()){ toast(stockLocalCierreHoy().cierreAutomatico ? 'Este turno ya se cerró automáticamente y está guardado en Historial.' : 'Este turno ya fue cerrado manualmente y está guardado en Historial.',true); return; }",
+      "original": "if (stockLocalCierreHoy()){ toast('Este turno ya figura cerrado en el historial.',true); return; }"
+    },
+    {
+      "actual": "toast(stockLocalCierreHoy() ? 'El turno ya está cerrado y guardado en Historial.' : 'No se pudo cerrar el turno. Verificá que los datos estén cargados y tengas conexión; luego reintentá.',true); return;",
+      "original": "toast('No se pudo cerrar el turno: verificá conexión e historial antes de reintentar.',true); return;"
+    }
+  ]
+}
