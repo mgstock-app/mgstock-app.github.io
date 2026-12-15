@@ -203,3 +203,24 @@ test('El inicio de gerentes también destaca nombre de empresa y sucursal verifi
  assert.doesNotMatch(h,/<h1><span>GEST<\/span><span>LOK<\/span><\/h1>/);
  assert.equal(calls,1,'El nombre del gerente se consulta una vez por empresa');
 });
+
+test('Mi Gusto: la dueña ve accesos WAI directos de las dos sucursales autorizadas en Inicio',async()=>{
+ const tenant='cb0dc04a-9a13-434f-a3d0-47f1d8f39670';
+ const make=async(ids,role='dueno',preview=false,currentTenant=tenant)=>{
+  const data={...context(),tenant_id:tenant,local_ids:ids};
+  const S={loaded:{e:true},me:{tenant_id:currentTenant}};
+  const window={addEventListener(){},GestLokSupabase:{rpc:async()=>({data,error:null})}};
+  vm.runInNewContext(source,{window,document:{addEventListener(){}}});
+  const a=window.GestLokOwnerAreas;let currentRole='dueno';
+  a.attach({role:()=>currentRole,S,render(){}});
+  await a.refresh();currentRole=role;
+  if(preview)window.GestLokCreatorSupport={previewRol:()=> 'dueno'};
+  return a.view([],()=> '');
+ };
+ const both=await make(['munro','torcuato']);
+ assert.match(both,/data-owner-wai="munro" href="\/wai\/\?local=mi-gusto-munro" target="_blank" rel="noopener noreferrer"/);
+ assert.match(both,/data-owner-wai="torcuato" href="\/wai\/\?local=mi-gusto-torcuato" target="_blank" rel="noopener noreferrer"/);
+ const single=await make(['munro']);assert.match(single,/data-owner-wai="munro"/);assert.doesNotMatch(single,/data-owner-wai="torcuato"/);
+ for(const html of [await make([]),await make(['munro'],'gerente'),await make(['munro'],'dueno',true),await make(['munro'],'dueno',false,'otro-tenant')])
+  assert.doesNotMatch(html,/data-owner-wai=/);
+});

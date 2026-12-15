@@ -288,6 +288,19 @@
       '<div class="gl-oh-userwrap"><button class="gl-oh-user" data-owner-nav="user" aria-haspopup="menu" aria-expanded="'+menuOpen+'"><span class="gl-oh-avatar" aria-hidden="true">'+esc((n||'?').charAt(0).toUpperCase())+'</span><span class="gl-oh-who"><b>Hola'+(n?', '+esc(n):'')+'</b><small>'+esc(roleName())+'</small></span>'+svg(I.down,18)+'</button>'+
       (menuOpen?'<div class="gl-oh-menu" role="menu"><button role="menuitem" data-owner-nav="account">'+svg(I.file,18)+'Mi cuenta</button><button role="menuitem" data-owner-nav="settings">'+svg(I.gear,18)+'Ajustes</button>'+(isSoloOwner()?'':'<button role="menuitem" data-owner-nav="team">'+svg(I.team,18)+'Equipo y accesos</button>')+'<button role="menuitem" data-au="out">'+svg(I.out,18)+'Salir</button></div>':'')+'</div></div></header>';
   }
+  // Acceso directo de la dueña, incluso antes de elegir una sucursal en el menú.
+  // Los locales salen del contexto de propietario validado; WAI vuelve a comprobar sus permisos al abrirse.
+  function ownerWaiTile(){
+    const tenant='cb0dc04a-9a13-434f-a3d0-47f1d8f39670';
+    if(api?.role?.()!=='dueno'||window.GestLokCreatorSupport?.previewRol?.()||state.status!=='ready'||
+       api.S.me?.tenant_id!==tenant||state.data?.tenant_id!==tenant||!Array.isArray(state.data?.local_ids))return '';
+    const branches=[['munro','mi-gusto-munro','Munro'],['torcuato','mi-gusto-torcuato','Don Torcuato']]
+      .filter(([id])=>state.data.local_ids.includes(id));
+    if(!branches.length)return '';
+    return '<section class="gl-home-essential-actions gl-owner-wai-access" aria-label="Gestlok WAI"><h2>Gestlok WAI</h2>'+
+      '<div class="gl-home-essential-links">'+branches.map(([id,slug,name])=>
+      '<a class="btn primary" data-owner-wai="'+id+'" href="/wai/?local='+slug+'" target="_blank" rel="noopener noreferrer" aria-label="Abrir Gestlok WAI '+name+' en otra pestaña">WAI · '+name+'</a>').join('')+'</div></section>';
+  }
   function view(locals,card){
     shown={locals:locals||[],card:card||(()=>'')};
     // El Molino Café dentro de una sucursal: Inicio propio con avisos según el local.
@@ -317,6 +330,7 @@
     const futurePrices=isSoloOwner()?'':window.GestLokFuturePricing?.homeTile?.(state.data,api)||'';
     return '<section class="gl-owner-landing" aria-label="Inicio del negocio · '+name+'">'+
       businessWelcome(state.data.company_name,branded,isSoloOwner())+
+      ownerWaiTile()+
       '<div class="gl-owner-areas'+(commerce?'':' gl-owner-areas-one')+'">'+
       (commerce&&!isSoloOwner()&&!commercialPrepOnly?'<article class="gl-owner-area gl-owner-business" data-owner-go="business" aria-labelledby="gl-owner-business-t"><div class="gl-owner-area-icon">'+ICON_STORE+'</div>'+
         '<div class="gl-owner-area-title"><h2 id="gl-owner-business-t">Administrar <span>'+(commercialPrepOnly?'mi tienda':'mi empresa')+'</span></h2><button class="gl-owner-arrow" data-owner-nav="business" aria-label="Abrir administración comercial">'+svg(I.right,26)+'</button></div>'+
