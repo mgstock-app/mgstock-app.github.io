@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 
 const leer = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const sql = leer('supabase/migrations/20261123130000_mi_gusto_cierre_automatico_0050.sql');
@@ -27,7 +28,7 @@ test('las pantallas avisan el cierre automático y conservan el cierre manual', 
   assert.match(app, /Turno cerrado automáticamente/);
   assert.match(app, /data-act="stock-local-close"/);
   assert.match(conteo, /Podés cerrar hasta las 02:00 de la madrugada del día siguiente/);
-  assert.match(conteo, /new Date\(Date\.now\(\)-120\*60000\)/);
+  assert.match(conteo, /new Date\(new Date\(\)\.getTime\(\)-120\*60000\)/);
   assert.match(conteo, /data-gcm-finalize/);
   const runtime = leer('components/stock-runtime.tsx');
   assert.equal((runtime.match(/-cierre-0200-20261215/g) || []).length, 4);
@@ -41,4 +42,15 @@ test('las pantallas avisan el cierre automático y conservan el cierre manual', 
   assert.match(sql,/v_ahora::date >= date '2026-12-16' then time '02:00' else time '00:50'/);
   assert.match(sql,/v_dia >= date '2026-12-15' then time '02:00' else time '00:50'/);
   assert.doesNotMatch(sql,/delete from|drop table|truncate/i);
+});
+
+test('Conteo y Stock Local conservan el día operativo antes de las 02:00', () => {
+  const stock=leer('public/stock/app.js').match(/const stockLocalHoyAR = \(\) => \{[\s\S]*?\n\};/)[0];
+  const conteo=leer('public/stock/mi-gusto-conteo.js').match(/const arDay=.*?;\};/)[0];
+  for(const [instant,expected] of [['2026-12-16T03:00:00Z','2026-12-15'],['2026-12-16T04:59:59Z','2026-12-15'],['2026-12-16T05:00:00Z','2026-12-16']]){
+    class Today extends Date {constructor(...args){super(...(args.length?args:[instant]));}static now(){return Date.parse(instant);}}
+    const ctx=vm.createContext({Date:Today,Intl});
+    assert.equal(vm.runInContext(stock+'stockLocalHoyAR()',ctx),expected);
+    assert.equal(vm.runInContext(conteo+'arDay()',ctx),expected);
+  }
 });
