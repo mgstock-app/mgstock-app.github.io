@@ -5,6 +5,13 @@ export type Estado = "activo" | "refuerzo" | "inactivo";
 export type DescansoDia = "" | "off" | "medio_off";
 export type CampoHora = "tm_e" | "tm_s" | "tt_e" | "tt_s";
 export type DiaHorarios = Partial<Record<CampoHora,string>> & { feriado?:boolean; vacaciones_dia?:boolean; feriados_habilitados?:boolean; vacaciones_habilitadas?:boolean; inactivo_desde?:string; off?:string; vacaciones?:string; observaciones?:string; descanso?:DescansoDia; tm_no_trabaja?:boolean; tt_no_trabaja?:boolean };
+// Ocultar solo franjas vacías que fueron revisadas explícitamente; una inconsistencia
+// histórica (OK con horas reales) debe quedar a la vista para poder corregirla.
+export function franjaSinTrabajoConfirmada(d:DiaHorarios,prefijo:"tm"|"tt"):boolean{
+ return prefijo==="tm"
+   ?d.tm_no_trabaja===true&&!d.tm_e&&!d.tm_s
+   :d.tt_no_trabaja===true&&!d.tt_e&&!d.tt_s;
+}
 export type SemanaHorarios = Record<string,DiaHorarios>;
 export type Persona = {id:number; nombre:string; modalidad:Modalidad; estado:Estado; inactivo_desde?:string|null};
 export type Registro = {id:number; semana:string; datos:SemanaHorarios; nombre:string; modalidad:Modalidad; version:number; estado?:Estado; inactivo_desde?:string|null};
