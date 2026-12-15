@@ -1096,9 +1096,12 @@
     const chk = (k, texto) => { const i = el('input', {type: 'checkbox', checked: !!a[k], disabled: !editable}); f[k] = i; return el('label', {class: 'check'}, i, ' ' + texto); };
     const diasNombres=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
     const dias=diasNombres.map((d,i)=>el('label',{class:'check'},el('input',{type:'checkbox',value:String(i+1),checked:(a.dias_apertura||[1,2,3,4,5,6,7]).includes(i+1),disabled:!editable}),' '+d));
+    // Los inputs de hora no admiten 24:00; la base usa ese valor para el fin del día.
+    const finTurnoVisible=fin=>fin==='24:00'?'00:00':fin;
+    const finTurnoGuardado=fin=>fin==='00:00'?'24:00':fin;
     const turnos=Array.from({length:3},(_,i)=>{
       const inicio=el('input',{type:'time',disabled:!editable}),fin=el('input',{type:'time',disabled:!editable});
-      inicio.value=a.turnos_chat?.[i]?.inicio||'';fin.value=a.turnos_chat?.[i]?.fin||'';
+      inicio.value=a.turnos_chat?.[i]?.inicio||'';fin.value=finTurnoVisible(a.turnos_chat?.[i]?.fin||'');
       return {inicio,fin,vista:el('div',{class:'dos'},campo('Turno '+(i+1)+' · Desde',inicio),campo('Hasta',fin))};
     });
     const seleccionPagos=(k)=>Object.entries(PAGOS).map(([v,t])=>el('label',{class:'check'},el('input',{type:'checkbox',value:v,checked:(a[k]||a.medios_pago||[]).includes(v),disabled:!editable}),' '+t));
@@ -1159,10 +1162,10 @@
     const form = el('form', {class: 'ajustes', onsubmit: async e => {
       e.preventDefault();
       if(!editable||S.suc.id!==sucAjustes)return;
-      const diasElegidos=seleccion(dias).map(Number),horas=turnos.filter(t=>t.inicio.value||t.fin.value).map(t=>({inicio:t.inicio.value,fin:t.fin.value}));
+      const diasElegidos=seleccion(dias).map(Number),horas=turnos.filter(t=>t.inicio.value||t.fin.value).map(t=>({inicio:t.inicio.value,fin:finTurnoGuardado(t.fin.value)}));
       if(!diasElegidos.length)return aviso('Elegí al menos un día de apertura.',true);
       if(horas.some(t=>!t.inicio||!t.fin))return aviso('Completá cada turno: «Desde» y «Hasta».',true);
-      if(horas.some(t=>t.inicio>=t.fin))return aviso('En cada turno, el horario «Hasta» debe ser posterior a «Desde» (dentro del mismo día).',true);
+      if(horas.some(t=>t.inicio>=t.fin))return aviso('En cada turno, «Hasta» debe ser posterior a «Desde». Usá 00:00 para el cierre a medianoche.',true);
       horas.sort((a,b)=>a.inicio.localeCompare(b.inicio));
       if(horas.some((t,i)=>i&&horas[i-1].fin>t.inicio))return aviso('Los turnos se superponen.',true);
       const pagosRetiro=seleccion(retiro),pagosEnvio=seleccion(envio);
@@ -1189,7 +1192,7 @@
         return aviso('El pedido mínimo debe estar entre $0 y $9.999.999.', true);
       try {
         await rpc('panel_config_guardar', {p_sucursal: sucAjustes, p_version: a.version, p_config: {
-          activa: f.activa.checked, horario: horas.length ? (diasElegidos.length===7?'Todos los días':diasElegidos.map(d=>diasNombres[d-1]).join(', '))+' · '+horas.map(t=>t.inicio+' a '+t.fin).join(' y ') : f.horario.value, direccion: f.direccion.value,
+          activa: f.activa.checked, horario: horas.length ? (diasElegidos.length===7?'Todos los días':diasElegidos.map(d=>diasNombres[d-1]).join(', '))+' · '+horas.map(t=>t.inicio+' a '+finTurnoVisible(t.fin)).join(' y ') : f.horario.value, direccion: f.direccion.value,
           dias_apertura:diasElegidos, turnos_chat:horas,
           ...(waiPagos?{wai_medios_pago:waiPagos}:{medios_pago_retiro:pagosRetiro,medios_pago_envio:pagosEnvio,medios_pago:elegidos}),
           ...(WAI_SLUG?{demora_retiro:f.demora_retiro.value,demora_envio:f.demora_envio.value}:{}),
@@ -1216,7 +1219,7 @@
       campo('Ubicación · enlace de Maps',inp('ubicacion_url',{type:'url',maxlength:1500,placeholder:'https://maps.app.goo.gl/…'})),
       campo('Reservas · instrucciones del local',inp('reservas_info',{tag:'textarea',rows:3,maxlength:500,placeholder:'Si acepta reservas, indicá cómo solicitarlas. No se confirman automáticamente.'}))),
     el('section',{class:'bloque'},el('h3',{text:'Días y horarios de apertura'}),
-      el('p',{class:'nota',text:'Elegí los días hábiles y hasta tres turnos diarios. Si dejás los turnos vacíos, el estado seguirá siendo manual. Los turnos deben terminar el mismo día.'}),
+      el('p',{class:'nota',text:'Elegí los días hábiles y hasta tres turnos diarios. Si dejás los turnos vacíos, el estado seguirá siendo manual. Los turnos deben terminar el mismo día. Para cerrar a medianoche, elegí 00:00 en Hasta.'}),
       el('div',{class:'medios'},dias),turnos.map(t=>t.vista)),
     el('section',{class:'bloque'},el('h3',{text:'Carta para clientes'}),
       el('p',{class:'nota',text:'La carta con precios y productos se edita en Carta. También podés mostrar un texto o una foto propia de esta sucursal.'}),
