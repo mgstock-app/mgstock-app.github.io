@@ -22,7 +22,7 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/gestlok-offline.js?rev=offline-20261027",
     "/stock/gestlok-commerce.js", "/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117-pendientes-20261214",
     "/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212",
-    "/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113",
+    "/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113-wai-duena-20261215",
     "/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101",
     "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208",
   ];
@@ -108,7 +108,7 @@ export function StockRuntime() {
       // Caja diaria por empresa (pedido #200): el servidor decide qué empresa la ve.
       if (!visitor) await load("/stock/gestlok-caja-diaria.js?rev=caja-integrada-20261104");
       if (!visitor) await load("/stock/gestlok-scanner-invites.js");
-      await load("/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113");
+      await load("/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113-wai-duena-20261215");
       await load("/stock/gestlok-creator-mode.js?rev=creadora-inicio-20261026");
       await load("/stock/gestlok-creator-support.js?rev=creadora-permisos-20261108");
       // NFC y QR: solo la creadora. La librería de QR se carga antes del panel que la usa.
