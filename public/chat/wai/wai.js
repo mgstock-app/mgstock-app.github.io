@@ -41,6 +41,10 @@ const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_
 let canalConfig=null,canalFetchedAt=0,canalFetch=null;
 const canalPending=new Map();
 const canalReady=()=>canalConfig?.sucursal_id===sessionLocal?.id&&canalConfig?.configurado===true;
+let publicidadConfig=null,publicidadFetchedAt=0,publicidadFetch=null;
+const publicidadPending=new Map();
+const publicidadReady=()=>publicidadConfig?.sucursal_id===sessionLocal?.id&&publicidadConfig?.configurado===true&&publicidadConfig.modo!=='canal';
+const publicidadMode=()=>publicidadConfig?.sucursal_id===sessionLocal?.id?publicidadConfig.modo:'ambos';
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
@@ -62,7 +66,7 @@ function login(){
  access(title,'Ingresá con el usuario y contraseña que te asignó la administración. Solo vas a acceder a tus locales autorizados.',form,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
 }
 async function init(){
- const mine=++generation;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();destroyed=false;connectionPoll?.controller.abort();connectionPoll=null;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';rows=[];clearInterval(navigatorTimer);
+ const mine=++generation;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();destroyed=false;connectionPoll?.controller.abort();connectionPoll=null;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';rows=[];clearInterval(navigatorTimer);
  try{
   if(params.has('aprobar_qr')&&!trialEnvironment()){
    if(await window.GestlokLocalAccess.approveRequested(sb,root))return;
@@ -459,7 +463,7 @@ async function registerTrial(box){
 }
 function clearPrivate(){
  cancelPanelConfirmation?.();drawerOpener=null;drawerKind='';
- generation++;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function confirmInPanel(message,{title='Confirmar acción',accept='Confirmar',danger=false}={}){
@@ -903,6 +907,34 @@ function loadCanal(){
   if(mine===generation&&sessionLocal?.id===id&&canalFetch===request){canalConfig=null;renderCanalState();}
  }).finally(()=>{if(canalFetch===request)canalFetch=null;});
 }
+function loadPublicidad(){
+ if(!sessionLocal||destroyed||publicidadFetch||Date.now()-publicidadFetchedAt<30000)return;
+ const mine=generation,id=sessionLocal.id;publicidadFetchedAt=Date.now();
+ const request=rpc('wai_publicidad_config',{p_sucursal:id});publicidadFetch=request;
+ void request.then(data=>{
+  if(mine!==generation||sessionLocal?.id!==id||publicidadFetch!==request)return;
+  if(data?.sucursal_id!==id)throw Error('Configuración no disponible');
+  publicidadConfig=data;renderCanalState();
+ }).catch(()=>{
+  if(mine===generation&&sessionLocal?.id===id&&publicidadFetch===request){publicidadConfig=null;renderCanalState();}
+ }).finally(()=>{if(publicidadFetch===request)publicidadFetch=null;});
+}
+async function sendPublicidad(c){
+ if(orderBusy||claimed||pendingUnknown.has(c.id)||publicidadPending.has(c.id)||selected!==c.id||!publicidadReady()||!orderReady(c)||c.cerrado_at||(publicidadConfig.imagen_url&&!c.imagenes_activas))return;
+ const mine=generation,id=sessionLocal.id,event=crypto.randomUUID(),version=publicidadConfig.version;
+ orderBusy=true;publicidadPending.set(c.id,event);renderCanalState();orderMessage('Preparando publicidad…');
+ try{
+  if(await rpc('wai_publicidad_enviar',{p_sucursal:id,p_piloto:c.id,p_evento:event,p_version:version})!==true)throw Error('No confirmado');
+  if(mine===generation&&selected===c.id)orderMessage('Publicidad en cola. Verificá el envío en el chat.');
+ }catch(e){
+  if(mine===generation){
+   if(e.waiRejected){publicidadPending.delete(c.id);publicidadFetchedAt=0;loadPublicidad();if(selected===c.id)orderMessage(e.message);}
+   else if(selected===c.id)orderMessage('No se confirmó la publicidad. No la repitas hasta verificar el chat.');
+  }
+ }finally{
+  if(mine===generation){orderBusy=false;renderCanalState();void refresh();}
+ }
+}
 async function inviteCanal(c){
  if(orderBusy||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||canalLabel(c)||selected!==c.id||!canalReady()||!orderReady(c)||c.cerrado_at)return;
  const mine=generation,id=sessionLocal.id;
@@ -1153,7 +1185,7 @@ function renderOrder(c){
  const scheduledFuture=!!c.ficha?.programado_para&&Date.parse(c.ficha.programado_para)>Date.now();
  const postventaActiva=Date.parse(c.postventa_hasta||'')>Date.now();
  const reopen=canReopenConversation(c);
- const sig=JSON.stringify([c.id,ready,orderTransport,reopen,c.archivado,scheduledFuture,postventaActiva,c.postventa_hasta,!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000,c.transferencia_configurada,c.resena_configurada,canalReady(),canalPending.has(c.id),c.canal_invitacion_estado,claimed,pendingUnknown.has(c.id),orders,c.ficha,orderBusy,c.opciones_activas,c.imagenes_activas,c.atencion_manual,c.atencion_pendiente,c.pedido_pendiente,c.pedido_texto,c.pedidos_habilitados,c.modalidad_detectada,c.seguimiento_min,c.agente_activo,c.ciclo_activo,c.cerrado_at,c.aviso_cierre,c.aviso_cierre_estado,c.alerta_sync,c.alerta_sync_at]);
+ const sig=JSON.stringify([c.id,ready,orderTransport,reopen,c.archivado,scheduledFuture,postventaActiva,c.postventa_hasta,!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000,c.transferencia_configurada,c.resena_configurada,canalReady(),canalPending.has(c.id),publicidadMode(),publicidadReady(),publicidadConfig?.version,publicidadPending.has(c.id),c.canal_invitacion_estado,claimed,pendingUnknown.has(c.id),orders,c.ficha,orderBusy,c.opciones_activas,c.imagenes_activas,c.atencion_manual,c.atencion_pendiente,c.pedido_pendiente,c.pedido_texto,c.pedidos_habilitados,c.modalidad_detectada,c.seguimiento_min,c.agente_activo,c.ciclo_activo,c.cerrado_at,c.aviso_cierre,c.aviso_cierre_estado,c.alerta_sync,c.alerta_sync_at]);
  if(sig===orderSignature)return;orderSignature=sig;
  const disabled=orderBusy||!ready||!!c.cerrado_at;
  const recent=!!last&&Date.parse(last.atencion_finalizada_at||last.creado_at)>Date.now()-14400000, activeOrder=recent&&last.estado!=='entregado'&&!last.atencion_finalizada_at, collecting=!!c.ficha&&!['pendiente','confirmado'].includes(c.ficha.estado),newRequest=!!c.pedido_pendiente||collecting,ficha=newRequest?c.ficha:last?.ficha||c.ficha,modeKey=newRequest?c.modalidad_detectada:recent?last.modalidad:c.modalidad_detectada;
@@ -1192,9 +1224,10 @@ function renderOrder(c){
  }
  const transferSelected=ficha?.pago==='transferencia'&&(newRequest||recent);
  const transfer=transferSelected?button('Enviar datos de transferencia',()=>void orderAction(c,'transferencia'),'btn order-btn wai-transfer-direct',{disabled:orderDisabled||!c.transferencia_configurada,title:c.transferencia_configurada?'Enviar el alias y titular de este local':'Completá los datos en Ajustes'}):null;
- const canal=button(canalLabel(c)||'📢 Invitar al canal',()=>void inviteCanal(c),'btn order-btn wai-canal-direct',{disabled:disabled||!canalReady()||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!!canalLabel(c),title:canalLabel(c)||(!canalReady()?'Este local todavía no tiene un canal configurado':canalPending.has(c.id)?'Invitación sin confirmar; verificá el chat':'Enviar la invitación al canal de este local')});
+ const canal=publicidadMode()!=='publicidad'?button(canalLabel(c)||'📢 Invitar al canal',()=>void inviteCanal(c),'btn order-btn wai-canal-direct',{disabled:disabled||!canalReady()||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!!canalLabel(c),title:canalLabel(c)||(!canalReady()?'Este local todavía no tiene un canal configurado':canalPending.has(c.id)?'Invitación sin confirmar; verificá el chat':'Enviar la invitación al canal de este local')}):null;
+ const publicidad=publicidadMode()!=='canal'?button('📣 Publicidad',()=>void sendPublicidad(c),'btn order-btn wai-canal-direct wai-publicidad-direct',{disabled:disabled||!publicidadReady()||claimed||pendingUnknown.has(c.id)||publicidadPending.has(c.id)||!!(publicidadConfig?.imagen_url&&!c.imagenes_activas),title:!publicidadReady()?'Configurá la publicidad desde Ajustes':publicidadPending.has(c.id)?'Verificá el envío en el chat':publicidadConfig?.imagen_url&&!c.imagenes_activas?'El conector aún no permite enviar imágenes':'Enviar publicidad guardada a este cliente'}):null;
  const reopenButton=(c.archivado||c.cerrado_at)?button('Reabrir chat',()=>void attentionAction(c,'reabrir'),'btn primary order-btn',{disabled:orderBusy||!reopen||claimed||pendingUnknown.has(c.id),title:reopen?'Iniciar una atención nueva sin enviar mensajes':'Esperá una conexión y un mensaje previo autorizado'}):null;
- const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,reopenButton,next,menu);
+ const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,publicidad,reopenButton,next,menu);
  const content=[panel];
  if(c.alerta_sync&&c.alerta_sync_at)content.unshift(node('div',{class:'order-complaint compact'},node('strong',{},'⚠ Incidencia de sincronización · '+time(c.alerta_sync_at)),node('small',{},c.alerta_sync.startsWith('voto_')?'Una selección no se confirmó. Pedile al cliente que escriba su respuesta.':(c.alerta_sync==='foto_descarga_fallida'?'La foto no se pudo preparar; no llegó a WhatsApp.':c.alerta_sync==='foto_transporte_incierto'?'WhatsApp no confirmó la foto. No se reenvía automáticamente.':c.alerta_sync==='foto_sesion_no_vigente'?'La sesión cambió antes del envío de la foto.':'Revisá la conexión y los mensajes recibidos.')),button('Marcar revisado',()=>void attentionAction(c,'sync_revisado'),'btn order-btn',{disabled:orderBusy})));
  if(c.cerrado_at&&c.aviso_cierre)content.unshift(node('div',{class:'wai-close-status'},c.aviso_cierre==='sin_autorizacion'?'⚠ Chat cerrado. No se pudo avisar al cliente: ensayo vencido o sin autorización.':c.aviso_cierre==='limite'?'⚠ Chat cerrado. Se alcanzó el límite de envíos.':'Aviso de cierre: '+({entregado:'entregado',aceptado:'enviado',pendiente:'en cola',reservado:'enviando',incierto:'sin confirmación'}[c.aviso_cierre_estado]||'en cola')));
@@ -1322,7 +1355,7 @@ function inboxPollDelay(now,visible){
 }
 function refresh(withConnection=true){
  if(destroyed||!sessionLocal)return Promise.resolve(false);
- loadCanal();
+ loadCanal();loadPublicidad();
  const connection=withConnection||!connectionKnown?refreshConnection():Promise.resolve(!connectionReadError);
  if(running)return refreshPromise||Promise.resolve(false);running=true;lastInboxRequest=Date.now();const mine=generation,id=sessionLocal.id;
  refreshPromise=(async()=>{try{
@@ -1330,6 +1363,7 @@ function refresh(withConnection=true){
   if(mine!==generation||destroyed)return false;
   chats=Array.isArray(b?.chats)?b.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])})):[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
   for(const [id,event] of canalPending){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){canalPending.delete(id);if(selected===id)orderMessage('Invitación registrada. Verificá el envío en el chat.');}}
+  for(const [id,event] of publicidadPending){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){publicidadPending.delete(id);if(selected===id)orderMessage('Publicidad registrada. Verificá el envío en el chat.');}}
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastInboxChange=Date.now();lastSignature=sig;renderList();}
   if(!boardOpen){renderThread();void markVisibleRead();}showNotice(connectionReadError||!connectionKnown);if(drawerKind==='conexion')renderConnection();
@@ -1362,7 +1396,7 @@ function openDrawer(kind,section=''){
    h.append(nav,body);open(0);
   };
   if(admin)tab('Local',panel('ajustes'));
-  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')],['Canal de WhatsApp',h=>void renderCanalSettings(h)]])):null;
+  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')],['Canal de WhatsApp',h=>void renderCanalSettings(h)],['Publicidad',h=>void renderPublicidadSettings(h)]])):null;
   const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
   if(admin)tab('Estadísticas',h=>void renderWaiStatistics(h));
@@ -2064,6 +2098,39 @@ async function renderOrderMessageSettings(host,store,current){
   if(data?.sucursal_id!==store.id||typeof data.plantilla!=='string'||typeof data.predeterminado!=='string')throw Error('No se pudo consultar el mensaje de este local.');
   host.replaceChildren(orderMessageForm(store,data,{disabled:()=>!current()||!host.isConnected}));
  }catch(e){if(current()&&host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar mensaje',()=>void renderOrderMessageSettings(host,store,current),'btn'));}
+}
+async function renderPublicidadSettings(host){
+ host.classList.add('wai-tab-pad');
+ const mine=generation,id=sessionLocal?.id;
+ const current=()=>mine===generation&&sessionLocal?.id===id&&drawerKind==='config'&&host.isConnected&&puedeEditarLocal();
+ host.replaceChildren(node('p',{class:'hint'},'Cargando publicidad…'));
+ try{
+  const data=await rpc('wai_publicidad_config',{p_sucursal:id});
+  if(!current())return;
+  if(data?.sucursal_id!==id)throw Error('No se pudo consultar la publicidad de este local.');
+  const mode=node('select',{'aria-label':'Botones disponibles en el chat'},node('option',{value:'ambos'},'Enviar canal y Publicidad'),node('option',{value:'canal'},'Solo Enviar canal'),node('option',{value:'publicidad'},'Solo Publicidad'));mode.value=data.modo;
+  const answer=node('textarea',{rows:6,maxlength:1000,placeholder:'Ej.: ¡Este jueves tenemos una promo especial!','aria-label':'Texto publicitario'});answer.value=data.texto||'';
+  const photo=waiPhotoField(id,data.imagen_url,current);
+  const status=node('p',{class:'hint',role:'status','aria-live':'polite'},data.configurado?'Publicidad guardada.':'Todavía no hay publicidad configurada.');
+  const save=node('button',{type:'submit',class:'btn primary'},'Guardar publicidad');
+  const form=node('form',{class:'wa-admin-order-message',onsubmit:async e=>{
+   e.preventDefault();if(!current()||save.disabled)return;
+   if(photo.busy()){status.textContent='Esperá a que termine de subir la imagen.';return;}
+   const text=answer.value.trim(),url=photo.value();
+   if(mode.value!=='canal'&&!text&&!url){status.textContent='Sin contenido, el botón Publicidad quedará desactivado.';}
+   save.disabled=answer.disabled=mode.disabled=true;photo.view.querySelectorAll('input,button').forEach(el=>el.disabled=true);
+   status.textContent='Guardando…';
+   try{
+    const result=await rpc('wai_publicidad_config',{p_sucursal:id,p_accion:'guardar',p_texto:text,p_imagen_url:url,p_modo:mode.value});
+    if(result?.sucursal_id!==id)throw Error('No se confirmó el guardado.');
+    if(mine!==generation||sessionLocal?.id!==id)return;
+    publicidadFetch=null;publicidadFetchedAt=Date.now();publicidadConfig=result;renderCanalState();
+    if(current()){answer.value=result.texto;mode.value=result.modo;status.textContent=result.configurado?'Publicidad guardada con éxito para '+sessionLocal.nombre+'.':'Guardado con éxito. Publicidad sin contenido (desactivada).';}
+   }catch(err){if(current())status.textContent=err.message||'No se pudo guardar.';}
+   finally{save.disabled=answer.disabled=mode.disabled=false;photo.view.querySelectorAll('input,button').forEach(el=>el.disabled=false);}
+  }},node('h3',{},'Publicidad'),node('p',{class:'hint'},'Configuración independiente de '+sessionLocal.nombre+'. En cada conversación abierta podrás enviar el contenido guardado con un toque. Solo enviá promociones a clientes que aceptaron recibirlas.'),node('label',{},'Botones del chat',mode),node('label',{},'Texto publicitario (opcional)',answer),node('strong',{},'Imagen publicitaria (opcional)'),photo.view,node('p',{class:'hint'},'Podés enviar solo texto, solo imagen o ambos (en dos mensajes seguidos). No subas información privada. Para desactivar la publicidad, quitá la imagen y el texto o elegí Solo Enviar canal.'),save,status);
+  host.replaceChildren(form);
+ }catch(err){if(current())host.replaceChildren(node('p',{class:'error'},err.message),button('Reintentar',()=>void renderPublicidadSettings(host)));}
 }
 async function renderCanalSettings(host){
  host.classList.add('wai-tab-pad');
