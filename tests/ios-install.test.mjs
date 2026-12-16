@@ -45,7 +45,7 @@ test('El manifiesto Apple y el diseño mobile siguen integrados',()=>{
  assert.equal(manifest.id,'./');
  assert.equal(manifest.start_url,'./');
  const layout=read('app/layout.tsx'),runtime=read('components/stock-runtime.tsx');
- assert.match(layout,/apple:\s*`\$\{basePath\}\/icons\/gestlok-apple-v2-180\.png/);
+ assert.match(layout,/apple:\s*`\$\{basePath\}\/icons\/gestlok-apple-v2-180-[a-f0-9]{8}\.png/);
  assert.match(layout,/appleWebApp:\s*\{ capable: true/);
  assert.match(layout,/viewportFit:\s*'cover'|viewportFit:\s*"cover"/);
  assert.match(layout,/gestlok-ios-install\.css/);
