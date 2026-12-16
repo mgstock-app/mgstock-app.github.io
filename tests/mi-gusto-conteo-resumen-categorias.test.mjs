@@ -12,7 +12,7 @@ const today=()=>{
  return value('year')+'-'+value('month')+'-'+value('day');
 };
 
-function mount(local,{extraEmpanadas=0,showDecomiso=false}={}){
+function mount(local,{extraEmpanadas=0,showDecomiso=false,archivedHidden=[],currentHidden=[]}={}){
  const date=today(),drawn=[],calls=[],events=new Map(),canvases=[];
  const ctx={fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},
   fillText(value,x,y){drawn.push({text:String(value),x,y,font:this.font});},
@@ -39,11 +39,11 @@ function mount(local,{extraEmpanadas=0,showDecomiso=false}={}){
  }
  const rec={day:date,shift:'manana_entrada',status:'finalizado',responsable:'Cami',data,
   decomiso:showDecomiso?{a:{qty:2}}:{},decomiso_visible:showDecomiso,consumption:[{name:'Empleado 1',value:'1'}],
-  waste:[],waste_visible:false,hidden_sections:[]};
+  waste:[],waste_visible:false,hidden_sections:archivedHidden};
  window.GestLokSupabase={rpc:async(name,args)=>{
   calls.push({name,args});
   if(name==='gestlok_'+local+'_conteo_state')
-   return {error:null,data:{products,counts:[rec],history:[rec],settings:{locked:true,hidden_sections:[]}}};
+   return {error:null,data:{products,counts:[rec],history:[rec],settings:{locked:true,hidden_sections:currentHidden}}};
   if(name==='gestlok_'+local+'_conteo_history')return {error:null,data:[rec]};
   return {error:{message:'RPC inesperado: '+name}};
  }};
@@ -165,4 +165,20 @@ for(const local of ['munro','torcuato']){
   assert.match(b.mod.view(),/<thead><tr><th>Producto<\/th><th>Vto 1<\/th>/);
   assert.doesNotMatch(b.mod.view(),/<th>Decomiso<\/th>/);
  });
+}
+
+for(const local of ['munro','torcuato']){
+ for(const [label,options] of [['al cierre',{archivedHidden:['ADEREZOS']}],['actualmente',{currentHidden:['ADEREZOS']}]]){
+  test('Historial '+local+' omite categorías ocultas '+label+' en pantalla, detalle, A4 y total sin editar datos',async()=>{
+   const a=mount(local,options);a.mod.view();await tick();await tick();
+   await a.click('data-gcm-history-open');await a.click('data-gcm-history-day',a.date);
+   await a.click('data-gcm-history',a.date+'|manana_entrada');
+   const html=a.mod.view(),labels=a.drawn.map(v=>v.text);
+   assert.doesNotMatch(html,/ADEREZOS|Ketchup/);
+   assert.ok(!labels.includes('ADEREZOS')&&!labels.includes('Ketchup'));
+   assert.match(html,new RegExp('Total general <strong>'+(local==='munro'?19:28)+'</strong>'));
+   assert.ok(labels.includes(String(local==='munro'?19:28)));
+   assert.ok(a.calls.every(x=>!(/_set_|_finalize|_add_|_remove_/.test(x.name))));
+  });
+ }
 }
