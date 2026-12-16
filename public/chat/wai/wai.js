@@ -2072,6 +2072,7 @@ function orderLinkForm(r,enlaces,{disabled=()=>false,onSaved=()=>{}}={}){
   }},node('h4',{},'Enlace para realizar pedidos'),node('label',{},'URL externa de pedidos',input),node('p',{class:'hint'},'El bot enviará este enlace al elegir Hacer un pedido. Dejalo vacío para usar la opción actual.'),save,feedback);
  }
 function orderMessageForm(r,data,{disabled=()=>false}={}){
+ if(data.franquicia&&!data.franquicia.modelo)return node('section',{class:'wa-admin-order-message'},node('h4',{},'Mensaje automático para realizar pedidos'),node('p',{class:'hint'},'Mensaje compartido desde '+data.franquicia.nombre+' · solo lectura. WAI utiliza el enlace guardado de este local.'),node('p',{style:'white-space:pre-wrap'},data.plantilla));
  const answer=node('textarea',{rows:10,maxlength:850,required:true,'aria-label':'Mensaje de pedidos de '+r.nombre});answer.value=data.plantilla;
  const feedback=node('p',{role:'status','aria-live':'polite',class:'hint'});
  const save=node('button',{type:'submit',class:'btn primary'},'Guardar mensaje');
@@ -2085,7 +2086,7 @@ function orderMessageForm(r,data,{disabled=()=>false}={}){
    const result=await rpc('wai_admin_mensaje_pedido',{p_accion:text===data.predeterminado?'restaurar':'guardar',p_tenant:r.tenant,p_local:r.local_id,p_plantilla:text});
    if(result?.sucursal_id!==r.id||typeof result.plantilla!=='string')throw Error('No se confirmó el guardado del mensaje.');
    if(disabled())return;
-   data=result;answer.value=result.plantilla;feedback.textContent='Mensaje guardado exitosamente para '+r.nombre+'.';
+   data=result;answer.value=result.plantilla;feedback.textContent=data.franquicia?.modelo?'Mensaje guardado exitosamente para toda la franquicia.':'Mensaje guardado exitosamente para '+r.nombre+'.';
   }catch(err){if(!disabled())feedback.textContent=err.message||'No se pudo guardar el mensaje.';}
   finally{save.disabled=answer.disabled=restore.disabled=false;}
  }
@@ -2189,6 +2190,11 @@ async function renderAttentionSettings(host){
  try{
   const data=await rpc('wai_atencion_config',{p_sucursal:local});
   if(me!==generation||drawerKind!=='config'||!host.isConnected||host.waiSettings!==identity)return;
+  if(data.franquicia&&!data.franquicia.modelo){
+   const linkHost=node('section',{class:'wai-settings-order-link'});
+   host.replaceChildren(linkHost,node('h2',{},'Asistente compartido'),node('p',{class:'hint'},'La configuración del asistente y sus botones se administra desde '+data.franquicia.nombre+'. Los horarios, enlaces, pagos, delivery, transferencia y publicidad pertenecen a este local.'),node('p',{},data.agente_activo?'Asistente activo':'Asistente desactivado'));
+   void renderOrderLinkSettings(linkHost);return;
+  }
   const title=node('input',{type:'text',maxlength:120,value:data.pregunta||'',required:true});
   const auto=node('input',{type:'checkbox',checked:data.bienvenida_auto===true});
   const orders=node('input',{type:'checkbox',checked:data.pedidos!==false});
@@ -2217,7 +2223,7 @@ async function renderAttentionSettings(host){
    e.preventDefault();if(fields.some(f=>f.photo.busy())){status.textContent='Esperá a que termine la carga de fotos.';return;}submit.disabled=true;status.textContent='Guardando…';
    try{
     const config={pregunta:title.value.trim(),bienvenida_auto:auto.checked,pedidos:orders.checked,agente_activo:agent.checked,seguimiento_min:Number(follow.value),cierre_auto:closeAuto.checked,cierre_min:Number(closeMinutes.value),opciones:fields.map(f=>({label:f.label.value.trim(),respuesta:f.answer.value.trim(),humano:f.person.checked,imagen_url:f.person.checked?'':f.photo.value()}))};
-    await rpc('wai_atencion_config',{p_sucursal:local,p_config:config});if(me===generation&&host.waiSettings===identity){status.textContent='Configuración guardada para este local.';void refresh();}
+    await rpc('wai_atencion_config',{p_sucursal:local,p_config:config});if(me===generation&&host.waiSettings===identity){status.textContent=data.franquicia?.modelo?'Configuración guardada para toda la franquicia.':'Configuración guardada para este local.';void refresh();}
    }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
   }},node('h2',{},'Asistente y pedidos'),node('p',{class:'hint'},'La bienvenida, los menús, los botones y sus respuestas se editan en Bot → Bienvenida y menús.'),node('label',{class:'wai-check'},agent,'Activar asistente de atención (sin API paga)'),node('p',{class:'hint'},'El asistente interpreta consultas habituales y la modalidad de entrega; si no entiende, deriva a una persona. Si lo apagás, el bot solo envía la bienvenida y sus botones; el resto lo atiende una persona.'),node('label',{class:'wai-check'},orders,'Habilitar seguimiento de pedidos y entregas'),node('h3',{},'Entrega y retiro'),node('p',{class:'hint'},'Delivery es opcional. Configuralo en Datos del local → Entrega y pago. Si desactivás Envío a domicilio, dejá Retiro en el local activo: el asistente no pedirá dirección ni cobrará envío.'),node('h3',{},'Horarios y pedidos programados'),node('p',{class:'hint'},'En Datos del local → Días y horarios de apertura, configurá tus turnos. Cuando el local esté cerrado, el asistente informa el horario y ofrece dejar un pedido para la próxima apertura. El gerente lo confirma al abrir.'),node('h3',{},'Finalización de chats'),node('p',{class:'hint'},'El chat del cliente termina con el aviso de Listo para retirar o En camino (con la invitación a la reseña, si está activa). Después tiene 4 horas para volver con Tuve un problema, otro pedido o hablar con una persona. Ustedes cierran el pedido con «Finalizar pedido», sin aviso al cliente. Los reclamos pendientes no se cierran solos y el historial se conserva.'),submit,status);
   const linkHost=node('section',{class:'wai-settings-order-link'});
