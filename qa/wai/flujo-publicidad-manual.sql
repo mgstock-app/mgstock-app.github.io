@@ -1,7 +1,7 @@
 -- Solo Prueba/Testing. Registros ficticios que nunca llegan a un conector.
 do $qa$
 declare
- u uuid; base gestlok_chat_private.sucursales; s uuid; other uuid; h uuid; h2 uuid; p uuid; p2 uuid; ev uuid; img text; foreign_img text; path text; t text; cfg jsonb; ver uuid; n int; registro gestlok_chat_private.wai_publicidad_envios; local_key text; suffix text:=left(gen_random_uuid()::text,8);
+ u uuid; manager uuid:=gen_random_uuid(); base gestlok_chat_private.sucursales; s uuid; other uuid; h uuid; h2 uuid; p uuid; p2 uuid; ev uuid; img text; foreign_img text; path text; t text; cfg jsonb; ver uuid; n int; registro gestlok_chat_private.wai_publicidad_envios; local_key text; suffix text:=left(gen_random_uuid()::text,8);
 begin
  if not exists(select 1 from gestlok_chat_private.wai_piloto_entorno where id and habilitado) then raise exception 'Solo Prueba';end if;
  select ss.* into strict base from gestlok_chat_private.sucursales ss join gestlok_chat_private.empresas e on e.tenant_id=ss.tenant_id where ss.slug='mi-gusto-munro' and lower(e.nombre_publico)='mi gusto (prueba)';
@@ -33,6 +33,17 @@ begin
   perform public.gestlok_chat_wai_publicidad_enviar(s,p,ev,ver);
   if (select count(*) from gestlok_chat_private.wai_mensajes where piloto_id=p and direccion='salida' and texto='Promo QA')<>1 then raise exception 'Duplicado o texto erróneo';end if;
   begin perform public.gestlok_chat_wai_publicidad_enviar(s,p,gen_random_uuid(),ver);raise exception using errcode='ZX001',message='Duplicado aceptado';exception when sqlstate '22023' then null;end;
+  if gestlok_chat_private.wai_publicidad_estado(s,p)->>'estado' is distinct from 'pendiente' then raise exception 'No marca en cola';end if;
+  update gestlok_chat_private.wai_publicidad_envios set creado_at=clock_timestamp()-interval '1 day' where sucursal_id=s and evento=ev;
+  update gestlok_chat_private.wai_mensajes set estado='aceptado' where piloto_id=p and evento=ev::text;
+  if gestlok_chat_private.wai_publicidad_estado(s,p)->>'estado' is distinct from 'enviada' then raise exception 'Falta confirmación verde';end if;
+  if not exists(select 1 from jsonb_array_elements(public.gestlok_chat_wai_bandeja(s)->'chats') c where c->>'id'=p::text and c->'publicidad'->>'estado'='enviada') then raise exception 'Bandeja no devuelve envío confirmado';end if;
+  if gestlok_chat_private.wai_publicidad_estado(other,p2) is not null then raise exception 'Confirmación cruzada';end if;
+  cfg:=public.gestlok_chat_wai_publicidad_config(s,'guardar','Promo QA','','publicidad');
+  if (cfg->>'version')::uuid is distinct from ver then raise exception 'Interruptor cambió la versión publicitaria';end if;
+  begin perform public.gestlok_chat_wai_canal_invitar(s,p,gen_random_uuid()::text);raise exception using errcode='ZX001',message='Botón canal desactivado envió';
+  exception when sqlstate '22023' then if sqlerrm not like 'Envío manual del canal desactivado%' then raise;end if;end;
+  begin perform public.gestlok_chat_wai_publicidad_enviar(s,p,gen_random_uuid(),ver);raise exception using errcode='ZX001',message='Duplicado después de un día';exception when sqlstate '22023' then null;end;
   begin perform public.gestlok_chat_wai_publicidad_enviar(s,p2,gen_random_uuid(),ver);raise exception using errcode='ZX001',message='Aceptó chat ajeno';exception when sqlstate '22023' then null;end;
   path:=s::text||'/'||gen_random_uuid()||'.jpg';
   img:='https://irqeitzbfyerxcrogkyh.supabase.co/storage/v1/object/public/gestlok-chat-cartas/'||path;
@@ -49,6 +60,23 @@ begin
   perform public.gestlok_chat_wai_publicidad_enviar(s,p,ev,ver);
   select * into strict registro from gestlok_chat_private.wai_publicidad_envios where sucursal_id=s and evento=ev;
   if not exists(select 1 from gestlok_chat_private.wai_mensajes i join gestlok_chat_private.wai_mensajes j on j.id=registro.texto_id where i.id=registro.mensaje_id and i.imagen_url=img and j.imagen_url is null and j.texto='¡Promo imagen y texto!' and j.creado_at>i.creado_at) then raise exception 'Imagen y texto incorrectos';end if;
+  update gestlok_chat_private.wai_mensajes set estado='aceptado' where id=registro.mensaje_id;
+  if gestlok_chat_private.wai_publicidad_estado(s,p)->>'estado' is distinct from 'pendiente' then raise exception 'Marcó verde sin confirmar el texto';end if;
+  update gestlok_chat_private.wai_mensajes set estado='aceptado' where id=registro.texto_id;
+  if gestlok_chat_private.wai_publicidad_estado(s,p)->>'estado' is distinct from 'enviada' then raise exception 'No marcó verde ambos componentes';end if;
+  cfg:=public.gestlok_chat_wai_publicidad_config(s,'guardar','Publicidad nueva','','ambos');
+  if gestlok_chat_private.wai_publicidad_estado(s,p) is not null then raise exception 'No habilitó publicidad nueva';end if;
+  -- Cuenta propia del local, no administradora: permisos aislados para publicidad y canal.
+  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,aud,role) values(manager,'qa-publicidad-'||suffix||'@accesos.gestlok.invalid',now(),'{"gestlok_local_managed":true}','{}','authenticated','authenticated');
+  insert into gestlok_chat_private.local_accounts(user_id,username,sucursal_id,plan,enabled,created_by) values(manager,'qa-pub-'||suffix,s,'wai',true,u);
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',manager,'email','qa-publicidad-'||suffix||'@accesos.gestlok.invalid','role','authenticated')::text,true);
+  cfg:=public.gestlok_chat_wai_publicidad_config(s,'guardar','Buen día, estamos abiertos','','ambos');
+  if cfg->>'texto'<>'Buen día, estamos abiertos' then raise exception 'Operador no pudo editar';end if;
+  if not public.gestlok_chat_wai_publicidad_puede_subir(s::text||'/ad123456-1234-4234-8234-123456789abc.jpg') or public.gestlok_chat_wai_publicidad_puede_subir(other::text||'/ad123456-1234-4234-8234-123456789abc.jpg') or public.gestlok_chat_wai_publicidad_puede_subir(s::text||'/bb123456-1234-4234-8234-123456789abc.jpg') then raise exception 'Permiso de carga incorrecto';end if;
+  begin perform public.gestlok_chat_wai_publicidad_config(other,'guardar','No permitido','','ambos');raise exception using errcode='ZX001',message='Operador editó otra tienda';exception when insufficient_privilege then null;end;
+  perform public.gestlok_chat_wai_canal_config(s,'guardar','','Canal QA {{enlace}}');
+  begin perform public.gestlok_chat_wai_canal_config(other,'guardar','','Canal QA {{enlace}}');raise exception using errcode='ZX001',message='Operador editó canal ajeno';exception when insufficient_privilege then null;end;
   cfg:=public.gestlok_chat_wai_publicidad_config(s,'guardar','','','publicidad');
   if (cfg->>'configurado')::boolean then raise exception 'No desactivó contenido vacío';end if;
   begin perform public.gestlok_chat_wai_publicidad_enviar(s,p,gen_random_uuid(),(cfg->>'version')::uuid);raise exception using errcode='ZX001',message='Aceptó contenido vacío';exception when sqlstate '22023' then null;end;
@@ -59,4 +87,4 @@ begin
   raise exception using errcode='ZX029',message='QA OK, revertir';
  exception when sqlstate 'ZX029' then null;end;
 end$qa$;
-select 'OK: solo texto, solo foto, ambos, aislamiento, duplicados, contenido vacío y permisos. Todo revertido.' as resultado;
+select 'OK: texto, foto, ambos, estados, nueva campaña, bloqueo permanente por versión, canal desactivado y permisos por local. Todo revertido.' as resultado;
