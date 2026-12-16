@@ -14,3 +14,9 @@
 - Node: 6/6 pruebas locales del cliente multimodal con respuestas simuladas; bytes de PNG, transporte OpenAI/Anthropic, baja confianza, error de API, formato inválido, contexto y URL no permitida.
 - SQL: ensayos sintéticos en el proyecto Testing, rollback de migración y datos; dos sucursales aisladas, imagen sin texto, reclamo, desconocida, reapertura, claim idempotente, texto exacto, atención humana y revisión. No se enviaron mensajes reales.
 - Falta prueba visual con IA real, entrega física WhatsApp, UI de navegador y push del dispositivo. No declarar operativa la funcionalidad ni integrar en producción hasta aprobar.
+
+## Estado de Testing (16/12/2026)
+- SQL aplicado y control verificado `activo=false`, endpoint no configurado, cola vacía.
+- Edge Function `gestlok-wai-vision` v2 activa en Testing (no procesa imágenes mientras el control está apagado).
+- Sondeo interno autenticado HTTP 200: `procesados=0`, `proveedor_configurado=false`. Token incorrecto HTTP 403. No se transmitieron imágenes ni se invocó ningún modelo.
+- Mi Gusto Prueba sin sesión y local inactivo; no hubo ensayo físico. Munro y Don Torcuato en producción con señal reciente y soporte de imagen, pero esta función no está desplegada allí.

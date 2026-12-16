@@ -81,7 +81,8 @@ returns jsonb language plpgsql security definer set search_path='' as $f$
 declare c gestlok_chat_private.wai_vision_control; j gestlok_chat_private.wai_vision_trabajos; r jsonb:='[]'; l uuid; cupo boolean; vencido boolean;
 begin
  select * into c from gestlok_chat_private.wai_vision_control where singleton for update;
- if not c.activo or p_secreto is distinct from c.secreto then return null;end if;
+ if p_secreto is distinct from c.secreto then return null;end if;
+ if not c.activo then return '[]'::jsonb;end if;
  for j in select x.* from gestlok_chat_private.wai_vision_trabajos x
    where (x.estado='pendiente' or (x.estado='analizando' and x.tomado_at<clock_timestamp()-interval '90 seconds'))
      and (c.solo_sucursal is null or x.sucursal_id=c.solo_sucursal)

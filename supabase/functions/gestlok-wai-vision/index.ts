@@ -1,4 +1,4 @@
-import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.118.0';
+import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {classifyImage} from './vision.mjs';
 
 const env=(name:string)=>Deno.env.get(name)||'';
@@ -17,5 +17,5 @@ Deno.serve(async req=>{
   const {error,data}=await db.rpc('gestlok_chat_wai_vision_finalizar',{p_secreto:secret,p_mensaje:job.mensaje_id,p_lease:job.lease,p_categoria:result.category,p_confianza:result.confidence});
   if(error||data!==true)throw Error('finalización pendiente');
  }));
- return new Response(JSON.stringify({procesados:results.filter(r=>r.status==='fulfilled').length}),{headers:{'content-type':'application/json'}});
+ return new Response(JSON.stringify({procesados:results.filter(r=>r.status==='fulfilled').length,proveedor_configurado:!!config.key&&['openai','anthropic','gemini'].includes(config.provider)}),{headers:{'content-type':'application/json'}});
 });
