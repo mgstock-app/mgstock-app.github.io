@@ -45,8 +45,6 @@ let publicidadConfig=null,publicidadFetchedAt=0,publicidadFetch=null;
 const publicidadPending=new Map();
 const publicidadReady=()=>publicidadConfig?.sucursal_id===sessionLocal?.id&&publicidadConfig?.configurado===true&&publicidadConfig.modo!=='canal';
 const publicidadMode=()=>publicidadConfig?.sucursal_id===sessionLocal?.id?publicidadConfig.modo:'ambos';
-const publicidadEstado=c=>c?.publicidad?.version&&(!publicidadConfig||c.publicidad.version===publicidadConfig.version)?c.publicidad.estado:'';
-const publicidadLabel=c=>({enviada:'✓ Publicidad enviada',pendiente:'Publicidad en cola',incierta:'Publicidad sin confirmar'}[publicidadEstado(c)]||'');
 const readBusy=new Set();
 const photoUrls=new Map(),photoRequests=new Map();
 let messageActionHost,actionDraft=null,actionBusy=false,orderHost,orderStatus,orderBusy=false,orderSignature="",orderMenuOpen=false;
@@ -648,6 +646,8 @@ function updateOrderAlerts(){
 }
 function displayName(c){return c?.alias||c?.nombre_agenda||c?.cliente||'';}
 const canalLabel=c=>({enviada:'✓ Invitación enviada',pendiente:'Invitación en cola',incierta:'Invitación sin confirmar'}[c?.canal_invitacion_estado]||'');
+const publicidadEstado=c=>c?.publicidad?.version&&(!publicidadConfig||c.publicidad.version===publicidadConfig.version)?c.publicidad.estado:'';
+const publicidadLabel=c=>({enviada:'✓ Publicidad enviada',pendiente:'Publicidad en cola',incierta:'Publicidad sin confirmar'}[publicidadEstado(c)]||'');
 function unreadIds(c){return (c?.mensajes||[]).filter(m=>m.direccion==='entrada'&&m.leido===false).map(m=>m.id);}
 // Conversaciones ocultas solo en la bandeja del local: el WhatsApp del cliente, los pedidos y el historial no cambian.
 let showArchived=false,conversationMenu=null,archivedToggle=null;
@@ -2147,7 +2147,7 @@ async function renderCanalSettings(host){
   if(data?.sucursal_id!==id)throw Error('No se pudo consultar el canal de este local.');
   const url=node('input',{type:'url',maxlength:400,value:data.url,placeholder:'https://whatsapp.com/channel/…'});
   const answer=node('textarea',{rows:6,maxlength:850,required:true});answer.value=data.plantilla;
-  const status=node('p',{class:'hint',role:'status'},data.configurado?'Canal habilitado.':'Botón desactivado: sin enlace.');
+  const status=node('p',{class:'hint',role:'status'},data.configurado?'Enlace del canal configurado.':'Botón desactivado: sin enlace.');
   const save=node('button',{type:'submit',class:'btn primary'},'Guardar canal');
   host.replaceChildren(node('form',{class:'wa-admin-order-message',onsubmit:async e=>{
    e.preventDefault();if(!current()||save.disabled)return;
@@ -2160,7 +2160,7 @@ async function renderCanalSettings(host){
     if(result?.sucursal_id!==id)throw Error('No se confirmó el guardado.');
     if(mine!==generation||sessionLocal?.id!==id)return;
     canalFetch=null;canalFetchedAt=Date.now();canalConfig=result;renderCanalState();
-    if(current()){url.value=result.url;answer.value=result.plantilla;status.textContent=result.configurado?'Guardado con éxito. Canal habilitado.':'Guardado con éxito. Botón desactivado.';}
+    if(current()){url.value=result.url;answer.value=result.plantilla;status.textContent=result.configurado?'Guardado con éxito. Enlace del canal configurado.':'Guardado con éxito. Botón desactivado.';}
    }catch(err){if(current())status.textContent=err.message||'No se pudo guardar.';}
    finally{save.disabled=url.disabled=answer.disabled=false;}
   }},node('h3',{},'Canal de WhatsApp'),node('p',{class:'hint'},'Invitación manual desde cada conversación. Configurá el enlace y mensaje aquí; el interruptor de Enviar canal está en Publicidad. Si no hay enlace, el botón está desactivado.'),node('label',{},'Enlace del canal',url),node('label',{},'Mensaje de invitación',answer),node('p',{class:'hint'},'Incluí {{enlace}} una sola vez; se reemplaza por el enlace de este local.'),save,status));

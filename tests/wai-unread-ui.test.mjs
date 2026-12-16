@@ -8,10 +8,12 @@ test('WAI muestra nuevos mensajes sin marcar por polling; solo marca IDs visible
  const messages=[{id:'m1',direccion:'entrada',leido:false,texto:'Hola'},{id:'m2',direccion:'salida',leido:true,texto:'Hola también'}];
  const chats=[{id:'c1',cliente:'+5491100000000',mensajes:messages}];
  const calls=[];
- const context={node:element,selected:null,document:{hidden:false},drawerKind:'',boardOpen:false,sessionLocal:{id:'local'},destroyed:false,thread:{isConnected:true,scrollHeight:200,scrollTop:100,clientHeight:100},readBusy:new Set(),chats,generation:1,list:element('div'),search:{value:''},unreadSummary:element('span'),selection(){},rpc:async(name,args)=>{calls.push({name,args});return args.p_mensajes.length;}};
+ const context={node:element,publicidadConfig:{version:'promo-1'},selected:null,document:{hidden:false},drawerKind:'',boardOpen:false,sessionLocal:{id:'local'},destroyed:false,thread:{isConnected:true,scrollHeight:200,scrollTop:100,clientHeight:100},readBusy:new Set(),chats,generation:1,list:element('div'),search:{value:''},unreadSummary:element('span'),selection(){},rpc:async(name,args)=>{calls.push({name,args});return args.p_mensajes.length;}};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function displayName('),source.indexOf('function empty(')),context);
  context.renderList();assert.match(context.list.children[0].class,/unread/);assert.equal(context.unreadSummary.textContent,'1 sin leer');
  chats[0].canal_invitacion_estado='enviada';context.renderList();assert.match(JSON.stringify(context.list.children[0]),/Invitación enviada/);
+ chats[0].publicidad={version:'promo-1',estado:'enviada'};context.renderList();assert.match(JSON.stringify(context.list.children[0]),/Publicidad enviada/);
+ context.publicidadConfig={version:'promo-2'};context.renderList();assert.doesNotMatch(JSON.stringify(context.list.children[0]),/Publicidad enviada/);
  await context.markVisibleRead();assert.equal(calls.length,0);
  context.selected='c1';context.drawerKind='conexion';await context.markVisibleRead();assert.equal(calls.length,0);
  context.drawerKind='';context.boardOpen=true;await context.markVisibleRead();assert.equal(calls.length,0);
