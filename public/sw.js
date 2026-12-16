@@ -1,8 +1,8 @@
 /* Generated into public/sw.js before each build. Never clear another app's cache. */
 const BASE = new URL('.', self.location.href).pathname.replace(/\/$/, '');
 const PREFIX = `mgstock:${BASE || '/'}:`;
-const CACHE = PREFIX + '0460b965d76904d3';
-const SHELL = ['/', '/stock/gestlok-offline.js', '/stock/app.js', '/stock/gestlok-form-draft-guard.js', '/stock/gestlok-navigation-editor.js', '/stock/gestlok-pwa-update.js', '/stock/gestlok-visitor-demo.js', '/stock/munro-daily.js', '/stock/munro-motos.js', '/stock/mi-gusto-resenas.js', '/stock/gestlok-reclamos-internos.js', '/stock/mi-gusto-cierre-online.js', '/stock/mi-gusto-conteo.js', '/stock/gestlok-sidebar-polish.js', '/stock/gestlok-sidebar-polish.css', '/stock/gestlok-commerce.js', '/stock/gestlok-tienda.js', '/stock/gestlok-demo.js', '/stock/gestlok-demo-metrics.js', '/stock/gestlok-creator.js', '/stock/gestlok-support.js', '/stock/gestlok-provider-pdf.js', '/stock/gestlok-updates.js', '/stock/gestlok-push.js', '/stock/auth.js', '/stock/gestlok-registration.js', '/stock/gestlok-owner-areas.js', '/stock/gestlok-creator-mode.js', '/stock/gestlok-creator-support.js', '/stock/gestlok-creator-home.js', '/stock/ingreso.js', '/stock/config.js', '/vendor/supabase.js', '/manifest.webmanifest', '/icons/gestlok.svg', '/icons/gestlok-wordmark.svg', '/icons/gestlok-app-v2-192.png', '/icons/gestlok-app-v2-512.png', '/icons/gestlok-maskable-v2-512.png', '/icons/gestlok-apple-v2-180.png', '/icons/gestlok-favicon-v2-32.png', '/plantillas/GESTLOK-plantilla-horarios.xlsx', '/plantillas/GESTLOK-demo-horarios-ficticio.xlsx', '/plantillas/demo-horarios.json', '/stock/gestlok-demo-horarios.js', '/stock/gestlok-demo-pagos.js', '/stock/gestlok-demo-pagos.css', '/stock/gestlok-demo-tour.js', '/stock/gestlok-demo-tour.css'].map(path => BASE + path);
+const CACHE = PREFIX + 'brand-20261215-01';
+const SHELL = ['/', '/stock/gestlok-offline.js', '/stock/app.js', '/stock/gestlok-form-draft-guard.js', '/stock/gestlok-navigation-editor.js', '/stock/gestlok-pwa-update.js', '/stock/gestlok-visitor-demo.js', '/stock/munro-daily.js', '/stock/munro-motos.js', '/stock/mi-gusto-resenas.js', '/stock/gestlok-reclamos-internos.js', '/stock/mi-gusto-cierre-online.js', '/stock/mi-gusto-conteo.js', '/stock/gestlok-sidebar-polish.js', '/stock/gestlok-sidebar-polish.css', '/stock/gestlok-commerce.js', '/stock/gestlok-tienda.js', '/stock/gestlok-demo.js', '/stock/gestlok-demo-metrics.js', '/stock/gestlok-creator.js', '/stock/gestlok-support.js', '/stock/gestlok-provider-pdf.js', '/stock/gestlok-updates.js', '/stock/gestlok-push.js', '/stock/auth.js', '/stock/gestlok-registration.js', '/stock/gestlok-owner-areas.js', '/stock/gestlok-creator-mode.js', '/stock/gestlok-creator-support.js', '/stock/gestlok-creator-home.js', '/stock/ingreso.js', '/stock/config.js', '/vendor/supabase.js', '/manifest.webmanifest', '/icons/gestlok-app-v2-192-d7f2a9d0.png', '/icons/gestlok-app-v2-512-6548cae6.png', '/icons/gestlok-maskable-v2-512-81e3c6d8.png', '/icons/gestlok-apple-v2-180-a956c793.png', '/icons/gestlok-favicon-v2-32-8353c0a1.png', '/icons/gestlok-80cec621.svg', '/icons/gestlok.svg', '/icons/gestlok-wordmark.svg', '/icons/gestlok-app-v2-192.png', '/icons/gestlok-app-v2-512.png', '/icons/gestlok-maskable-v2-512.png', '/icons/gestlok-apple-v2-180.png', '/icons/gestlok-favicon-v2-32.png', '/plantillas/GESTLOK-plantilla-horarios.xlsx', '/plantillas/GESTLOK-demo-horarios-ficticio.xlsx', '/plantillas/demo-horarios.json', '/stock/gestlok-demo-horarios.js', '/stock/gestlok-demo-pagos.js', '/stock/gestlok-demo-pagos.css', '/stock/gestlok-demo-tour.js', '/stock/gestlok-demo-tour.css'].map(path => BASE + path);
 // Páginas y recursos de «Administrar a los empleados» (/empleados/), listados en cada publicación
 // por scripts/sw-precache.mjs. Así las dos áreas se abren y navegan sin conexión.
 const EMPLEADOS = /*__EMPLEADOS_PRECACHE__*/[];
@@ -44,7 +44,10 @@ self.addEventListener('fetch', e => {
   const allowed = same && (SHELL.includes(url.pathname) || ['/_next/static/', '/icons/', '/img/', '/plantillas/'].map(p => BASE + p).some(p => url.pathname.startsWith(p)));
   const cdn = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname);
   if (!allowed && !cdn) return;
-  e.respondWith(fetch(req).then(res => {
+  // Revalidate install metadata and icon bytes even when the HTTP cache is still fresh.
+  // Other resources keep their existing policy; offline uses the previously cached response.
+  const branding = same && (url.pathname === BASE + '/manifest.webmanifest' || url.pathname.startsWith(BASE + '/icons/'));
+  e.respondWith((branding ? fetch(req, {cache:'no-cache'}) : fetch(req)).then(res => {
     if (res.ok || res.type === 'opaque') {
       const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(req, copy)));
     }
@@ -64,8 +67,8 @@ self.addEventListener('push', event => {
     const route=typeof payload.path==='string' && /^\/(?!\/)[a-zA-Z0-9/_-]{0,120}$/.test(payload.path)
       ? payload.path : '/';
     await self.registration.showNotification(title,{
-      body,icon:BASE+'/icons/gestlok-app-v2-192.png',
-      badge:BASE+'/icons/gestlok-favicon-v2-32.png',
+      body,icon:BASE+'/icons/gestlok-app-v2-192-d7f2a9d0.png',
+      badge:BASE+'/icons/gestlok-favicon-v2-32-8353c0a1.png',
       tag:String(payload.tag||'gestlok').slice(0,70),
       data:{url:BASE+route,
         local:typeof payload.local==='string' && /^[A-Za-z0-9_-]{1,80}$/.test(payload.local)?payload.local:'',
