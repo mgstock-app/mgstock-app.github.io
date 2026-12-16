@@ -302,10 +302,19 @@ function historyProductTotals(rec){
 }
 // Agrupación únicamente visual: usa las secciones y los totales reales del catálogo.
 // Se comparte entre la imagen A4 y el resumen de lectura. No escribe datos.
+function historyHiddenSections(rec){
+ // Historial: respetar lo oculto al cerrar y lo oculto en la configuración de este local.
+ // Es un filtro de presentación; conservar cantidades y correcciones originales.
+ const archived=Array.isArray(rec?.hidden_sections)?rec.hidden_sections:[];
+ const current=Array.isArray(snapshot?.settings?.hidden_sections)?snapshot.settings.hidden_sections:[];
+ return new Set([...archived,...current]);
+}
 function historyGroupedProducts(rec){
  const groups=new Map();
+ const hidden=historyHiddenSections(rec);
  for(const row of historyProductTotals(rec)){
   const section=String(row.section||'OTROS').trim()||'OTROS';
+  if(hidden.has(section))continue;
   if(!groups.has(section))groups.set(section,{section,rows:[],total:0,missing:false,reported:false});
   const group=groups.get(section);
   group.rows.push(row);
@@ -642,7 +651,8 @@ function historyDetailView(){
   try{historyPreviewUrl=historyA4Image(rec);}
   catch(e){historyPreviewError=e.message||'Error en vista A4';}
  }
- const products=(snapshot.products||[]).filter(p=>p.active||rec.data?.[p.id]||rec.decomiso?.[p.id]);
+ const hidden=historyHiddenSections(rec);
+ const products=(snapshot.products||[]).filter(p=>!hidden.has(p.section)&&(p.active||rec.data?.[p.id]||rec.decomiso?.[p.id]));
  const categories=[...new Set(products.map(p=>p.section))];
  const filename='conteo-'+activeLocal()+'-'+rec.day+'-'+(onlyMunroHistoricalCorrection(rec)?'noche_salida':rec.shift)+'.png';
  const image=historyPreviewUrl?'<figure class="gcm-a4-preview">'+
