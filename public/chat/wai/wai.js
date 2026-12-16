@@ -520,7 +520,7 @@ function renderShell(){
  drawerBody=node('div',{class:'drawer-body'});drawerTitle=node('h2',{id:'wai-drawer-title'});drawerStatus=node('p',{role:'status',class:'hint'});
  overlay=node('div',{class:'overlay',hidden:true},node('section',{class:'drawer',role:'dialog','aria-modal':'true','aria-labelledby':'wai-drawer-title'},node('header',{class:'drawer-head'},drawerTitle,button('×',closeDrawer,'icon-btn',{'aria-label':'Cerrar'})),drawerBody));
  orderBoardBadge=node('span',{class:'wai-board-badge',hidden:true,'aria-live':'polite'});
- orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false'});
+ orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false',hidden:true});
  orderBoardButton.append(orderBoardBadge);
  orderBoard=buildOrderBoard();
  workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
@@ -1045,6 +1045,7 @@ function buildOrderBoard(){
 }
 function openOrderBoard(state='all'){
  if(!orderBoard||!workspace)return;
+ if(orderBoardButton?.hidden){const alert=state==='pending'?pendingOrderAlerts(chats)[0]:state==='ready'?readyOrderAlerts(chats)[0]:null;if(alert)selection(alert.id);return;}
  boardOpen=true;if(drawerKind)closeDrawer();
  workspace.hidden=true;orderBoard.hidden=false;shell.classList.add('orders-view');
  orderBoardButton.setAttribute('aria-pressed','true');
@@ -1212,7 +1213,7 @@ function renderOrder(c){
    last?.valoracion==='problema'?node('small',{class:'hint'},last.resuelto?'Reclamo atendido':'Reclamo pendiente'):null);
  menu.append(node('summary',{class:'wai-manage','aria-label':'Más opciones de la conversación',title:'Gestionar conversación'},'⋯'),options);
  const info=node('div',{class:'wai-order-info'},node('strong',{},c.pedido_pendiente?(scheduledFuture?'Pedido programado':'Pedido para confirmar'):collecting?'Completando pedido':recent?orderLabels[last.estado]||last.estado:'Atención al cliente'),
-   mode?node('span',{class:'order-detected confirmed'},mode):null,
+   mode&&(c.pedidos_habilitados!==false||recent)?node('span',{class:'order-detected confirmed'},mode):null,
    c.pedido_pendiente&&c.ficha?.programado_para?node('small',{class:'hint'},'Programado · '+scheduledLabel(c.ficha.programado_para)):null,
    !mode&&c.pedido_pendiente?node('small',{class:'hint'},'Esperando modalidad'):null,
    c.pedido_pendiente&&c.pedido_texto?node('small',{class:'wai-order-draft',title:c.pedido_texto},c.pedido_texto):null);
@@ -1364,7 +1365,7 @@ function refresh(withConnection=true){
  refreshPromise=(async()=>{try{
   const b=await rpc('wai_bandeja',{p_sucursal:id});
   if(mine!==generation||destroyed)return false;
-  chats=Array.isArray(b?.chats)?b.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])})):[];boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
+  chats=Array.isArray(b?.chats)?b.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])})):[];if(orderBoardButton){orderBoardButton.hidden=b?.listado_pedidos_habilitado===false;if(orderBoardButton.hidden&&boardOpen)closeOrderBoard(false);}boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
   for(const [id,event] of canalPending){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){canalPending.delete(id);if(selected===id)orderMessage('Invitación registrada. Verificá el envío en el chat.');}}
   for(const [id,event] of publicidadPending){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){publicidadPending.delete(id);if(selected===id)orderMessage('Publicidad registrada. Verificá el envío en el chat.');}}
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
