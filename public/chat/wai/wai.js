@@ -811,7 +811,7 @@ function photoThumbnail(url,label,alt){
 }
 function privatePhoto(m){
  const box=node('div',{class:'wai-private-photo'},node('small',{class:'hint'},'Cargando imagen…'));
- function display(url){box.replaceChildren(photoThumbnail(url,'Ampliar imagen recibida','Imagen recibida por WhatsApp'),node('small',{class:'hint'},'Imagen recibida · verificá el comprobante manualmente'));}
+ function display(url){box.replaceChildren(photoThumbnail(url,'Ampliar imagen recibida','Imagen recibida por WhatsApp'),node('small',{class:'hint'},'Imagen recibida · disponible para revisión manual'));}
  function load(){
   const mine=generation,local=sessionLocal?.id;if(!local)return;
   if(photoUrls.has(m.id)){display(photoUrls.get(m.id));return;}
@@ -828,6 +828,24 @@ function privatePhoto(m){
  }
  load();return box;
 }
+function visionStatus(m){
+ const v=m.vision;if(!v)return null;
+ const label=v.estado!=='terminado'?'Imagen pendiente de análisis':v.categoria==='comprobante'?(v.revisado?'Comprobante revisado':'Pago pendiente de verificación'):v.categoria==='reclamo'?(v.revisado?'Reclamo revisado':'Reclamo pendiente'):'Imagen no identificada';
+ const review=v.estado==='terminado'&&!v.revisado&&['comprobante','reclamo'].includes(v.categoria);
+ const status=node('small',{class:'hint',role:'status'},label);
+ const box=node('div',{class:'wai-vision-status'},node('strong',{class:v.categoria==='reclamo'&&!v.revisado?'complaint-label':'human-label'},label));
+ if(review)box.append(button(v.categoria==='comprobante'?'Marcar comprobante revisado':'Marcar reclamo resuelto',async()=>{
+  const local=sessionLocal?.id,mine=generation;if(!local)return;
+  if(!await confirmInPanel(v.categoria==='comprobante'?'¿Revisaste manualmente este comprobante? Esto no registra ni acredita dinero.':'¿El equipo ya resolvió este reclamo?',{accept:'Marcar revisado'}))return;
+  if(mine!==generation||sessionLocal?.id!==local)return;
+  try{
+   const ok=await rpc('wai_vision_revisar',{p_sucursal:local,p_mensaje:m.id});
+   if(ok!==true)throw Error('No se pudo confirmar la revisión.');
+   if(mine===generation)refresh(false);
+  }catch(e){if(mine===generation){status.textContent=e.message||'No se pudo guardar.';box.append(status);}}
+ },'btn order-btn'));
+ return box;
+}
 function renderMessage(c,m){
  const outgoing=m.direccion==='salida',status=messageStatus(m),change=actionStatus(m);
  const actions=[];
@@ -835,6 +853,7 @@ function renderMessage(c,m){
  if(!m.interaccion&&m.puede_eliminar)actions.push(button('Eliminar',()=>openMessageAction(c.id,m,'eliminar'),'msg-action danger',{'aria-label':'Eliminar mensaje',title:'Eliminar mensaje'}));
  return node('div',{class:'bubble'+(outgoing?' out':'')+(m.eliminado?' deleted':'' )},
    !m.eliminado&&m.adjunto_estado==='imagen'?privatePhoto(m):null,
+   !m.eliminado?visionStatus(m):null,
    !m.eliminado&&m.imagen_url?photoThumbnail(m.imagen_url,'Ampliar foto de la carta','Foto de la carta'):null,
    (m.imagen_url||m.adjunto_estado==='imagen'&&m.texto==='Imagen recibida')&&!m.eliminado?null:node('span',{class:'message-text'},m.eliminado?'Mensaje eliminado':m.interaccion?.pregunta||m.texto),
    !m.eliminado&&m.interaccion?renderVote(m,c):null,
