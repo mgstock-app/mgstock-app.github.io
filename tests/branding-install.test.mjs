@@ -13,19 +13,19 @@ test("la identidad de instalación de GestLok usa íconos nuevos y válidos", ()
   assert.ok(!layout.includes('manifest.webmanifest?brand='));
   assert.equal(manifest.id,"./");
   const icons = [
-    ["icons/gestlok-app-v2-192.png", 192],
-    ["icons/gestlok-app-v2-512.png", 512],
-    ["icons/gestlok-maskable-v2-512.png", 512],
+    ["icons/gestlok-app-v2-192-d7f2a9d0.png", 192],
+    ["icons/gestlok-app-v2-512-6548cae6.png", 512],
+    ["icons/gestlok-maskable-v2-512-81e3c6d8.png", 512],
   ];
   for (const [src, size] of icons) {
-    assert.ok(manifest.icons.some(icon => icon.src.split("?")[0] === src && icon.src.includes("?rev=")));
+    assert.ok(manifest.icons.some(icon => icon.src === src));
     const png = readFileSync(new URL("../public/" + src, import.meta.url));
     assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a");
     assert.equal(png.readUInt32BE(16), size);
     assert.equal(png.readUInt32BE(20), size);
   }
-  assert.match(layout, /gestlok-favicon-v2-32\.png/);
-  assert.match(layout, /gestlok-apple-v2-180\.png/);
+  assert.match(layout, /gestlok-favicon-v2-32-8353c0a1\.png/);
+  assert.match(layout, /gestlok-apple-v2-180-a956c793\.png/);
 });
 
 test("pantalla de ingreso y caché públicos no muestran la marca privada", () => {
@@ -39,7 +39,7 @@ test("pantalla de ingreso y caché públicos no muestran la marca privada", () =
   assert.doesNotMatch(auth, /Mi Gusto/);
   assert.doesNotMatch(sw, /img\/mi-gusto/);
   assert.doesNotMatch(builtSw, /img\/mi-gusto/);
-  assert.match(sw, /gestlok-app-v2-192\.png/);
+  assert.match(sw, /gestlok-app-v2-192-d7f2a9d0\.png/);
   assert.match(page, /<GestLokIntro \/>/);
 });
 

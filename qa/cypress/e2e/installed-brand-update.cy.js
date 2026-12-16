@@ -7,7 +7,7 @@ describe("GestLok · actualización de marca sin reinstalar la PWA",()=>{
     cy.visit("/login/");
     cy.get('link[rel="manifest"]').should("have.attr","href","/manifest.webmanifest");
     cy.title().should("eq","GESTLOK | Software de gestión de negocios y locales");
-    cy.get('link[rel="apple-touch-icon"]').should("have.attr","href").and("include","gestlok-apple-v2-180.png");
+    cy.get('link[rel="apple-touch-icon"]').should("have.attr","href").and("include","gestlok-apple-v2-180-a956c793.png");
   });
   it("publica el nombre GestLok y conserva el ID y la ruta de inicio",()=>{
     cy.request({url:"/manifest.webmanifest",failOnStatusCode:true}).then(res=>{
@@ -17,11 +17,11 @@ describe("GestLok · actualización de marca sin reinstalar la PWA",()=>{
       expect(data.short_name).to.eq("GestLok");
       expect(data.id).to.eq("./");
       expect(data.start_url).to.eq("./");
-      expect(data.icons.filter(i=>i.type==="image/png").every(i=>i.src.includes("?rev="))).to.eq(true);
+      expect(data.icons.filter(i=>i.type==="image/png").every(i=>/-[a-f0-9]{8}\.png$/.test(i.src))).to.eq(true);
     });
   });
-  it("sirve el ícono versionado sin cambiar el nombre del archivo físico",()=>{
-    cy.request({url:"/icons/gestlok-app-v2-192.png?rev=gestlok-monograma-20261130",failOnStatusCode:true})
+  it("sirve el ícono con una ruta física nueva y conserva el manifest",()=>{
+    cy.request({url:"/icons/gestlok-app-v2-192-d7f2a9d0.png",failOnStatusCode:true})
       .its("status").should("eq",200);
   });
 });

@@ -23,7 +23,7 @@ test("GestLok es el nombre de Android e iOS y los iconos tienen URLs versionadas
   assert.match(layout,/appleWebApp:\s*\{\s*capable:\s*true,\s*title:\s*"GestLok"/);
   assert.ok(manifest.icons.length>=3);
   for(const icon of manifest.icons){
-    assert.match(icon.src,/\?rev=gestlok-monograma-20261130$/);
+    assert.match(icon.src,/-[a-f0-9]{8}\.(png|svg)$/);
     assert.ok(/gestlok/.test(icon.src));
   }
   const sizes=manifest.icons.map(i=>i.sizes);
@@ -42,8 +42,8 @@ test("La PWA verifica actualizaciones al abrirla y al regresar, sin forzar recar
 test("Service worker mantiene cachés separados y conserva el manifiesto y sus iconos",()=>{
   assert.match(sw,/const PREFIX = \x60mgstock:/);
   assert.match(sw,/\/manifest\.webmanifest/);
-  assert.match(sw,/\/icons\/gestlok-app-v2-192\.png/);
-  assert.match(sw,/\/icons\/gestlok-maskable-v2-512\.png/);
+  assert.match(sw,/\/icons\/gestlok-app-v2-192-d7f2a9d0\.png/);
+  assert.match(sw,/\/icons\/gestlok-maskable-v2-512-81e3c6d8\.png/);
   assert.match(sw,/self\.skipWaiting\(\)/);
   assert.match(sw,/self\.clients\.claim\(\)/);
 });
