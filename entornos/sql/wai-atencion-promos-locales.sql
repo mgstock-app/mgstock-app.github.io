@@ -68,7 +68,7 @@ begin
    update gestlok_chat_private.wai_mensajes set agente_procesado_at=clock_timestamp() where id=m.id;
    continue;
   end if;
-  pedidos_internos=gestlok_chat_private.wai_pedidos_internos(s.id) or ((c->>'pedidos')::boolean and (a.ficha is not null or exists(select 1 from gestlok_chat_private.wai_programaciones z where z.ciclo_id=a.ciclo_id and z.estado='aceptado')));
+  pedidos_internos=(gestlok_chat_private.wai_pedidos_internos(s.id) or ((c->>'pedidos')::boolean and (a.ficha is not null or exists(select 1 from gestlok_chat_private.wai_programaciones z where z.ciclo_id=a.ciclo_id and z.estado='aceptado')))) and not (gestlok_chat_private.wai_migusto_enlace(s.id) is not null and gestlok_chat_private.wai_link_pedido_activo(s.id));
   -- Text history remains the original selected label; dispatch uses immutable action IDs.
   if m.evento like 'agente-voto:%:resp_%' and a.ficha is null then
    respuesta=gestlok_chat_private.wai_autog_respuesta(p,m);
@@ -132,8 +132,8 @@ begin
      and gestlok_chat_private.wai_migusto_enlace(s.id) is not null
      and not exists(select 1 from gestlok_chat_private.wai_programaciones z where z.ciclo_id=a.ciclo_id and z.estado='aceptado')
      and not exists(select 1 from gestlok_chat_private.wai_pedidos o where o.hilo_id=a.hilo_id and o.estado<>'entregado' and o.atencion_finalizada_at is null and o.creado_at>clock_timestamp()-interval '4 hours')
-     and (m.evento like 'agente-voto:%:pedido' or (m.evento not like 'agente-voto:%' and (
-      (saludo_tipo_mg is distinct from 'apertura' and gestlok_chat_private.wai_migusto_intencion(m.texto,false))
+     and (m.evento like 'agente-voto:%:pedido' or m.evento like 'agente-voto:%:retiro' or m.evento like 'agente-voto:%:delivery' or (m.evento not like 'agente-voto:%' and (
+      (gestlok_chat_private.wai_migusto_intencion(m.texto,false) or gestlok_chat_private.wai_normalizar(m.texto) ~ '^(hola+|buenas|buenos dias|buenas tardes|buenas noches|hey) (pedido|pedir|quiero un pedido|quiero hacer un pedido|hacen delivery|hacen envios)$')
       or (gestlok_chat_private.wai_migusto_intencion(m.texto,true) and exists(select 1 from gestlok_chat_private.wai_mensajes l where l.ciclo_id=a.ciclo_id and l.direccion='salida' and l.evento like 'agente:%' and l.cancelada_at is null and l.estado in ('pendiente','reservado','aceptado') and (l.tipo_enlace_pedido='mi_gusto' or l.texto like '¡Hola! 👋 Bienvenido a Mi Gusto ❤️%📲 Realizá tu pedido acá:%') and l.creado_at>=clock_timestamp()-interval '2 minutes'))
      ))) then
    -- Si el cliente envía cantidades, dirección y pago en mensajes separados, no inundarlo de enlaces.
