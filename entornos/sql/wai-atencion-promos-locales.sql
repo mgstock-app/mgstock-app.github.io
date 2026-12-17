@@ -68,7 +68,7 @@ begin
    update gestlok_chat_private.wai_mensajes set agente_procesado_at=clock_timestamp() where id=m.id;
    continue;
   end if;
-  pedidos_internos=gestlok_chat_private.wai_pedidos_internos(s.id) or ((c->>'pedidos')::boolean and (a.ficha is not null or exists(select 1 from gestlok_chat_private.wai_programaciones z where z.ciclo_id=a.ciclo_id and z.estado='aceptado')));
+  pedidos_internos=(gestlok_chat_private.wai_pedidos_internos(s.id) or ((c->>'pedidos')::boolean and (a.ficha is not null or exists(select 1 from gestlok_chat_private.wai_programaciones z where z.ciclo_id=a.ciclo_id and z.estado='aceptado')))) and not (gestlok_chat_private.wai_migusto_enlace(s.id) is not null and gestlok_chat_private.wai_link_pedido_activo(s.id));
   -- Text history remains the original selected label; dispatch uses immutable action IDs.
   if m.evento like 'agente-voto:%:resp_%' and a.ficha is null then
    respuesta=gestlok_chat_private.wai_autog_respuesta(p,m);
