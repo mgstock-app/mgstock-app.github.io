@@ -132,7 +132,7 @@ begin
      and gestlok_chat_private.wai_migusto_enlace(s.id) is not null
      and not exists(select 1 from gestlok_chat_private.wai_programaciones z where z.ciclo_id=a.ciclo_id and z.estado='aceptado')
      and not exists(select 1 from gestlok_chat_private.wai_pedidos o where o.hilo_id=a.hilo_id and o.estado<>'entregado' and o.atencion_finalizada_at is null and o.creado_at>clock_timestamp()-interval '4 hours')
-     and (m.evento like 'agente-voto:%:pedido' or (m.evento not like 'agente-voto:%' and (
+     and (m.evento like 'agente-voto:%:pedido' or m.evento like 'agente-voto:%:retiro' or m.evento like 'agente-voto:%:delivery' or (m.evento not like 'agente-voto:%' and (
       (saludo_tipo_mg is distinct from 'apertura' and gestlok_chat_private.wai_migusto_intencion(m.texto,false))
       or (gestlok_chat_private.wai_migusto_intencion(m.texto,true) and exists(select 1 from gestlok_chat_private.wai_mensajes l where l.ciclo_id=a.ciclo_id and l.direccion='salida' and l.evento like 'agente:%' and l.cancelada_at is null and l.estado in ('pendiente','reservado','aceptado') and (l.tipo_enlace_pedido='mi_gusto' or l.texto like '¡Hola! 👋 Bienvenido a Mi Gusto ❤️%📲 Realizá tu pedido acá:%') and l.creado_at>=clock_timestamp()-interval '2 minutes'))
      ))) then
