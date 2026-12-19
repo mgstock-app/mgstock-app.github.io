@@ -633,7 +633,9 @@ describe("Staff Munro · ausencia diaria",()=>{
   celda(1).find("textarea").type("Avisó antes de su turno");
   cy.wrap(null).should(()=>{const q=ultimo();expect(q.p_persona).to.eq(1);expect(q.p_datos[SEMANA]).to.include({descanso:"ausente",ausencia_observacion:"Avisó antes de su turno"});});
   cy.reload();
+  cy.get(".gl-gerente__sidebar").contains("button","Horarios",{timeout:15000}).click();
   celda(1).find("textarea").should("have.value","Avisó antes de su turno");
+  celda(2).find('input[type="time"]').first().should("have.value","09:00");
   cy.on("window:confirm",()=>true);
   celda(1).contains("button","Ausente").click().should("have.attr","aria-pressed","false");
   celda(1).find('input[type="time"]').should("have.length",4);
