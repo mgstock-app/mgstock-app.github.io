@@ -912,6 +912,29 @@ function orderReady(c){return c?.puede_responder===true&&rows.some(r=>r.id===c.l
 function canReopenConversation(c){
  return !!(c&&(c.archivado||c.cerrado_at)&&['gestionar','configurar'].includes(sessionLocal?.nivel)&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&r.recepcion_prueba)&&(c.mensajes||[]).some(m=>m.direccion==='entrada'));
 }
+const RETIRA_MUNRO_TEXT='¡Hola Soy de Mi Gusto Munro. ¡Su pedido ya está listo para retirar!\n\nNos ayudarías mucho dejándonos tu reseña y contándonos tu experiencia https://g.page/r/CZKKTkNsZpoiEBM/review\n*Gracias por elegirnos!* ✨🥰';
+function canSendRetira(c){
+ return sessionLocal?.slug==='mi-gusto-munro'&&['gestionar','configurar'].includes(sessionLocal.nivel)&&!!c&&!c.archivado&&!c.cerrado_at&&orderReady(c)&&!claimed&&!orderBusy&&!pendingUnknown.has(c.id);
+}
+async function sendRetira(c){
+ if(!canSendRetira(c)||selected!==c.id)return;
+ if(textarea.value.trim()){orderMessage('Enviá o borrá el borrador actual antes de usar Aviso Retira.');return;}
+ const mine=generation,local=sessionLocal.id;
+ if(!await confirmInPanel(RETIRA_MUNRO_TEXT,{title:'¿Enviar Aviso Retira?',accept:'Enviar aviso'}))return;
+ const current=chats.find(x=>x.id===c.id);
+ if(mine!==generation||sessionLocal?.id!==local||selected!==c.id||!canSendRetira(current)||textarea.value.trim())return;
+ textarea.value=RETIRA_MUNRO_TEXT;updateComposer();
+ await respond();
+}
+function publicidadBlockedReason(c){
+ if(publicidadLabel(c))return publicidadLabel(c);
+ if(!publicidadReady())return 'Configurá la publicidad desde Ajustes';
+ if(publicidadPending.has(c.id)||pendingUnknown.has(c.id))return 'Verificá el envío pendiente en el chat';
+ if(c.cerrado_at||c.archivado)return canReopenConversation(c)?'Reabrí el chat para enviar publicidad':'Historial: sin autorización o conexión para reabrir';
+ if(!orderReady(c))return 'Esperá una conexión y un contacto autorizado';
+ if(publicidadConfig?.imagen_url&&!c.imagenes_activas)return 'El conector aún no permite enviar imágenes';
+ return '';
+}
 function renderCanalState(){
  const c=chats.find(x=>x.id===selected);
  if(c&&!boardOpen){orderSignature='';renderOrder(c);}
@@ -941,8 +964,12 @@ function loadPublicidad(){
  }).finally(()=>{if(publicidadFetch===request)publicidadFetch=null;});
 }
 async function sendPublicidad(c){
- if(orderBusy||claimed||pendingUnknown.has(c.id)||publicidadPending.has(c.id)||!!publicidadLabel(c)||selected!==c.id||!publicidadReady()||!orderReady(c)||c.cerrado_at||(publicidadConfig.imagen_url&&!c.imagenes_activas))return;
- const mine=generation,id=sessionLocal.id,event=crypto.randomUUID(),version=publicidadConfig.version;
+ if(orderBusy||claimed||selected!==c.id||publicidadBlockedReason(c))return;
+ const mine=generation,id=sessionLocal.id,version=publicidadConfig.version;
+ if(!await confirmInPanel('Confirmá que este cliente aceptó recibir publicidad. Se enviará únicamente el contenido guardado para este local.',{title:'¿Enviar publicidad?',accept:'Enviar publicidad'}))return;
+ const current=chats.find(x=>x.id===c.id);
+ if(mine!==generation||sessionLocal?.id!==id||selected!==c.id||!current||orderBusy||claimed||publicidadConfig?.version!==version||publicidadBlockedReason(current))return;
+ const event=crypto.randomUUID();
  orderBusy=true;publicidadPending.set(c.id,event);renderCanalState();orderMessage('Preparando publicidad…');
  try{
   if(await rpc('wai_publicidad_enviar',{p_sucursal:id,p_piloto:c.id,p_evento:event,p_version:version})!==true)throw Error('No confirmado');
@@ -1248,10 +1275,13 @@ function renderOrder(c){
  const transfer=transferSelected?button('Enviar datos de transferencia',()=>void orderAction(c,'transferencia'),'btn order-btn wai-transfer-direct',{disabled:orderDisabled||!c.transferencia_configurada,title:c.transferencia_configurada?'Enviar el alias y titular de este local':'Completá los datos en Ajustes'}):null;
  const canal=button(canalLabel(c)||'📢 Enviar canal',()=>void inviteCanal(c),'btn order-btn wai-canal-direct',{disabled:disabled||!canalReady()||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!!canalLabel(c),title:canalLabel(c)||(publicidadMode()==='publicidad'?'Envío manual del canal desactivado en Ajustes':!canalReady()?'Este local todavía no tiene un canal configurado':canalPending.has(c.id)?'Invitación sin confirmar; verificá el chat':'Enviar la invitación al canal de este local')});
  const pubLabel=publicidadLabel(c),pubEstado=publicidadEstado(c);
- const publicidad=button(pubLabel||'📣 Publicidad',()=>void sendPublicidad(c),'btn order-btn wai-canal-direct wai-publicidad-direct'+(pubEstado==='enviada'?' wai-publicidad-enviada':''),{disabled:disabled||!publicidadReady()||claimed||pendingUnknown.has(c.id)||publicidadPending.has(c.id)||!!pubLabel||!!(publicidadConfig?.imagen_url&&!c.imagenes_activas),title:pubLabel||(!publicidadReady()?'Configurá la publicidad desde Ajustes':publicidadPending.has(c.id)?'Verificá el envío en el chat':publicidadConfig?.imagen_url&&!c.imagenes_activas?'El conector aún no permite enviar imágenes':'Enviar publicidad guardada a este cliente')});
+ const pubReason=publicidadBlockedReason(c),pubReopen=!!(c.archivado||c.cerrado_at)&&reopen&&publicidadReady()&&!pubLabel&&!pendingUnknown.has(c.id)&&!publicidadPending.has(c.id);
+ const publicidad=button(pubLabel||(pubReopen?'📣 Publicidad · Reabrir':'📣 Publicidad'),()=>pubReopen?void attentionAction(c,'reabrir'):void sendPublicidad(c),'btn order-btn wai-canal-direct wai-publicidad-direct'+(pubEstado==='enviada'?' wai-publicidad-enviada':''),{disabled:orderBusy||claimed||(!pubReopen&&!!pubReason),title:pubReason||'Enviar publicidad guardada a este cliente'});
+ const retira=sessionLocal?.slug==='mi-gusto-munro'?button('Aviso Retira',()=>void sendRetira(c),'btn order-btn',{disabled:!canSendRetira(c),title:'Enviar aviso de retiro de Mi Gusto Munro con su link de reseñas'}):null;
  const reopenButton=(c.archivado||c.cerrado_at)?button('Reabrir chat',()=>void attentionAction(c,'reabrir'),'btn primary order-btn',{disabled:orderBusy||!reopen||claimed||pendingUnknown.has(c.id),title:reopen?'Iniciar una atención nueva sin enviar mensajes':'Esperá una conexión y un mensaje previo autorizado'}):null;
- const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,publicidad,reopenButton,next,menu);
+ const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,publicidad,retira,reopenButton,next,menu);
  const content=[panel];
+ if(!pubLabel&&pubReason)content.push(node('small',{class:'hint'},'Publicidad: '+pubReason));
  if(c.alerta_sync&&c.alerta_sync_at)content.unshift(node('div',{class:'order-complaint compact'},node('strong',{},'⚠ Incidencia de sincronización · '+time(c.alerta_sync_at)),node('small',{},c.alerta_sync.startsWith('voto_')?'Una selección no se confirmó. Pedile al cliente que escriba su respuesta.':(c.alerta_sync==='foto_descarga_fallida'?'La foto no se pudo preparar; no llegó a WhatsApp.':c.alerta_sync==='foto_transporte_incierto'?'WhatsApp no confirmó la foto. No se reenvía automáticamente.':c.alerta_sync==='foto_sesion_no_vigente'?'La sesión cambió antes del envío de la foto.':'Revisá la conexión y los mensajes recibidos.')),button('Marcar revisado',()=>void attentionAction(c,'sync_revisado'),'btn order-btn',{disabled:orderBusy})));
  if(c.cerrado_at&&c.aviso_cierre)content.unshift(node('div',{class:'wai-close-status'},c.aviso_cierre==='sin_autorizacion'?'⚠ Chat cerrado. No se pudo avisar al cliente: ensayo vencido o sin autorización.':c.aviso_cierre==='limite'?'⚠ Chat cerrado. Se alcanzó el límite de envíos.':'Aviso de cierre: '+({entregado:'entregado',aceptado:'enviado',pendiente:'en cola',reservado:'enviando',incierto:'sin confirmación'}[c.aviso_cierre_estado]||'en cola')));
  for(const issue of issues){

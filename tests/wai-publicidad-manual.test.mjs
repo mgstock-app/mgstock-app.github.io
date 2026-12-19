@@ -6,12 +6,12 @@ const js=readFileSync('public/chat/wai/wai.js','utf8');
 const data=(mode,local='a',img='')=>({sucursal_id:local,configurado:true,modo:mode,version:'v',imagen_url:img,texto:'Promo'});
 test('Publicidad: selección por local, un toque, requiere reapertura, evita duplicar y conserva Canal',async()=>{
  const c={id:'chat',puede_responder:true,linea:'line',vence_at:new Date(Date.now()+60000).toISOString(),pedidos:[],imagenes_activas:true};
- const sends=[];
+ const sends=[],reopens=[];
  const ctx={orderHost:{replaceChildren(...items){this.items=items;}},orderSignature:'',orderMenuOpen:false,
   orderBusy:false,claimed:false,pendingUnknown:new Map(),canalPending:new Map(),rows:[{id:'line',estado:'conectado'}],
   canalConfig:{sucursal_id:'a',configurado:true},sessionLocal:{id:'a'},selected:c.id,generation:1,chats:[c],boardOpen:false,orderStatus:{},
   node:(type,attrs,...children)=>({type,attrs,children,append(...els){this.children.push(...els);}}),
-  button:(label,fn,cls,attrs)=>({label,fn,cls,attrs}),refresh:async()=>{},crypto:{randomUUID:()=> 'evt'},rpc:async(name,p)=>{sends.push({name,p});return true;},orderLabels:{}};
+  button:(label,fn,cls,attrs)=>({label,fn,cls,attrs}),refresh:async()=>{},crypto:{randomUUID:()=> 'evt'},rpc:async(name,p)=>{sends.push({name,p});return true;},orderLabels:{},confirmInPanel:async()=>true,attentionAction:async(c,a)=>{reopens.push(a);}};
  vm.createContext(ctx);
  vm.runInContext(js.slice(js.indexOf('const canalReady='),js.indexOf('const readBusy='))+js.slice(js.indexOf('const canalLabel='),js.indexOf('function unreadIds('))+js.slice(js.indexOf('function orderReady('),js.indexOf('async function orderAction('))+js.slice(js.indexOf('function renderOrder(c)'),js.indexOf('// Historical rows')),ctx);
  const set=d=>{ctx.fixture=d;vm.runInContext('publicidadConfig=fixture;orderSignature=""',ctx);ctx.renderOrder(c);};
@@ -22,7 +22,9 @@ test('Publicidad: selección por local, un toque, requiere reapertura, evita dup
  set(data('publicidad'));assert.equal(buttons().length,2);assert.equal(buttons()[0].attrs.disabled,true);assert.match(buttons()[1].label,/Publicidad/);
  c.cerrado_at=new Date().toISOString();ctx.renderOrder(c);assert.equal(buttons()[1].attrs.disabled,true);
  await ctx.sendPublicidad(c);assert.equal(sends.length,0);
+ ctx.sessionLocal.nivel='gestionar';ctx.rows[0].recepcion_prueba=true;c.mensajes=[{direccion:'entrada'}];ctx.renderOrder(c);assert.equal(buttons()[1].attrs.disabled,false);assert.match(buttons()[1].label,/Reabrir/);await buttons()[1].fn();assert.deepEqual(reopens,['reabrir']);assert.equal(sends.length,0);
  delete c.cerrado_at;ctx.renderOrder(c);assert.equal(buttons()[1].attrs.disabled,false);
+ ctx.confirmInPanel=async()=>false;await ctx.sendPublicidad(c);assert.equal(sends.length,0);ctx.confirmInPanel=async()=>true;
  c.imagenes_activas=false;set(data('publicidad','a','image'));assert.equal(buttons()[1].attrs.disabled,true);
  c.imagenes_activas=true;ctx.renderOrder(c);assert.equal(buttons()[1].attrs.disabled,false);
  await ctx.sendPublicidad(c);await ctx.sendPublicidad(c);

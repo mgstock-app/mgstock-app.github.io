@@ -109,9 +109,12 @@ describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
   });
  });
  it("móvil: no ocupa espacio de los turnos confirmados y el OK sigue accesible",()=>{
-  cy.viewport(390,844);
+  // Entrar desde la barra lateral de escritorio, como los demás ensayos del módulo;
+  // el menú lateral no es accionable a 390px. Evaluar todos los turnos en el viewport móvil.
+  cy.viewport(1320,900);
   iniciar({precargados:[{id:1,nombre:"Persona ficticia",modalidad:"turno",version:1,semana:SEMANA,
    datos:{[SEMANA]:{tm_no_trabaja:true,tt_no_trabaja:true}}}]});
+  cy.viewport(390,844);
   const tarjeta=()=>cy.get('.mhs-movil-lista [data-mhs-persona="1"]');
   tarjeta().find(".mhs-card-expandir").click();
   tarjeta().find('input[type="time"]').should("not.exist");
