@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const js=readFileSync('public/chat/wai/wai.js','utf8');
+function fixture(){
+ const calls=[];let retry=false;
+ const ctx={generation:1,destroyed:false,sessionLocal:{slug:'mi-gusto-munro',id:'munro'},drawerKind:'nuevo_chat',
+  rows:[{estado:'conectado'}],refreshPromise:null,chats:[{id:'chat'}],search:{value:'x'},showArchived:true,
+  node:(tag,attrs,...children)=>({tag,attrs,children,value:'',checked:false,isConnected:true}),
+  crypto:{randomUUID:()=> 'same-uuid'},confirmInPanel:async()=>true,rpc:async(name,args)=>{calls.push({name,args});if(retry)throw Error('timeout');return {registrado:true,hilo:'chat'};},
+  refresh:async()=>true,closeDrawer(){ctx.closed=true;},selection(id){ctx.selected=id;}};
+ vm.createContext(ctx);vm.runInContext(js.slice(js.indexOf('const normalizeNewChatNumber='),js.indexOf('/* Editor del bot:')),ctx);
+ const host={replaceChildren(form){this.form=form;}};ctx.renderNewChat(host);
+ const form=host.form;const tel=form.children[0].children[1],msg=form.children[1].children[1],consent=form.children[2].children[0],submit=form.children[4],status=form.children[5];
+ const send=()=>form.attrs.onsubmit({preventDefault(){}});
+ return {ctx,calls,host,tel,msg,consent,submit,status,send,timeout(){retry=true;},success(){retry=false;}};
+}
+test('Nuevo chat: input, consentimiento y local correcto',async()=>{
+ const f=fixture();f.tel.value='+54 9 11 1234-5678';f.msg.value='Mensaje de prueba';
+ await f.send();assert.equal(f.calls.length,0);
+ f.consent.checked=true;f.ctx.rows=[];await f.send();assert.equal(f.calls.length,0);
+ f.ctx.rows=[{estado:'conectado'}];f.ctx.confirmInPanel=async()=>false;await f.send();assert.equal(f.calls.length,0);
+ f.ctx.confirmInPanel=async()=>true;await f.send();
+ assert.equal(f.calls.length,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0])),{name:'wai_nuevo_chat',args:{p_sucursal:'munro',p_numero:'+5491112345678',p_texto:'Mensaje de prueba',p_evento:'same-uuid',p_consentimiento:true}});
+ assert.equal(f.ctx.selected,'chat');assert.equal(f.ctx.closed,true);
+});
+test('Nuevo chat: reintento incierto conserva evento y destinatario',async()=>{
+ const f=fixture();f.tel.value='+12025550123';f.msg.value='QA';f.consent.checked=true;f.timeout();
+ await f.send();assert.equal(f.tel.disabled,true);assert.match(f.status.textContent,/no se duplicará/);
+ f.tel.value='+12025550124';f.msg.value='otro';f.success();await f.send();
+ assert.equal(f.calls.length,2);assert.deepEqual(f.calls[0].args,f.calls[1].args);
+});
+test('Nuevo chat: no disponible en otros locales',()=>{
+ const f=fixture();f.ctx.sessionLocal.slug='mi-gusto-torcuato';f.ctx.renderNewChat(f.host);
+ assert.equal(f.host.form.tag,'p');assert.match(f.host.form.children[0],/Munro/);
+});
