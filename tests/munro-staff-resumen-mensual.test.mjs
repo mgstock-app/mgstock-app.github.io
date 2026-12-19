@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
+import {PGlite} from "@electric-sql/pglite";
+
+const modelDir="modules/empleados/features/schedules/";
+function load(f,require=()=>{throw Error("unexpected import");}){
+ const e={};
+ const js=ts.transpileModule(fs.readFileSync(modelDir+f,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ vm.runInThisContext("(function(exports,require){"+js+"\n})")(e,require);
+ return e;
+}
+const semanal=load("munro-model.ts");
+const {calcularResumenMensual}=load("munro-monthly.ts",()=>semanal);
+const sql=fs.readFileSync("supabase/migrations/20261219203700_munro_staff_resumen_mensual_privado.sql","utf8");
+const day=(e,s)=>({tm_e:e,tm_s:s,tt_no_trabaja:true});
+const boundary={id:1,nombre:"Persona QA",semana:"2026-11-30",cerrada:true,inactivo_desde:null,feriados:["2026-12-01","2026-12-02"],feriados_habilitados:null,dias:{
+ "2026-11-30":day("10:00","14:00"),
+ "2026-12-01":day("10:00","14:00"),
+ "2026-12-02":{...day("11:00","13:00"),feriado:false},
+ "2026-12-03":{tm_no_trabaja:true,tt_e:"22:00",tt_s:"02:30"},
+ "2026-12-04":{tm_e:"10:00",tt_no_trabaja:true},
+ "2026-12-05":{tm_no_trabaja:true,tt_no_trabaja:true},
+ "2026-12-06":day("10:00","14:00")
+}};
+
+test("Corta por mes y fecha guardada; OFF fijo, feriado sin duplicar y pendiente",()=>{
+ const [nov]=calcularResumenMensual({mes:"2026-11-01",hoy:"2026-12-05",filas:[boundary]});
+ assert.equal(nov.horas,240);
+ assert.equal(nov.total,240+1080);
+ const [dec]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-05",filas:[boundary]});
+ assert.equal(dec.horas,630);
+ assert.equal(dec.adicionalFeriado,240);
+ assert.equal(dec.off,1080);
+ assert.equal(dec.total,1950);
+ assert.equal(dec.pendientes,1);
+ assert.deepEqual(dec.dias.map(x=>x.estado),["Feriado trabajado","Trabajado","Trabajado","Pendiente","No trabaja"]);
+});
+test("Aísla fichas por identificador y respeta desactivación individual de feriados",()=>{
+ const [a,b]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-01",filas:[boundary,{...boundary,id:2,feriados_habilitados:false}]});
+ assert.equal(a.adicionalFeriado,240);
+ assert.equal(b.adicionalFeriado,0);
+ assert.equal(b.total,1320);
+});
+test("RPC privada prefiere el cierre, corta fechas y rechaza otros perfiles",async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`
+   create schema rm_test_private;create schema auth;
+   create role anon;create role authenticated;
+   create table auth.users(id uuid primary key);
+   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('qa.uid',true),'')::uuid$$;
+   create function rm_test_private.horarios_puede_ver(text) returns boolean language sql stable as $$select $1='munro' and current_setting('qa.staff',true)='true'$$;
+   create table rm_test_private.munro_horarios_semanas_cerradas(semana date primary key,registros jsonb,feriados jsonb);
+   create table rm_test_private.munro_horarios_colaboradores(id int primary key,inactivo_desde date);
+   create table rm_test_private.munro_horarios_planillas(semana date,colaborador_id int,nombre_semana text,datos jsonb);
+   create table rm_test_private.munro_horarios_feriados(semana date,dias jsonb);
+  `);
+  await db.exec(sql);
+  const a="10000000-0000-4000-8000-000000000001",b="10000000-0000-4000-8000-000000000002";
+  await db.query("insert into auth.users values ($1),($2)",[a,b]);
+  await db.query("insert into rm_test_private.munro_resumen_mensual_acceso values ($1)",[a]);
+  await db.exec("insert into rm_test_private.munro_horarios_colaboradores values (1,null); insert into rm_test_private.munro_horarios_planillas values ('2020-11-30',1,'Fila equivocada','{}'),('2020-12-07',1,'Persona QA','{}');");
+  await db.query("insert into rm_test_private.munro_horarios_semanas_cerradas values('2020-11-30',$1::jsonb,$2::jsonb)",[JSON.stringify([{id:1,nombre:boundary.nombre,datos:{...Object.fromEntries(Object.entries(boundary.dias).map(([k,v])=>[k.replace("2026-","2020-"),v])),"2020-11-30":{...boundary.dias["2026-11-30"],feriados_habilitados:true,observaciones:"Privado"}}}]),JSON.stringify(boundary.feriados)]);
+  const setUser=(u,staff="true")=>db.query("select set_config('qa.uid',$1,false), set_config('qa.staff',$2,false)",[u,staff]);
+  const rpc=async(date)=> (await db.query("select public.rm_munro_resumen_mensual($1::date) v",[date])).rows[0].v;
+  await db.exec("set role authenticated");
+  await setUser(b);
+  assert.equal(await rpc(null),null);
+  await assert.rejects(rpc("2020-12-01"),{code:"42501"});
+  await setUser(a,"false");
+  assert.equal(await rpc(null),null);
+  await setUser(a);
+  const index=await rpc(null);
+  assert.ok(index.meses.includes("2020-11-01")&&index.meses.includes("2020-12-01"));
+  const dec=await rpc("2020-12-01");
+  assert.equal(dec.filas.length,2);
+  assert.equal(dec.filas[0].nombre,"Persona QA");
+  assert.equal(dec.filas[0].cerrada,true);
+  assert.equal(dec.filas[0].feriados_habilitados,true);
+  assert.equal(Object.hasOwn(dec.filas[0].dias,"2020-11-30"),false);
+  await assert.rejects(rpc("2020-12-03"),{code:"22023"});
+  await db.exec("reset role; set role anon");
+  await assert.rejects(rpc(null),{code:"42501"});
+  await assert.rejects(db.query("select * from rm_test_private.munro_resumen_mensual_acceso"),{code:"42501"});
+ }finally{await db.close();}
+});

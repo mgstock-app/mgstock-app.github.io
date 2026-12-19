@@ -1,0 +1,11 @@
+.mhs-mensual{display:grid;gap:.8rem;padding-block:1rem}
+.mhs-mensual header h2,.mhs-mensual h3,.mhs-mensual h4{margin:0}
+.mhs-mensual h3::first-letter,.mhs-mensual [aria-label="Carpetas por mes"] span::first-letter{text-transform:uppercase}
+.mhs-mensual-ficha{display:grid;gap:.65rem;min-width:0}
+.mhs-mensual-totales{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.65rem;margin:0}
+.mhs-mensual-totales>div{border:1px solid currentColor;padding:.7rem;border-radius:.65rem}
+.mhs-mensual-totales>div:last-child{border-width:2px}
+.mhs-mensual-totales dd{margin:0;font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}
+.mhs-mensual-dias{margin:0;padding:0;list-style:none}
+.mhs-mensual-dias li{display:grid;grid-template-columns:3rem 1fr minmax(5rem,auto);gap:.5rem;padding-block:.45rem;border-bottom:1px solid color-mix(in srgb,currentColor 22%,transparent)}
+.mhs-mensual-dias li>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
