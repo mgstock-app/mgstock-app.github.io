@@ -32,14 +32,14 @@ test('Nuevo chat: reintento incierto conserva evento y destinatario',async()=>{
  f.tel.value='+12025550124';f.msg.value='otro';f.success();await f.send();
  assert.equal(f.calls.length,2);assert.deepEqual(f.calls[0].args,f.calls[1].args);
 });
-test('Nuevo chat: no disponible en otros locales',()=>{
- const f=fixture();f.ctx.sessionLocal.slug='otro-local';f.ctx.renderNewChat(f.host);
- assert.equal(f.host.form.tag,'p');assert.match(f.host.form.children[0],/Munro/);
+test('Nuevo chat: no disponible si el usuario no gestiona el local',()=>{
+ const f=fixture();f.ctx.sessionLocal.nivel='ver';f.ctx.renderNewChat(f.host);
+ assert.equal(f.host.form.tag,'p');assert.match(f.host.form.children[0],/permiso/);
 });
 
-test('Nuevo chat Torcuato conserva consentimiento y usa su sucursal',async()=>{
- const f=fixture({slug:'mi-gusto-torcuato',id:'torcuato',nivel:'gestionar'});
+test('Nuevo chat futuro conserva consentimiento y usa su sucursal',async()=>{
+ const f=fixture({slug:'futuro-local',id:'futuro',nivel:'gestionar'});
  f.tel.value='+12025550123';f.msg.value='QA';await f.send();assert.equal(f.calls.length,0);
- f.consent.checked=true;await f.send();assert.equal(f.calls[0].args.p_sucursal,'torcuato');
+ f.consent.checked=true;await f.send();assert.equal(f.calls[0].args.p_sucursal,'futuro');
  assert.equal(f.calls[0].args.p_consentimiento,true);
 });

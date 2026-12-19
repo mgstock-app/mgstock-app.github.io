@@ -108,6 +108,7 @@ describe('GESTLOK WAI · pendientes de QA',()=>{
   cy.contains('.wai-order-menu button','Finalizar chat').click();
   cy.contains('.wai-confirm-dialog button','Finalizar chat').click();
   calls().its('0').should('include',{p_sucursal:sampleLocal,p_accion:'finalizar',p_hilo:'chat-finalizar'});
+  cy.get('.wai-order-menu[open]').should('not.exist');
   openAction('Cliente de prueba dos','Descartar pedido pendiente');
   cy.contains('.wai-confirm-dialog button','Descartar pedido').click();
   calls().should('have.length',2).its('1').should('include',{p_sucursal:sampleLocal,p_accion:'descartar_pedido',p_hilo:'chat-descartar'});
