@@ -60,7 +60,12 @@ test('Catálogo SQL: edición, desactivación, variables y alcance local, con da
 
 test('Editor de respuestas usa API versionada y alcance de sucursal',()=>{
  const ed=js.slice(js.indexOf('async function renderAutomaticReplies('),js.indexOf('async function renderWaiStatistics('));
- assert.match(js,/\['Respuestas automáticas',h=>void renderAutomaticReplies\(h\)\]/);
+ assert.match(js,/\['Respuestas automáticas',h=>void renderAutomaticReplies\(h,true\)\]/);
+ assert.match(js,/\['Respuestas base y reseña',h=>void renderAutomaticReplies\(h\)\]/);
+ assert.match(ed,/localScope\?\(puedeEditarLocal\(\)\|\|sessionLocal\?\.nivel==='configurar'\)/);
+ assert.match(ed,/rpc\('wai_respuestas_locales',\{p_sucursal:local,p_cambios:cambios,p_version:data.version\}\)/);
+ assert.match(ed,/data\.locales\?\.\[key\]\|\|inherited/);
+ assert.match(ed,/Volver al texto base/);
  assert.match(ed,/puedeEditarLocal\(\)/);
  assert.match(ed,/p_sucursal:local,p_accion:'guardar',p_version:data.version,p_config:draft/);
  assert.match(ed,/Restaurar predeterminado/);

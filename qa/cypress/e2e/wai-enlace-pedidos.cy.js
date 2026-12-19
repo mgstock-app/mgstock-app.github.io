@@ -86,7 +86,9 @@ it('configurador local: edita el mensaje de Torcuato sin mostrar ajustes de fran
  cy.visit('/wai/?local=mi-gusto-torcuato');
  cy.get('button[aria-label="Herramientas del local"]').click();
  cy.contains('.wai-config-tabs button','Bot').click();
- cy.get('.wai-subtabs button').should('have.length',1).and('contain','Asistente y pedidos');
+ cy.get('.wai-subtabs button').should($tabs=>{
+  expect([...$tabs].map(tab=>tab.textContent.trim())).to.deep.equal(['Asistente y pedidos','Respuestas automáticas']);
+ });
  cy.contains('.wai-config-tabs button','Carta').should('not.exist');
  cy.get('.wa-admin-order-message').within(()=>{
   cy.get('textarea').clear().type('Mensaje propio de Torcuato: {{enlace}}',{parseSpecialCharSequences:false});
