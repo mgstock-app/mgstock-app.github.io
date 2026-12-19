@@ -18,7 +18,7 @@ window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:{id:'
  if(a.p_accion==='stock_categoria'){catalogData.categorias.find(c=>c.id===a.p_datos.categoria_id).productos.forEach(p=>p.disponible=a.p_datos.disponible);}
  return {data:catalogData};
  }
- return {data:({gestlok_chat_wai_portal_inicio:{administradora:${admin},locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',nivel:'configurar'}],piloto_disponible:true},gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:[]},gestlok_chat_panel_config:{nivel:'configurar',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',medios_pago:[],mensajes:{},dias_apertura:[1,2,3,4,5,6,7]},gestlok_chat_panel_catalogo:{categorias:[],productos:[]}})[n]};
+ return {data:({gestlok_chat_wai_portal_inicio:{administradora:${admin},locales:[{id:'local-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',nivel:'${admin?'configurar':'gestionar'}'}],piloto_disponible:true},gestlok_chat_wai_conexiones:[],gestlok_chat_wai_bandeja:{chats:[]},gestlok_chat_panel_config:{nivel:'configurar',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Empresa ficticia',medios_pago:[],mensajes:{},dias_apertura:[1,2,3,4,5,6,7]},gestlok_chat_panel_catalogo:{categorias:[],productos:[]}})[n]};
 }}}};
 `;
 function openMenu(admin=false){

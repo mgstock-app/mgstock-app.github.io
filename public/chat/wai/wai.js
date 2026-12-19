@@ -1463,7 +1463,7 @@ function openDrawer(kind,section=''){
    h.append(nav,body);open(0);
   };
   if(admin)tab('Local',panel('ajustes'));
-  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')]])):null;
+  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')]])):sessionLocal?.nivel==='configurar'?tab('Bot',group([['Asistente y pedidos',h=>void renderOrderLinkSettings(h)]])):null;
   tab('Publicidad',group([['Publicidad',h=>void renderPublicidadSettings(h)],['Canal de WhatsApp',h=>void renderCanalSettings(h)]]));
   const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
@@ -2277,7 +2277,46 @@ async function renderCanalSettings(host){
   }},node('h3',{},'Canal de WhatsApp'),node('p',{class:'hint'},'Invitación manual desde cada conversación. Configurá el enlace y mensaje aquí; el interruptor de Enviar canal está en Publicidad. Si no hay enlace, el botón está desactivado.'),node('label',{},'Enlace del canal',url),node('label',{},'Mensaje de invitación',answer),node('p',{class:'hint'},'Incluí {{enlace}} una sola vez; se reemplaza por el enlace de este local.'),save,status));
  }catch(e){if(current())host.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void renderCanalSettings(host)));}
 }
+async function renderLocalOrderSettings(host){
+ const mine=generation,local=sessionLocal?.id;
+ const current=()=>mine===generation&&sessionLocal?.id===local&&drawerKind==='config'&&host.isConnected;
+ const call=(accion,valor=null)=>rpc('wai_pedidos_ajustes_local',{p_sucursal:local,p_accion:accion,p_valor:valor});
+ host.replaceChildren(node('p',{class:'hint'},'Cargando ajustes de pedidos de este local…'));
+ try{
+  const data=await call('obtener');if(!current())return;
+  if(data?.sucursal_id!==local)throw Error('No se pudieron consultar los ajustes de este local.');
+  const url=node('input',{type:'url',maxlength:900,value:data.url||'',placeholder:'https://…','aria-label':'Enlace para pedidos de este local'});
+  const text=node('textarea',{rows:7,maxlength:850,required:true,'aria-label':'Mensaje para pedidos de este local'});text.value=data.plantilla||'';
+  const status=node('p',{class:'hint',role:'status'});
+  const saveLink=node('button',{type:'submit',class:'btn primary'},'Guardar enlace');
+  const saveText=node('button',{type:'submit',class:'btn primary'},'Guardar mensaje');
+  const reset=node('button',{type:'button',class:'btn',disabled:!data.personalizado},'Volver al mensaje base');
+  let busy=false,custom=data.personalizado===true,savedUrl=url.value;
+  const save=async(action,value)=>{
+   if(!current()||busy)return;
+   busy=true;url.disabled=text.disabled=saveLink.disabled=saveText.disabled=reset.disabled=true;
+   try{
+    if(action==='guardar_url'&&!value&&savedUrl&&!await confirmInPanel('Sin enlace, el bot deja de ofrecer el botón de pedidos de este local.',{title:'¿Quitar el enlace?',accept:'Quitar enlace'}))return;
+    if(action==='restaurar_texto'&&!await confirmInPanel('Se reemplazará el mensaje personalizado de este local.',{title:'¿Volver al mensaje base?',accept:'Restaurar'}))return;
+    if(!current())return;
+    const result=await call(action,value);if(!current())return;
+    if(result?.sucursal_id!==local)throw Error('No se confirmó el guardado.');
+    if(action==='guardar_url'){savedUrl=result.url||'';url.value=savedUrl;}
+    else{text.value=result.plantilla||'';custom=result.personalizado===true;}
+    status.textContent=action==='guardar_url'&&!result.enlace_activo?'Enlace quitado. El botón de pedidos queda oculto.':'Guardado para este local.';
+   }catch(e){if(current())status.textContent=e.message||'No se pudo guardar.';}
+   finally{busy=false;url.disabled=text.disabled=saveLink.disabled=saveText.disabled=false;reset.disabled=!custom;}
+  };
+  reset.onclick=()=>void save('restaurar_texto',null);
+  host.replaceChildren(
+   node('form',{class:'wa-admin-order-link',onsubmit:e=>{e.preventDefault();return save('guardar_url',url.value.trim());}},
+    node('h4',{},'Enlace para realizar pedidos'),node('p',{class:'hint'},'Es exclusivo de este local. Dejalo vacío para quitar el botón de pedidos.'),node('label',{},'Enlace del local',url),saveLink),
+   node('form',{class:'wa-admin-order-message',onsubmit:e=>{e.preventDefault();return save('guardar_texto',text.value.trim());}},
+    node('h4',{},'Mensaje automático para realizar pedidos'),node('p',{class:'hint'},'Solo cambia este local. Incluí {{enlace}} una vez y WAI colocará el enlace guardado arriba.'),node('label',{},'Mensaje del local',text),saveText,reset),status);
+ }catch(e){if(current())host.replaceChildren(node('p',{class:'error'},e.message),button('Reintentar',()=>void renderLocalOrderSettings(host),'btn'));}
+}
 async function renderOrderLinkSettings(host){
+ if(sessionLocal?.nivel==='configurar')return renderLocalOrderSettings(host);
  if(portal?.administradora!==true)return;
  const mine=generation,local=sessionLocal?.id;
  const current=()=>mine===generation&&sessionLocal?.id===local&&drawerKind==='config'&&host.isConnected;

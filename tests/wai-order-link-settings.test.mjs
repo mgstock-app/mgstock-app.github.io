@@ -95,3 +95,46 @@ test('mensaje largo se guarda y restaura por local sin modificar su URL',async()
  assert.match(h.find(await h.open(),e=>e.tag==='textarea').value,/^¡Hola!/);
  assert.equal(h.calls.filter(x=>x.name==='wai_admin_enlace_pedidos'&&x.args?.p_accion==='guardar').length,0);
 });
+
+function ownSettings(){
+ const h=harness();
+ h.c.portal.administradora=false;
+ h.c.confirmInPanel=async()=>true;
+ for(const s of h.stores)s.nivel='configurar';
+ const configs=new Map(h.stores.map(s=>[s.id,{sucursal_id:s.id,url:'https://example.com/'+s.local_id,plantilla:'Pedido base {{enlace}}',personalizado:false,enlace_activo:true}]));
+ const rpc=h.c.rpc;
+ h.c.rpc=async(name,args)=>{
+  if(name!=='wai_pedidos_ajustes_local')return rpc(name,args);
+  h.calls.push({name,args});
+  const d=configs.get(args.p_sucursal);
+  if(!d)throw Error('Sin permiso');
+  if(args.p_accion==='guardar_url'){d.url=args.p_valor;d.enlace_activo=!!d.url;}
+  if(args.p_accion==='guardar_texto'){d.plantilla=args.p_valor;d.personalizado=true;}
+  if(args.p_accion==='restaurar_texto'){d.plantilla='Pedido base {{enlace}}';d.personalizado=false;}
+  return {...d};
+ };
+ return {...h,configs};
+}
+test('Gerentes y dueños configuradores ven su editor sin la lista global',async()=>{
+ const h=ownSettings(),m=h.stores[0],t=h.stores[1];
+ const host=await h.open();
+ h.find(host,e=>e.tag==='textarea').value='Solo Munro {{enlace}}';
+ await h.find(host,e=>e.class==='wa-admin-order-message').onsubmit({preventDefault(){}});
+ assert.equal(h.calls.at(-1).args.p_sucursal,m.id);
+ assert.equal(h.configs.get(m.id).plantilla,'Solo Munro {{enlace}}');
+ assert.equal(h.configs.get(t.id).plantilla,'Pedido base {{enlace}}');
+ h.c.sessionLocal=t;
+ const next=await h.open();h.find(next,e=>e.type==='url').value='';
+ await h.find(next,e=>e.class==='wa-admin-order-link').onsubmit({preventDefault(){}});
+ assert.equal(h.configs.get(t.id).url,'');
+ assert.equal(h.configs.get(m.id).url,'https://example.com/munro');
+ assert.ok(h.calls.every(x=>['wai_atencion_config','wai_pedidos_ajustes_local'].includes(x.name)));
+ assert.match(source,/nivel==='configurar'\?tab\('Bot',group\(\[\['Asistente y pedidos',h=>void renderOrderLinkSettings/);
+});
+test('El editor propio no guarda si se cambia de sucursal durante la confirmación',async()=>{
+ const h=ownSettings(),t=h.stores[1];
+ const host=await h.open();h.find(host,e=>e.type==='url').value='';
+ h.c.confirmInPanel=async()=>{h.c.sessionLocal=t;return true;};
+ await h.find(host,e=>e.class==='wa-admin-order-link').onsubmit({preventDefault(){}});
+ assert.equal(h.calls.filter(x=>x.args?.p_accion==='guardar_url').length,0);
+});
