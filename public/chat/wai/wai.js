@@ -1463,7 +1463,7 @@ function openDrawer(kind,section=''){
    h.append(nav,body);open(0);
   };
   if(admin)tab('Local',panel('ajustes'));
-  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')]])):sessionLocal?.nivel==='configurar'?tab('Bot',group([['Asistente y pedidos',h=>void renderOrderLinkSettings(h)]])):null;
+  const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h,true)],['Respuestas base y reseña',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')]])):sessionLocal?.nivel==='configurar'?tab('Bot',group([['Asistente y pedidos',h=>void renderOrderLinkSettings(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h,true)]])):null;
   tab('Publicidad',group([['Publicidad',h=>void renderPublicidadSettings(h)],['Canal de WhatsApp',h=>void renderCanalSettings(h)]]));
   const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
@@ -1659,40 +1659,43 @@ async function renderWaiAutogestion(host){
   host.append(form);
  }catch(e){if(alive())status.textContent=e.message||'No se pudo cargar el editor del bot.';}
 }
-async function renderAutomaticReplies(host){
+async function renderAutomaticReplies(host,localScope=false){
  host.classList.add('wai-tab-pad');
- if(!puedeEditarLocal())return;
+ const allowed=()=>localScope?(puedeEditarLocal()||sessionLocal?.nivel==='configurar'):puedeEditarLocal();
+ if(!allowed())return;
  const local=sessionLocal.id,mine=generation,identity=Symbol();
  host.waiReplies=identity;
- const alive=()=>host.isConnected&&mine===generation&&host.waiReplies===identity&&sessionLocal?.id===local&&puedeEditarLocal();
+ const alive=()=>host.isConnected&&mine===generation&&host.waiReplies===identity&&sessionLocal?.id===local&&allowed();
  const status=node('p',{class:'hint',role:'status','aria-live':'polite'},'Cargando respuestas…');
- host.replaceChildren(node('h2',{},'Respuestas automáticas'),node('p',{class:'hint'},'Configuración de '+(sessionLocal.nombre||'este local')+'.'),status);
+ host.replaceChildren(node('h2',{},'Respuestas automáticas'),node('p',{class:'hint'},localScope?'Los cambios solo se aplican a '+(sessionLocal.nombre||'este local')+'.':'Configuración de '+(sessionLocal.nombre||'este local')+'.'),status);
  try{
-  const data=await rpc('wai_autogestion',{p_sucursal:local});
+  const data=await rpc(localScope?'wai_respuestas_locales':'wai_autogestion',{p_sucursal:local});
   if(!alive())return;
-  const defaults=data.respuestas_default;
+  const defaults=localScope?data.catalogo:data.respuestas_default;
   if(!defaults||!Object.keys(defaults).length){status.textContent='El catálogo todavía no está disponible en este entorno. No se hicieron cambios.';return;}
   const draft=structuredClone(data.config||{}),fieldsByKey={},groups=new Map();
+  const restored=new Set();
   const form=node('div',{class:'wai-settings wai-autog-form'});
   let busy=false;
   const label=(text,input,hint)=>node('label',{},node('strong',{},text),input,hint?node('small',{class:'hint'},hint):null);
   const card=(title,...items)=>node('section',{class:'connection-card wai-autog-card'},node('h3',{},title),...items);
   const examples={empresa:sessionLocal.nombre||'Tu empresa',apertura:'hoy a las 11:00 hs',proxima:' Volvemos a abrir hoy a las 11:00 hs.',fecha:'martes a las 11:00 hs'};
   for(const [key,base] of Object.entries(defaults)){
-   const config=draft.respuestas_automaticas?.[key]||base;
+   const inherited=localScope?(data.base?.[key]||base):base;
+   const config=localScope?(data.locales?.[key]||inherited):(draft.respuestas_automaticas?.[key]||base);
    const enabled=node('input',{type:'checkbox',checked:config.habilitado!==false});
    const input=node('textarea',{rows:4,maxlength:800,'aria-label':base.titulo});
    input.value=config.texto??base.texto;
    const state=node('small',{class:'hint'}),preview=node('p',{class:'wai-autog-preview',style:'white-space:pre-wrap'});
    const refresh=()=>{state.textContent=enabled.checked?'Activada':'Desactivada';preview.textContent=enabled.checked?input.value.replace(/\{\{([^{}]+)\}\}/g,(all,k)=>examples[k]??all):'No se envía esta respuesta automática.';};
-   enabled.onchange=refresh;input.oninput=refresh;refresh();
-   const restore=()=>{enabled.checked=base.habilitado!==false;input.value=base.texto;refresh();};
-   fieldsByKey[key]={base,enabled,input,restore};
+   enabled.onchange=input.oninput=()=>{restored.delete(key);refresh();};refresh();
+   const restore=()=>{restored.add(key);enabled.checked=inherited.habilitado!==false;input.value=inherited.texto;refresh();};
+   fieldsByKey[key]={base,config,enabled,input,restore};
    if(!groups.has(base.grupo))groups.set(base.grupo,[]);
    groups.get(base.grupo).push(card(base.titulo,node('p',{class:'hint'},base.detalle),
     node('label',{class:'wai-autog-toggle'},enabled,'Enviar automáticamente · ',state),
     label('Mensaje',input,base.variables?.length?'Usá las variables: '+base.variables.map(k=>'{{'+k+'}}').join(', '):null),
-    node('strong',{},'Vista previa · no envía mensajes'),preview,button('Restaurar predeterminado',restore,'btn')));
+    node('strong',{},'Vista previa · no envía mensajes'),preview,button(localScope?'Volver al texto base':'Restaurar predeterminado',restore,'btn')));
   }
   const review=node('select',{},node('option',{value:'confirmacion'},'Con el aviso de Listo para retirar / En camino'),node('option',{value:'entrega'},'Al entregar el pedido'),node('option',{value:'desactivada'},'No solicitar reseña'));
   review.value=['entrega','desactivada'].includes(draft.resena)?draft.resena:'confirmacion';
@@ -1702,23 +1705,34 @@ async function renderAutomaticReplies(host){
 
   function validate(){
    const overrides={};
-   for(const [key,{base,enabled,input}] of Object.entries(fieldsByKey)){
+   for(const [key,{base,config,enabled,input}] of Object.entries(fieldsByKey)){
     const value=input.value;
     if(!value.trim()||value.length>800)throw Error('Completá el mensaje de «'+base.titulo+'» (1 a 800 caracteres).');
     const vars=[...value.matchAll(/\{\{([^{}]+)\}\}/g)].map(m=>m[1]);
     if(vars.some(v=>!base.variables?.includes(v)))throw Error('Variable no admitida en «'+base.titulo+'».');
     if((base.requeridas||[]).some(v=>vars.filter(x=>x===v).length!==1))throw Error('Conservá una vez cada variable obligatoria en «'+base.titulo+'».');
-    if(value!==base.texto||enabled.checked!==(base.habilitado!==false))overrides[key]={texto:value,habilitado:enabled.checked};
+    if(localScope){
+     if(restored.has(key)){if(Object.hasOwn(data.locales||{},key))overrides[key]=null;}
+     else if(value!==config.texto||enabled.checked!==(config.habilitado!==false))overrides[key]={texto:value,habilitado:enabled.checked};
+    }else if(value!==base.texto||enabled.checked!==(base.habilitado!==false))overrides[key]={texto:value,habilitado:enabled.checked};
    }
+   if(localScope)return overrides;
    draft.respuestas_automaticas=overrides;
    draft.mensajes={...draft.mensajes,...Object.fromEntries(Object.entries(messages).map(([k,x])=>[k,x.value.trim()]))};
    draft.resena=review.value;
   }
   async function save(){
    if(busy||!alive())return;
-   try{validate();}catch(e){status.textContent=e.message;return;}
+   let cambios;
+   try{cambios=validate();}catch(e){status.textContent=e.message;return;}
+   if(localScope&&!Object.keys(cambios).length){status.textContent='No hay cambios para guardar.';return;}
    busy=true;form.inert=true;status.textContent='Guardando…';
    try{
+    if(localScope){
+     await rpc('wai_respuestas_locales',{p_sucursal:local,p_cambios:cambios,p_version:data.version});
+     if(alive())await renderAutomaticReplies(host,true);
+     return;
+    }
     const result=await rpc('wai_autogestion',{p_sucursal:local,p_accion:'guardar',p_version:data.version,p_config:draft});
     if(!alive())return;
     const saved=await rpc('wai_autogestion',{p_sucursal:local});
@@ -1730,10 +1744,10 @@ async function renderAutomaticReplies(host){
   }
   form.append(node('p',{class:'hint'},'Editá, activá o desactivá cada respuesta. Las acciones del pedido y de atención humana siguen funcionando aunque apagues sus avisos. Los textos de los botones se editan en Bienvenida y menús.'),
    ...[...groups].map(([group,cards],i)=>node('details',{class:'connection-card wai-autog-card',open:i===0},node('summary',{},group+' ('+cards.length+')'),...cards)),
-   card('Textos adicionales de pedidos y reseña',node('p',{class:'hint'},'Dejá vacío un texto adicional para no agregarlo al aviso del sistema. Los datos del pedido se mantienen.'),...inputs,label('Cuándo pedir la reseña',review,'Conserva el enlace de Google de Datos del local.')),
-   node('div',{class:'actions wai-autog-save'},button('Guardar respuestas',()=>void save(),'btn primary'),button('Descartar cambios',async()=>{if(!busy&&await confirmInPanel('¿Descartar los cambios sin guardar?',{accept:'Descartar cambios',danger:true})&&alive())void renderAutomaticReplies(host);},'btn')));
-  status.textContent=data.franquicia?(data.franquicia.modelo?'Local modelo · respuestas compartidas con toda la franquicia':'Respuestas compartidas desde '+data.franquicia.nombre+' · solo lectura'):'Versión '+data.version+' · configuración guardada';
-  if(data.franquicia&&!data.franquicia.modelo)form.querySelectorAll('input,textarea,select,button').forEach(x=>{x.disabled=true;});
+   ...(localScope?[]:[card('Textos adicionales de pedidos y reseña',node('p',{class:'hint'},'Dejá vacío un texto adicional para no agregarlo al aviso del sistema. Los datos del pedido se mantienen.'),...inputs,label('Cuándo pedir la reseña',review,'Conserva el enlace de Google de Datos del local.'))]),
+   node('div',{class:'actions wai-autog-save'},button('Guardar respuestas',()=>void save(),'btn primary'),button('Descartar cambios',async()=>{if(!busy&&await confirmInPanel('¿Descartar los cambios sin guardar?',{accept:'Descartar cambios',danger:true})&&alive())void renderAutomaticReplies(host,localScope);},'btn')));
+  status.textContent=localScope?'Configuración guardada para este local.':data.franquicia?(data.franquicia.modelo?'Local modelo · respuestas compartidas con toda la franquicia':'Respuestas compartidas desde '+data.franquicia.nombre+' · solo lectura'):'Versión '+data.version+' · configuración guardada';
+  if(!localScope&&data.franquicia&&!data.franquicia.modelo)form.querySelectorAll('input,textarea,select,button').forEach(x=>{x.disabled=true;});
   host.append(form);
  }catch(e){if(alive())status.textContent=e.message||'No se pudieron cargar las respuestas.';}
 }
