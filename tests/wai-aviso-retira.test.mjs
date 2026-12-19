@@ -18,10 +18,10 @@ test('Aviso Retira: confirmación, texto del local, solo cliente seleccionado',a
  ctx.confirmInPanel=async()=>false;await ctx.sendRetira(c);assert.equal(sends.length,1);
  ctx.confirmInPanel=async()=>{ctx.selected='otro';return true;};await ctx.sendRetira(c);assert.equal(sends.length,1);
 });
-test('Aviso Retira: bloquea otra sucursal, chat cerrado, sin conexión, borrador y envío incierto',async()=>{
+test('Aviso Retira: bloquea usuario sin permiso, chat cerrado, sin conexión, borrador y envío incierto',async()=>{
  const {ctx,c,sends,notices}=fixture();
- ctx.sessionLocal.slug='otro-local';assert.equal(ctx.canSendRetira(c),false);await ctx.sendRetira(c);
- ctx.sessionLocal.slug='mi-gusto-munro';c.cerrado_at='hoy';await ctx.sendRetira(c);delete c.cerrado_at;
+ ctx.sessionLocal.nivel='ver';assert.equal(ctx.canSendRetira(c),false);await ctx.sendRetira(c);
+ ctx.sessionLocal.nivel='gestionar';c.cerrado_at='hoy';await ctx.sendRetira(c);delete c.cerrado_at;
  ctx.rows[0].estado='sin_senal';await ctx.sendRetira(c);ctx.rows[0].estado='conectado';
  ctx.pendingUnknown.set(c.id,'evt');await ctx.sendRetira(c);ctx.pendingUnknown.clear();
  ctx.textarea.value='borrador';await ctx.sendRetira(c);assert.equal(ctx.textarea.value,'borrador');assert.equal(notices.length,1);assert.equal(sends.length,0);
@@ -35,4 +35,12 @@ test('Aviso Retira Torcuato: vista previa de su local, sin reutilizar reseña de
  await ctx.sendRetira(c);assert.deepEqual(sends,['Mi Gusto Don Torcuato: pedido listo']);
  ctx.rpc=async()=>{ctx.sessionLocal.id='munro';return 'Aviso viejo';};
  await ctx.sendRetira(c);assert.equal(sends.length,1);
+});
+
+test('Aviso Retira para un local futuro obtiene su vista previa y pide confirmación',async()=>{
+ const {ctx,c,sends}=fixture();
+ ctx.sessionLocal={slug:'futuro-local',id:'futuro',nivel:'configurar'};
+ ctx.rpc=async(name,args)=>{assert.equal(name,'wai_aviso_retira');assert.equal(args.p_sucursal,'futuro');return 'Local futuro: pedido listo';};
+ ctx.confirmInPanel=async()=>false;await ctx.sendRetira(c);assert.equal(sends.length,0);
+ ctx.confirmInPanel=async()=>true;await ctx.sendRetira(c);assert.deepEqual(sends,['Local futuro: pedido listo']);
 });

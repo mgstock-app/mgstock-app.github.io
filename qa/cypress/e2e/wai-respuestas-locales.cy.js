@@ -5,9 +5,16 @@ const catalogo={elogio:{grupo:'Atención',titulo:'Comentario positivo',detalle:'
 const base={elogio:{texto:'Base de la franquicia',habilitado:true}};
 let version=0,locales={};
 window.cambios=[];
+window.fotos=[];
+let foto={clave:'empanadas',titulo:'Empanadas',imagen_url:'/anterior.jpg',version:'0'};
 window.supabase={createClient(){return{
  auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),getSession:async()=>({data:{session:{user:{id:'ficticio'}}}}),onAuthStateChange(){}},
+ storage:{from(){return{upload:async()=>({error:null}),getPublicUrl:()=>({data:{publicUrl:'/foto-propia.jpg'}})};}},
  rpc:async(n,a={})=>{
+  if(n==='gestlok_chat_wai_fotos_locales'){
+   if(a.p_clave){window.fotos.push(a);foto={...foto,imagen_url:a.p_url,version:'1'};}
+   return {data:[{...foto}]};
+  }
   if(n==='gestlok_chat_wai_respuestas_locales'){
    if(a.p_cambios){
     window.cambios.push(a);
@@ -43,5 +50,24 @@ describe('WAI · Respuestas automáticas del propio local',()=>{
     {p_sucursal:'s-munro',p_cambios:{elogio:null},p_version:'1'}
    ]);
   });
+ });
+});
+
+describe('WAI · Foto editable por sucursal',()=>{
+ it('sube y confirma la foto del local en el panel de un gerente',()=>{
+  cy.viewport(375,900);
+  const mock=supabaseMock.replace("nivel:'configurar'","nivel:'gestionar'");
+  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
+  cy.visit('/wai/?local=mi-gusto-munro');
+  cy.contains('button','Nuevo chat').should('be.visible');
+  cy.get('button[aria-label="Herramientas del local"]').click();
+  cy.contains('.wai-config-tabs button','Menú').click();
+  cy.contains('.wai-subtabs button','Fotos de este local').click();
+  cy.get('input[aria-label="Elegir foto"]').selectFile({contents:Cypress.Buffer.from('imagen simulada'),fileName:'empanadas.jpg',mimeType:'image/jpeg'});
+  cy.contains('button','Subir foto').click();
+  cy.contains('Foto lista.').should('be.visible');
+  cy.contains('button','Guardar foto').click();
+  cy.contains('Foto guardada solo para Munro.').should('be.visible');
+  cy.window().its('fotos').should(xs=>expect(xs).to.deep.equal([{p_sucursal:'s-munro',p_clave:'empanadas',p_version:'0',p_url:'/foto-propia.jpg'}]));
  });
 });

@@ -10,7 +10,7 @@ test('WAI separates daily tools from platform administrator configuration',()=>{
  assert.match(drawer,/const bot=admin\?tab\('Bot',group\(/);
  assert.match(drawer,/admin\?tab\('Carta',group\(\[\['Disponibilidad'[\s\S]*'Catálogo y promociones'[\s\S]*'Precios'[\s\S]*'Fotos de la carta'/);
  assert.match(drawer,/if\(admin\)tab\('Estadísticas'/);
- assert.match(drawer,/:tab\('Menú',h=>void renderMenuSettings\(h\)\)/);
+ assert.match(drawer,/:tab\('Menú',puedeOperarChat\(\)\?group\(\[\['Disponibilidad',[\s\S]*?\['Fotos de este local',h=>void renderLocalPhotos\(h\)\]/);
  assert.match(drawer,/tab\('Números excluidos'/);
  assert.match(drawer,/const sync=tab\('Sincronización y descarga'/);
  assert.match(drawer,/soloVinculacion:true/);
