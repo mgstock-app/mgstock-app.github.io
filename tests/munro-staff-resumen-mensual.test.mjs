@@ -15,6 +15,7 @@ function load(f,require=()=>{throw Error("unexpected import");}){
 const semanal=load("munro-model.ts");
 const {calcularResumenMensual}=load("munro-monthly.ts",()=>semanal);
 const sql=fs.readFileSync("supabase/migrations/20261219203700_munro_staff_resumen_mensual_privado.sql","utf8");
+const sqlModalidad=fs.readFileSync("supabase/migrations/20261219212500_munro_staff_mensual_modalidad.sql","utf8");
 const day=(e,s)=>({tm_e:e,tm_s:s,tt_no_trabaja:true});
 const boundary={id:1,nombre:"Persona QA",semana:"2026-11-30",cerrada:true,inactivo_desde:null,feriados:["2026-12-01","2026-12-02"],feriados_habilitados:null,dias:{
  "2026-11-30":day("10:00","14:00"),
@@ -44,6 +45,20 @@ test("Aísla fichas por identificador y respeta desactivación individual de fer
  assert.equal(b.adicionalFeriado,0);
  assert.equal(b.total,1320);
 });
+test("Por turno: cada franja completa vale uno, feriado duplica y suma solo cuatro OFF",()=>{
+ const turno={...boundary,modalidad:"turno",dias:{...boundary.dias,"2026-12-01":{tm_e:"10:00",tm_s:"14:00",tt_e:"19:00",tt_s:"23:00"}}};
+ const [r]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-05",filas:[turno]});
+ assert.equal(r.modalidad,"turno");assert.equal(r.turnos,4);assert.equal(r.adicionalFeriado,2);assert.equal(r.off,4);assert.equal(r.total,10);
+ assert.equal(r.pendientes,1);
+ const [nov]=calcularResumenMensual({mes:"2026-11-01",hoy:"2026-12-05",filas:[turno]});
+ assert.equal(nov.turnos,1);assert.equal(nov.total,5);
+});
+test("No suma horas y turnos si la modalidad cambió dentro del mes",()=>{
+ const [r]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-12",filas:[
+  {...boundary,modalidad:"turno"},{...boundary,modalidad:"hora",semana:"2026-12-07",dias:{"2026-12-07":day("10:00","14:00")}}
+ ]});
+ assert.equal(r.modalidad,"mixta");assert.equal(r.total,null);assert.equal(r.dias.at(-1).modalidad,"hora");
+});
 test("RPC privada prefiere el cierre, corta fechas y rechaza otros perfiles",async()=>{
  const db=new PGlite();
  try{
@@ -54,16 +69,17 @@ test("RPC privada prefiere el cierre, corta fechas y rechaza otros perfiles",asy
    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('qa.uid',true),'')::uuid$$;
    create function rm_test_private.horarios_puede_ver(text) returns boolean language sql stable as $$select $1='munro' and current_setting('qa.staff',true)='true'$$;
    create table rm_test_private.munro_horarios_semanas_cerradas(semana date primary key,registros jsonb,feriados jsonb);
-   create table rm_test_private.munro_horarios_colaboradores(id int primary key,inactivo_desde date);
-   create table rm_test_private.munro_horarios_planillas(semana date,colaborador_id int,nombre_semana text,datos jsonb);
+   create table rm_test_private.munro_horarios_colaboradores(id int primary key,inactivo_desde date,modalidad text);
+   create table rm_test_private.munro_horarios_planillas(semana date,colaborador_id int,nombre_semana text,datos jsonb,modalidad_semana text);
    create table rm_test_private.munro_horarios_feriados(semana date,dias jsonb);
   `);
   await db.exec(sql);
+  await db.exec(sqlModalidad);
   const a="10000000-0000-4000-8000-000000000001",b="10000000-0000-4000-8000-000000000002";
   await db.query("insert into auth.users values ($1),($2)",[a,b]);
   await db.query("insert into rm_test_private.munro_resumen_mensual_acceso values ($1)",[a]);
-  await db.exec("insert into rm_test_private.munro_horarios_colaboradores values (1,null); insert into rm_test_private.munro_horarios_planillas values ('2020-11-30',1,'Fila equivocada','{}'),('2020-12-07',1,'Persona QA','{}');");
-  await db.query("insert into rm_test_private.munro_horarios_semanas_cerradas values('2020-11-30',$1::jsonb,$2::jsonb)",[JSON.stringify([{id:1,nombre:boundary.nombre,datos:{...Object.fromEntries(Object.entries(boundary.dias).map(([k,v])=>[k.replace("2026-","2020-"),v])),"2020-11-30":{...boundary.dias["2026-11-30"],feriados_habilitados:true,observaciones:"Privado"}}}]),JSON.stringify(boundary.feriados)]);
+  await db.exec("insert into rm_test_private.munro_horarios_colaboradores values (1,null,'turno'); insert into rm_test_private.munro_horarios_planillas values ('2020-11-30',1,'Fila equivocada','{}','hora'),('2020-12-07',1,'Persona QA','{}','turno');");
+  await db.query("insert into rm_test_private.munro_horarios_semanas_cerradas values('2020-11-30',$1::jsonb,$2::jsonb)",[JSON.stringify([{id:1,nombre:boundary.nombre,modalidad:"hora",datos:{...Object.fromEntries(Object.entries(boundary.dias).map(([k,v])=>[k.replace("2026-","2020-"),v])),"2020-11-30":{...boundary.dias["2026-11-30"],feriados_habilitados:true,observaciones:"Privado"}}}]),JSON.stringify(boundary.feriados)]);
   const setUser=(u,staff="true")=>db.query("select set_config('qa.uid',$1,false), set_config('qa.staff',$2,false)",[u,staff]);
   const rpc=async(date)=> (await db.query("select public.rm_munro_resumen_mensual($1::date) v",[date])).rows[0].v;
   await db.exec("set role authenticated");
@@ -79,6 +95,8 @@ test("RPC privada prefiere el cierre, corta fechas y rechaza otros perfiles",asy
   assert.equal(dec.filas.length,2);
   assert.equal(dec.filas[0].nombre,"Persona QA");
   assert.equal(dec.filas[0].cerrada,true);
+  assert.equal(dec.filas[0].modalidad,"hora");
+  assert.equal(dec.filas[1].modalidad,"turno");
   assert.equal(dec.filas[0].feriados_habilitados,true);
   assert.equal(Object.hasOwn(dec.filas[0].dias,"2020-11-30"),false);
   await assert.rejects(rpc("2020-12-03"),{code:"22023"});

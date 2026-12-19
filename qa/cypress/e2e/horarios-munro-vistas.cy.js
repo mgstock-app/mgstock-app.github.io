@@ -18,7 +18,7 @@ function iniciar({editable=true,precargados=[],diasFeriados=[],antesDeGuardar=()
   if(path.includes("/rpc/rm_munro_resumen_mensual")){
    if(!mensual)return req.reply({body:null,statusCode:200});
    if(!req.body?.p_mes)return req.reply({meses:["2026-12-01","2026-11-01"]});
-   return req.reply({mes:req.body.p_mes,hoy:"2026-12-01",filas:[{id:1,nombre:"Persona ficticia mensual",semana:"2026-11-30",cerrada:true,feriados:["2026-12-01"],feriados_habilitados:null,dias:{"2026-11-30":{tm_e:"09:00",tm_s:"12:00",tt_no_trabaja:true},"2026-12-01":{tm_e:"09:00",tm_s:"13:00",tt_no_trabaja:true}}}]});
+   return req.reply({mes:req.body.p_mes,hoy:"2026-12-01",filas:[{id:1,nombre:"Persona ficticia mensual",semana:"2026-11-30",cerrada:true,feriados:["2026-12-01"],feriados_habilitados:null,dias:{"2026-11-30":{tm_e:"09:00",tm_s:"12:00",tt_no_trabaja:true},"2026-12-01":{tm_e:"09:00",tm_s:"13:00",tt_no_trabaja:true}}},{id:2,nombre:"Persona ficticia por turno",modalidad:"turno",semana:"2026-11-30",cerrada:true,feriados:["2026-12-01"],dias:{"2026-12-01":{tm_e:"09:00",tm_s:"13:00",tt_e:"19:00",tt_s:"23:00"}}}]});
   }
   if(path.includes("/rpc/rm_munro_horarios_obtener")){
    const actual=req.body?.p_semana||SEMANA;
@@ -627,6 +627,9 @@ describe("Staff Munro · resumen mensual privado",()=>{
   cy.contains("button","Persona ficticia mensual").click();
   cy.get(".mhs-mensual-totales dd").then(els=>expect([...els].map(e=>e.textContent)).to.deep.equal(["4:00 h","18:00 h","4:00 h","26:00 h"]));
   cy.get(".mhs-mensual-dias time").should("have.length",1).and("have.attr","datetime","2026-12-01");
+  cy.contains("button","Volver a colaboradores").click();
+  cy.contains("button","Persona ficticia por turno").click();
+  cy.get(".mhs-mensual-totales dd").then(els=>expect([...els].map(e=>e.textContent)).to.deep.equal(["2 turnos","4 turnos","2 turnos","8 turnos"]));
   cy.contains("button","Volver a colaboradores").click();
   cy.contains("button","Volver a meses").click();
   cy.contains("button","noviembre de 2026").click();
