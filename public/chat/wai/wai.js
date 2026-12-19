@@ -523,7 +523,7 @@ function renderShell(){
  orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false',hidden:true});
  orderBoardButton.append(orderBoardBadge);
  orderBoard=buildOrderBoard();
- workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)&&['gestionar','configurar'].includes(sessionLocal?.nivel)?button('+ Nuevo chat',()=>openDrawer('nuevo_chat'),'btn primary',{'aria-label':'Nuevo chat'}):null,search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
+ workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),puedeOperarChat()?button('+ Nuevo chat',()=>openDrawer('nuevo_chat'),'btn primary',{'aria-label':'Nuevo chat'}):null,search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
@@ -913,9 +913,10 @@ function canReopenConversation(c){
  return !!(c&&(c.archivado||c.cerrado_at)&&['gestionar','configurar'].includes(sessionLocal?.nivel)&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&r.recepcion_prueba)&&(c.mensajes||[]).some(m=>m.direccion==='entrada'));
 }
 const retiraPreviewPending=new Set();
+function puedeOperarChat(){return !!sessionLocal?.id&&['gestionar','configurar'].includes(sessionLocal?.nivel);}
 const RETIRA_MUNRO_TEXT='¡Hola Soy de Mi Gusto Munro. ¡Su pedido ya está listo para retirar!\n\nNos ayudarías mucho dejándonos tu reseña y contándonos tu experiencia https://g.page/r/CZKKTkNsZpoiEBM/review\n*Gracias por elegirnos!* ✨🥰';
 function canSendRetira(c){
- return ['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)&&['gestionar','configurar'].includes(sessionLocal.nivel)&&!!c&&!c.archivado&&!c.cerrado_at&&orderReady(c)&&!claimed&&!orderBusy&&!pendingUnknown.has(c.id);
+ return puedeOperarChat()&&!!c&&!c.archivado&&!c.cerrado_at&&orderReady(c)&&!claimed&&!orderBusy&&!pendingUnknown.has(c.id);
 }
 async function sendRetira(c){
  if(!canSendRetira(c)||selected!==c.id)return;
@@ -1256,14 +1257,16 @@ function renderOrder(c){
  const status=c.cerrado_at?'Finalizada':c.atencion_manual?'Atención manual · bot pausado':c.agente_activo?'Asistente activo':'Asistente apagado';
  const closeDisabled=postventaActiva||orderBusy||!c.ciclo_activo||!!c.cerrado_at||!!c.atencion_pendiente||!!c.pedido_pendiente||orders.some(o=>o.estado!=='entregado'&&!o.atencion_finalizada_at&&Date.parse(o.creado_at)>Date.now()-14400000||o.valoracion==='problema'&&!o.resuelto);
  const menu=node('details',{class:'wai-order-menu',open:orderMenuOpen,ontoggle:e=>{if(e.currentTarget.isConnected)orderMenuOpen=e.currentTarget.open;}});
+ // Reset before actions re-render synchronously; the old node's toggle may never fire.
+ const cerrarMenu=()=>{orderMenuOpen=false;menu.open=false;};
  const options=node('div',{class:'wai-order-popover'},node('strong',{},'Gestionar conversación'),
    node('span',{class:'order-state'+(c.atencion_manual?' human-mode':'')},status),
-   button('Enviar opciones',()=>{menu.open=false;void attentionAction(c,'enviar');},'btn order-btn',{disabled:disabled||!c.opciones_activas}),
-   button('Enviar datos de transferencia',()=>{menu.open=false;void orderAction(c,'transferencia');},'btn order-btn',{disabled:(c.cerrado_at?orderDisabled||!recent||last?.ficha?.pago!=='transferencia':disabled)||!c.transferencia_configurada}),
-   button(c.atencion_manual?'Reactivar asistente':'Tomar atención manual',()=>{menu.open=false;void attentionAction(c,c.atencion_manual?'asistido':'manual');},'btn order-btn',{disabled:orderBusy||!!c.cerrado_at||!c.agente_activo,title:c.atencion_manual?'Volver a habilitar respuestas automáticas de este chat':'Pausar el asistente solo en este chat'}),
-   c.atencion_pendiente?button('Marcar atendido',()=>{menu.open=false;void attentionAction(c,'atendido');},'btn order-btn',{disabled:orderBusy}):null,
-   (c.pedido_pendiente||collecting)?button('Descartar pedido pendiente',async()=>{if(await confirmInPanel('El historial de mensajes se conserva.',{title:'¿Descartar el pedido pendiente?',accept:'Descartar pedido',danger:true})){menu.open=false;void attentionAction(c,'descartar_pedido');}},'btn order-btn danger',{disabled:orderBusy}):null,
-   button('Finalizar chat',async()=>{if(await confirmInPanel('Podrás reabrir el chat manualmente o cuando el cliente vuelva a escribir.',{title:'¿Finalizar esta atención?',accept:'Finalizar chat'})){menu.open=false;void attentionAction(c,'finalizar');}},'btn order-btn',{disabled:closeDisabled}),
+   button('Enviar opciones',()=>{cerrarMenu();void attentionAction(c,'enviar');},'btn order-btn',{disabled:disabled||!c.opciones_activas}),
+   button('Enviar datos de transferencia',()=>{cerrarMenu();void orderAction(c,'transferencia');},'btn order-btn',{disabled:(c.cerrado_at?orderDisabled||!recent||last?.ficha?.pago!=='transferencia':disabled)||!c.transferencia_configurada}),
+   button(c.atencion_manual?'Reactivar asistente':'Tomar atención manual',()=>{cerrarMenu();void attentionAction(c,c.atencion_manual?'asistido':'manual');},'btn order-btn',{disabled:orderBusy||!!c.cerrado_at||!c.agente_activo,title:c.atencion_manual?'Volver a habilitar respuestas automáticas de este chat':'Pausar el asistente solo en este chat'}),
+   c.atencion_pendiente?button('Marcar atendido',()=>{cerrarMenu();void attentionAction(c,'atendido');},'btn order-btn',{disabled:orderBusy}):null,
+   (c.pedido_pendiente||collecting)?button('Descartar pedido pendiente',async()=>{if(await confirmInPanel('El historial de mensajes se conserva.',{title:'¿Descartar el pedido pendiente?',accept:'Descartar pedido',danger:true})){cerrarMenu();void attentionAction(c,'descartar_pedido');}},'btn order-btn danger',{disabled:orderBusy}):null,
+   button('Finalizar chat',async()=>{if(await confirmInPanel('Podrás reabrir el chat manualmente o cuando el cliente vuelva a escribir.',{title:'¿Finalizar esta atención?',accept:'Finalizar chat'})){cerrarMenu();void attentionAction(c,'finalizar');}},'btn order-btn',{disabled:closeDisabled}),
    c.aviso_cierre?node('small',{class:'hint'},c.aviso_cierre==='sin_autorizacion'?'Cierre guardado; no se pudo avisar al cliente (ensayo no autorizado).':c.aviso_cierre==='limite'?'Cierre guardado; no se pudo enviar el aviso por el límite de prueba.':'Aviso de cierre: '+({entregado:'Entregado',aceptado:'Enviado',pendiente:'En cola',reservado:'Enviando',incierto:'No confirmado'}[c.aviso_cierre_estado]||'En cola')):null,
    node('small',{class:'hint'},postventaActiva?'Postventa abierta hasta '+scheduledLabel(c.postventa_hasta)+'.':'La invitación a reseñar abre cuatro horas de postventa. Los reclamos pendientes nunca se cierran automáticamente.'),
    !c.transferencia_configurada?node('small',{class:'hint'},'Transferencia: completá los datos en Ajustes.'):null,
@@ -1290,7 +1293,7 @@ function renderOrder(c){
  const pubLabel=publicidadLabel(c),pubEstado=publicidadEstado(c);
  const pubReason=publicidadBlockedReason(c),pubReopen=!!(c.archivado||c.cerrado_at)&&reopen&&publicidadReady()&&!pubLabel&&!pendingUnknown.has(c.id)&&!publicidadPending.has(c.id);
  const publicidad=button(pubLabel||(pubReopen?'📣 Publicidad · Reabrir':'📣 Publicidad'),()=>pubReopen?void attentionAction(c,'reabrir'):void sendPublicidad(c),'btn order-btn wai-canal-direct wai-publicidad-direct'+(pubEstado==='enviada'?' wai-publicidad-enviada':''),{disabled:orderBusy||claimed||(!pubReopen&&!!pubReason),title:pubReason||'Enviar publicidad guardada a este cliente'});
- const retira=['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)?button('Aviso Retira',()=>void sendRetira(c),'btn order-btn',{disabled:!canSendRetira(c),title:'Enviar aviso de retiro de este local'}):null;
+ const retira=puedeOperarChat()?button('Aviso Retira',()=>void sendRetira(c),'btn order-btn',{disabled:!canSendRetira(c),title:'Enviar aviso de retiro de este local'}):null;
  const reopenButton=(c.archivado||c.cerrado_at)?button('Reabrir chat',()=>void attentionAction(c,'reabrir'),'btn primary order-btn',{disabled:orderBusy||!reopen||claimed||pendingUnknown.has(c.id),title:reopen?'Iniciar una atención nueva sin enviar mensajes':'Esperá una conexión y un mensaje previo autorizado'}):null;
  const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,publicidad,retira,reopenButton,next,menu);
  const content=[panel];
@@ -1465,7 +1468,7 @@ function openDrawer(kind,section=''){
   if(admin)tab('Local',panel('ajustes'));
   const bot=admin?tab('Bot',group([['Bienvenida y menús',h=>void renderWaiAutogestion(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h,true)],['Respuestas base y reseña',h=>void renderAutomaticReplies(h)],['Asistente y pedidos',h=>void renderAttentionSettings(h)],['Reseña y textos',panel('mensajes')]])):sessionLocal?.nivel==='configurar'?tab('Bot',group([['Asistente y pedidos',h=>void renderOrderLinkSettings(h)],['Respuestas automáticas',h=>void renderAutomaticReplies(h,true)]])):null;
   tab('Publicidad',group([['Publicidad',h=>void renderPublicidadSettings(h)],['Canal de WhatsApp',h=>void renderCanalSettings(h)]]));
-  const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',h=>void renderMenuSettings(h));
+  const menu=admin?tab('Carta',group([['Disponibilidad',h=>void renderMenuSettings(h)],['Catálogo y promociones',panel('carta')],['Precios',h=>void renderPriceSettings(h)],['Fotos de este local',h=>void renderLocalPhotos(h)],['Fotos de la carta',h=>void renderCartaEditor(h)]])):tab('Menú',puedeOperarChat()?group([['Disponibilidad',h=>void renderMenuSettings(h)],['Fotos de este local',h=>void renderLocalPhotos(h)]]):h=>void renderMenuSettings(h));
   tab('Números excluidos',h=>void renderWaiExclusions(h));
   if(admin)tab('Estadísticas',h=>void renderWaiStatistics(h));
   const sync=tab('Sincronización y descarga',h=>void renderBackupSettings(h,sessionLocal.id));
@@ -1480,7 +1483,6 @@ function openDrawer(kind,section=''){
 const normalizeNewChatNumber=value=>{const n=String(value||'').trim().replace(/[\s()-]/g,'');return /^\+[1-9]\d{7,14}$/.test(n)&&String(value||'').length<=40?n:null;};
 const newChatOnline=()=>rows.some(r=>r.habilitada!==false&&r.estado==='conectado');
 function renderNewChat(host){
- if(!['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)){host.replaceChildren(node('p',{class:'hint'},'Esta función está disponible en Munro y Don Torcuato.'));return;}
  if(!['gestionar','configurar'].includes(sessionLocal?.nivel)){host.replaceChildren(node('p',{class:'hint'},'No tenés permiso para iniciar un chat en este local.'));return;}
  const mine=generation,local=sessionLocal.id;
  const tel=node('input',{type:'tel',placeholder:'+54 9 11…',required:true,autocomplete:'off',maxlength:'40','aria-label':'Número de WhatsApp'});
@@ -2071,7 +2073,7 @@ async function renderWaiExclusions(host){
  void change('ver');
 }
 // Only the same-local public image bucket is writable; no arbitrary URL is fetched.
-function waiPhotoField(local,initial,alive,publicidad=false){
+function waiPhotoField(local,initial,alive,publicidad=false,permitirQuitar=true){
  let url=initial||'',uploading=false;
  const photo=node('img',{alt:'Vista previa de la foto',style:'max-width:100%;max-height:220px;object-fit:contain;border-radius:8px',hidden:!url});
  const file=node('input',{type:'file',accept:'image/jpeg,image/png,image/webp','aria-label':'Elegir foto'});
@@ -2089,7 +2091,39 @@ function waiPhotoField(local,initial,alive,publicidad=false){
   finally{uploading=false;upload.disabled=false;}
  },'btn');
  const remove=button('Quitar foto',()=>{if(uploading)return;url='';preview();message.textContent='Guardá para quitar la asociación. No se borra la imagen original.';},'btn');
- preview();return {view:node('div',{class:'wai-setting-card'},photo,file,node('div',{class:'actions'},upload,remove),message),value:()=>url,busy:()=>uploading};
+ preview();return {view:node('div',{class:'wai-setting-card'},photo,file,node('div',{class:'actions'},upload,permitirQuitar?remove:null),message),value:()=>url,busy:()=>uploading};
+}
+async function renderLocalPhotos(host){
+ const local=sessionLocal?.id, me=generation, identity=Symbol();
+ host.waiSettings=identity;
+ const alive=()=>me===generation&&sessionLocal?.id===local&&drawerKind==='config'&&host.isConnected&&host.waiSettings===identity;
+ const status=node('p',{class:'hint',role:'status'},'Cargando fotos…'),list=node('div',{class:'wai-settings'});
+ host.replaceChildren(node('h2',{},'Fotos de este local'),node('p',{class:'hint'},'Reemplazá la foto de un botón de la carta. Las otras sucursales conservan sus fotos.'),status,list);
+ const paint=rows=>{
+  if(!alive())return;
+  list.replaceChildren(...(rows.length?rows.map(p=>{
+   const photo=waiPhotoField(local,p.imagen_url,alive,false,false);
+   const save=button('Guardar foto',async()=>{
+    if(!alive()||save.disabled||photo.busy())return;
+    const url=photo.value();
+    if(!url||url===p.imagen_url){status.textContent='Elegí y subí una foto nueva antes de guardar.';return;}
+    save.disabled=true;status.textContent='Guardando…';
+    try{
+     const current=await rpc('wai_fotos_locales',{p_sucursal:local,p_clave:p.clave,p_version:p.version,p_url:url});
+     if(alive()){
+      const updated=current.find(x=>x.clave===p.clave);
+      if(!updated||updated.imagen_url!==url)throw Error('No se pudo confirmar el guardado.');
+      p.imagen_url=updated.imagen_url;p.version=updated.version;
+      status.textContent='Foto guardada solo para '+sessionLocal.nombre+'.';
+     }
+    }catch(e){if(alive())status.textContent=e.message;}
+    finally{if(alive())save.disabled=false;}
+   },'btn primary');
+   return node('article',{class:'wai-setting-card'},node('strong',{},p.titulo),photo.view,save);
+  }):[node('p',{class:'hint'},'Todavía no hay botones con fotos para editar en este local.')]));
+ };
+ try{const rows=await rpc('wai_fotos_locales',{p_sucursal:local});if(alive()){status.textContent='';paint(rows);}}
+ catch(e){if(alive())status.textContent=e.message;}
 }
 async function renderCartaEditor(host){
  host.classList.add('wai-tab-pad');
