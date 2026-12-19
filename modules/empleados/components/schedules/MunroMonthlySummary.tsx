@@ -5,15 +5,40 @@ import {ChevronLeft,ChevronRight,Folder} from "lucide-react";
 import {rpc} from "@/features/access/api";
 import {formatoHoras,fechaCorta} from "@/features/schedules/munro-model";
 import {calcularResumenMensual,type DatosMensuales} from "@/features/schedules/munro-monthly";
+import type {HojaArchivada} from "@/utils/schedule-history";
+import {Grid} from "./ScheduleArchiveTable";
+import archiveStyles from "./ScheduleHistory.module.css";
 import "./munro-monthly.css";
 
 const fechaMes=new Intl.DateTimeFormat("es-AR",{month:"long",year:"numeric",timeZone:"UTC"});
 const nombreMes=(mes:string)=>fechaMes.format(new Date(mes+"T12:00:00Z"));
 const duracion=(min:number)=>formatoHoras(min)+" h";
 
+function PlanillaAnterior(){
+ const [hoja,setHoja]=useState<HojaArchivada|null|undefined>(undefined);
+ const [error,setError]=useState(false);
+ const [intento,setIntento]=useState(0);
+ useEffect(()=>{
+  let activo=true;
+  void rpc<HojaArchivada|null>("rm_munro_mensual_planilla_anterior").then(r=>{
+   if(activo)setHoja(r);
+  },()=>{if(activo)setError(true);});
+  return()=>{activo=false;};
+ },[intento]);
+ if(error)return <p role="alert">No se pudo abrir la planilla archivada.{" "}
+  <button type="button" onClick={()=>{setError(false);setIntento(x=>x+1);}}>Reintentar</button></p>;
+ if(hoja===undefined)return <p role="status">Cargando la planilla archivada…</p>;
+ if(hoja===null)return <p>No se encontró una copia visible de esta planilla en el historial.</p>;
+ return <div role="region" aria-label="Planilla archivada del 2 al 8 de noviembre"
+   className={`${archiveStyles.tabla} ${archiveStyles.semanaScrollable}`}>
+  <Grid hoja={hoja} nombre="Semana del 2 al 8 de noviembre de 2026"/>
+ </div>;
+}
+
 export function MunroMonthlySummary({meses}:{meses:string[]}){
  const [mes,setMes]=useState<string|null>(null);
  const [persona,setPersona]=useState<number|null>(null);
+ const [verPlanilla,setVerPlanilla]=useState(false);
  const [datos,setDatos]=useState<DatosMensuales|null>(null);
  const [error,setError]=useState("");
  const [intento,setIntento]=useState(0);
@@ -29,7 +54,7 @@ export function MunroMonthlySummary({meses}:{meses:string[]}){
  },[mes,intento]);
  const resumen=useMemo(()=>datos?.mes===mes?calcularResumenMensual(datos):[],[datos,mes]);
  const seleccionado=resumen.find(r=>r.id===persona);
- const abrir=(periodo:string|null)=>{setDatos(null);setError("");setPersona(null);setMes(periodo);};
+ const abrir=(periodo:string|null)=>{setDatos(null);setError("");setPersona(null);setVerPlanilla(false);setMes(periodo);};
  return <section className="mhs-mensual" aria-label="Resumen mensual privado">
   <header><h2>Resumen mensual</h2><small>Privado · Staff Munro · solo horarios guardados</small></header>
   {!mes&&<div className="mhs-lista-semanas" aria-label="Carpetas por mes">
@@ -42,6 +67,13 @@ export function MunroMonthlySummary({meses}:{meses:string[]}){
     <ChevronLeft size={18} aria-hidden="true"/>{seleccionado?"Volver a colaboradores":"Volver a meses"}
    </button>
    <h3>{nombreMes(mes)}</h3>
+   {mes==="2026-11-01"&&!seleccionado&&<section aria-label="Historial anterior de noviembre">
+    <p>El total mensual de noviembre no incluye esta planilla anterior.</p>
+    <button type="button" className="mhs-semana-item" aria-expanded={verPlanilla} onClick={()=>setVerPlanilla(v=>!v)}>
+     <Folder size={18} aria-hidden="true"/><span>{verPlanilla?"Ocultar planilla":"Ver planilla"} del 2 al 8 de noviembre</span>
+    </button>
+    {verPlanilla&&<PlanillaAnterior/>}
+   </section>}
    {error?<div role="alert"><p>{error}</p><button type="button" onClick={()=>{setError("");setIntento(i=>i+1);}}>Reintentar</button></div>
     :datos?.mes!==mes?<p role="status">Cargando horarios del mes…</p>
     :!seleccionado?<div className="mhs-lista-semanas" aria-label="Carpetas por colaborador">
