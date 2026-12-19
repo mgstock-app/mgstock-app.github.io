@@ -523,7 +523,7 @@ function renderShell(){
  orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false',hidden:true});
  orderBoardButton.append(orderBoardBadge);
  orderBoard=buildOrderBoard();
- workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),sessionLocal.slug==='mi-gusto-munro'?button('+ Nuevo chat',()=>openDrawer('nuevo_chat'),'btn primary',{'aria-label':'Nuevo chat'}):null,search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
+ workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)&&['gestionar','configurar'].includes(sessionLocal?.nivel)?button('+ Nuevo chat',()=>openDrawer('nuevo_chat'),'btn primary',{'aria-label':'Nuevo chat'}):null,search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
@@ -912,18 +912,31 @@ function orderReady(c){return c?.puede_responder===true&&rows.some(r=>r.id===c.l
 function canReopenConversation(c){
  return !!(c&&(c.archivado||c.cerrado_at)&&['gestionar','configurar'].includes(sessionLocal?.nivel)&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&r.recepcion_prueba)&&(c.mensajes||[]).some(m=>m.direccion==='entrada'));
 }
+const retiraPreviewPending=new Set();
 const RETIRA_MUNRO_TEXT='¡Hola Soy de Mi Gusto Munro. ¡Su pedido ya está listo para retirar!\n\nNos ayudarías mucho dejándonos tu reseña y contándonos tu experiencia https://g.page/r/CZKKTkNsZpoiEBM/review\n*Gracias por elegirnos!* ✨🥰';
 function canSendRetira(c){
- return sessionLocal?.slug==='mi-gusto-munro'&&['gestionar','configurar'].includes(sessionLocal.nivel)&&!!c&&!c.archivado&&!c.cerrado_at&&orderReady(c)&&!claimed&&!orderBusy&&!pendingUnknown.has(c.id);
+ return ['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)&&['gestionar','configurar'].includes(sessionLocal.nivel)&&!!c&&!c.archivado&&!c.cerrado_at&&orderReady(c)&&!claimed&&!orderBusy&&!pendingUnknown.has(c.id);
 }
 async function sendRetira(c){
  if(!canSendRetira(c)||selected!==c.id)return;
  if(textarea.value.trim()){orderMessage('Enviá o borrá el borrador actual antes de usar Aviso Retira.');return;}
  const mine=generation,local=sessionLocal.id;
- if(!await confirmInPanel(RETIRA_MUNRO_TEXT,{title:'¿Enviar Aviso Retira?',accept:'Enviar aviso'}))return;
+ const key=local+':'+c.id;
+ if(retiraPreviewPending.has(key))return;
+ retiraPreviewPending.add(key);
+ let text;
+ try{
+  text=sessionLocal.slug==='mi-gusto-munro'?RETIRA_MUNRO_TEXT:await rpc('wai_aviso_retira',{p_sucursal:local});
+  if(mine!==generation||sessionLocal?.id!==local||selected!==c.id||textarea.value.trim()||!canSendRetira(chats.find(x=>x.id===c.id)))return;
+  if(typeof text!=='string'||!text.trim())throw Error('No se pudo preparar el aviso.');
+  if(!await confirmInPanel(text,{title:'¿Enviar Aviso Retira?',accept:'Enviar aviso'}))return;
+ }catch{
+  if(mine===generation&&sessionLocal?.id===local&&selected===c.id)orderMessage('No se pudo preparar el aviso de este local. No se envió ningún mensaje.');
+  return;
+ }finally{retiraPreviewPending.delete(key);}
  const current=chats.find(x=>x.id===c.id);
  if(mine!==generation||sessionLocal?.id!==local||selected!==c.id||!canSendRetira(current)||textarea.value.trim())return;
- textarea.value=RETIRA_MUNRO_TEXT;updateComposer();
+ textarea.value=text;updateComposer();
  await respond();
 }
 function publicidadBlockedReason(c){
@@ -1277,7 +1290,7 @@ function renderOrder(c){
  const pubLabel=publicidadLabel(c),pubEstado=publicidadEstado(c);
  const pubReason=publicidadBlockedReason(c),pubReopen=!!(c.archivado||c.cerrado_at)&&reopen&&publicidadReady()&&!pubLabel&&!pendingUnknown.has(c.id)&&!publicidadPending.has(c.id);
  const publicidad=button(pubLabel||(pubReopen?'📣 Publicidad · Reabrir':'📣 Publicidad'),()=>pubReopen?void attentionAction(c,'reabrir'):void sendPublicidad(c),'btn order-btn wai-canal-direct wai-publicidad-direct'+(pubEstado==='enviada'?' wai-publicidad-enviada':''),{disabled:orderBusy||claimed||(!pubReopen&&!!pubReason),title:pubReason||'Enviar publicidad guardada a este cliente'});
- const retira=sessionLocal?.slug==='mi-gusto-munro'?button('Aviso Retira',()=>void sendRetira(c),'btn order-btn',{disabled:!canSendRetira(c),title:'Enviar aviso de retiro de Mi Gusto Munro con su link de reseñas'}):null;
+ const retira=['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)?button('Aviso Retira',()=>void sendRetira(c),'btn order-btn',{disabled:!canSendRetira(c),title:'Enviar aviso de retiro de este local'}):null;
  const reopenButton=(c.archivado||c.cerrado_at)?button('Reabrir chat',()=>void attentionAction(c,'reabrir'),'btn primary order-btn',{disabled:orderBusy||!reopen||claimed||pendingUnknown.has(c.id),title:reopen?'Iniciar una atención nueva sin enviar mensajes':'Esperá una conexión y un mensaje previo autorizado'}):null;
  const panel=node('div',{class:'wai-order-strip'+(c.pedido_pendiente&&!activeOrder?' wai-order-alert':'')},info,ficha?privateOrderSheet(c,ficha):null,transfer,canal,publicidad,retira,reopenButton,next,menu);
  const content=[panel];
@@ -1467,7 +1480,8 @@ function openDrawer(kind,section=''){
 const normalizeNewChatNumber=value=>{const n=String(value||'').trim().replace(/[\s()-]/g,'');return /^\+[1-9]\d{7,14}$/.test(n)&&String(value||'').length<=40?n:null;};
 const newChatOnline=()=>rows.some(r=>r.habilitada!==false&&r.estado==='conectado');
 function renderNewChat(host){
- if(sessionLocal?.slug!=='mi-gusto-munro'){host.replaceChildren(node('p',{class:'hint'},'Esta función está disponible en Munro.'));return;}
+ if(!['mi-gusto-munro','mi-gusto-torcuato'].includes(sessionLocal?.slug)){host.replaceChildren(node('p',{class:'hint'},'Esta función está disponible en Munro y Don Torcuato.'));return;}
+ if(!['gestionar','configurar'].includes(sessionLocal?.nivel)){host.replaceChildren(node('p',{class:'hint'},'No tenés permiso para iniciar un chat en este local.'));return;}
  const mine=generation,local=sessionLocal.id;
  const tel=node('input',{type:'tel',placeholder:'+54 9 11…',required:true,autocomplete:'off',maxlength:'40','aria-label':'Número de WhatsApp'});
  const msg=node('textarea',{rows:'5',maxlength:'1000',required:true,'aria-label':'Primer mensaje',placeholder:'Escribí el primer mensaje'});
@@ -1481,7 +1495,7 @@ function renderNewChat(host){
   if(!pending){
    const number=normalizeNewChatNumber(tel.value),text=msg.value.trim();
    if(!number||!text||text.length>1000||!consent.checked){status.textContent='Ingresá el número internacional, un mensaje y confirmá la autorización.';return;}
-   if(!newChatOnline()){status.textContent='Esperá que el WhatsApp de Munro esté conectado.';return;}
+   if(!newChatOnline()){status.textContent='Esperá que el WhatsApp de este local esté conectado.';return;}
    busy=true;submit.disabled=true;
    const ok=await confirmInPanel('Se enviará un único mensaje al número '+number+'. Confirmá que autorizó este contacto.',{title:'¿Iniciar un chat?',accept:'Enviar mensaje'});
    if(!alive()||!ok){busy=false;submit.disabled=false;return;}
