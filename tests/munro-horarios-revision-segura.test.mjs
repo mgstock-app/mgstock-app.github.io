@@ -24,6 +24,18 @@ test("domingos 19:30 Argentina; no trabaja es independiente de OFF y no suma tur
  assert.deepEqual(model.revisarFranjas({descanso:"off"}).map(x=>x.estado),["ok","ok"]);
  assert.deepEqual(model.revisarFranjas({descanso:"medio_off",tt_e:"19:00",tt_s:"23:00"}).map(x=>x.estado),["ok","completo"]);
 });
+test("Ausente confirma ambas franjas sin sumar trabajo ni OFF y conserva observación en borrador",()=>{
+ const ausente={descanso:"ausente",ausencia_observacion:"Avisó"};
+ assert.deepEqual(model.revisarFranjas(ausente).map(x=>x.estado),["ok","ok"]);
+ const r=model.evaluarDia(ausente,true);
+ assert.deepEqual(r.errores,[]);assert.equal(r.horas,0);assert.equal(r.turnos,0);assert.equal(model.minutosOffDia(ausente),0);
+ assert.ok(model.evaluarDia({...ausente,tm_e:"09:00"}).errores.length);
+ assert.ok(model.evaluarDia({...ausente,vacaciones_dia:true}).errores.length);
+ assert.ok(model.evaluarDia({ausencia_observacion:"Sin ausencia"}).errores.length);
+ const vacio=fila({}),nueva=fila({[dia]:ausente}),cambios=draft.diferencias(vacio,nueva);
+ assert.deepEqual(draft.reconciliar(vacio,cambios).fila.datos[dia],ausente);
+ assert.ok(draft.diferencias(nueva,vacio).every(c=>c.despues===null));
+});
 test("borradores recuperables por celda, no pisan cambios ajenos; guardado parcial independiente",()=>{
  const base=fila({[dia]:{tm_e:"09:00"}},1);
  const editada=fila({[dia]:{tm_e:"09:00",tm_s:"13:00"},"2026-12-08":{tt_e:"19:00"}},1);

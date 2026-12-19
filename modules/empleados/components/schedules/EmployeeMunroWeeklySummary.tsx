@@ -56,7 +56,7 @@ export function EmployeeMunroWeeklySummary(){
        const d=actual.datos[fecha]||{};
        const jornada=evaluarDia(d,actual.finalizada);
        const estado=[
-        d.descanso==="off"?"OFF":d.descanso==="medio_off"?"Medio OFF":"",
+        d.descanso==="off"?"OFF":d.descanso==="medio_off"?"Medio OFF":d.descanso==="ausente"?"Ausente":"",
         d.vacaciones_dia?"Vacaciones":"",
         feriados.includes(fecha)?"Feriado":""
        ].filter(Boolean).join(" · ");

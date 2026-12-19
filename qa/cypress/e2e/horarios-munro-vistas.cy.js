@@ -617,6 +617,29 @@ describe("Mi Gusto Munro · Horarios nativos de colaboradores",()=>{
 });
 
 
+describe("Staff Munro · ausencia diaria",()=>{
+ it("guarda ausencia con nota opcional para una persona y fecha, sin tocar otros turnos",()=>{
+  cy.viewport(1320,900);
+  const ultimo=iniciar({precargados:[
+   {id:1,nombre:"Persona QA ausente",modalidad:"turno",version:1,semana:SEMANA,datos:{}},
+   {id:2,nombre:"Persona QA con horario",modalidad:"turno",version:1,semana:SEMANA,datos:{[SEMANA]:{tm_e:"09:00",tm_s:"13:00"}}}
+  ]});
+  const celda=id=>cy.get(".mhs-tabla #mhs-celda-"+id+"-"+SEMANA);
+  celda(2).contains("button","Ausente").click();
+  cy.contains("Quitá las entradas y salidas").should("be.visible");
+  celda(2).find('input[type="time"]').first().should("have.value","09:00");
+  celda(1).contains("button","Ausente").click().should("have.attr","aria-pressed","true");
+  celda(1).find('input[type="time"]').should("not.exist");
+  celda(1).find("textarea").type("Avisó antes de su turno");
+  cy.wrap(null).should(()=>{const q=ultimo();expect(q.p_persona).to.eq(1);expect(q.p_datos[SEMANA]).to.include({descanso:"ausente",ausencia_observacion:"Avisó antes de su turno"});});
+  cy.reload();
+  celda(1).find("textarea").should("have.value","Avisó antes de su turno");
+  cy.on("window:confirm",()=>true);
+  celda(1).contains("button","Ausente").click().should("have.attr","aria-pressed","false");
+  celda(1).find('input[type="time"]').should("have.length",4);
+ });
+});
+
 describe("Staff Munro · resumen mensual privado",()=>{
  it("muestra carpetas y no cuenta el día del mes anterior",()=>{
   cy.viewport(1320,900);
