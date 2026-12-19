@@ -523,7 +523,7 @@ function renderShell(){
  orderBoardButton=button('Listado de pedidos',()=>boardOpen?closeOrderBoard():openOrderBoard(),'toolbar-btn wai-board-tab',{'aria-pressed':'false',hidden:true});
  orderBoardButton.append(orderBoardBadge);
  orderBoard=buildOrderBoard();
- workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
+ workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),sessionLocal.slug==='mi-gusto-munro'?button('+ Nuevo chat',()=>openDrawer('nuevo_chat'),'btn primary',{'aria-label':'Nuevo chat'}):null,search,archivedToggle=button('Archivadas',()=>{showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'})),list),
   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
  shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
@@ -1429,6 +1429,7 @@ function openDrawer(kind,section=''){
  const linkAccount=kind==='config'&&section==='cuenta'&&!puedeEditarLocal()&&!trialEnvironment();
  drawerTitle.textContent=kind==='config'&&!linkAccount?(puedeEditarLocal()?'Configuración del local':'Herramientas del local'):'Vinculación de WhatsApp';
  overlay.querySelector('.icon-btn')?.focus();
+ if(kind==='nuevo_chat'){drawerTitle.textContent='Nuevo chat';renderNewChat(drawerBody);return;}
  if(kind==='config'){
   const slot=node('div'),tabs=node('div',{class:'wai-config-tabs'});
   let host=null;
@@ -1461,6 +1462,51 @@ function openDrawer(kind,section=''){
   (section==='sincronizacion'?sync:section==='cuenta'&&account?account:bot||menu).click();
  }
  else{renderConnection();void refreshConnection();}
+}
+// First contact is a single explicitly authorized transactional message.
+const normalizeNewChatNumber=value=>{const n=String(value||'').trim().replace(/[\s()-]/g,'');return /^\+[1-9]\d{7,14}$/.test(n)&&String(value||'').length<=40?n:null;};
+const newChatOnline=()=>rows.some(r=>r.habilitada!==false&&r.estado==='conectado');
+function renderNewChat(host){
+ if(sessionLocal?.slug!=='mi-gusto-munro'){host.replaceChildren(node('p',{class:'hint'},'Esta función está disponible en Munro.'));return;}
+ const mine=generation,local=sessionLocal.id;
+ const tel=node('input',{type:'tel',placeholder:'+54 9 11…',required:true,autocomplete:'off',maxlength:'40','aria-label':'Número de WhatsApp'});
+ const msg=node('textarea',{rows:'5',maxlength:'1000',required:true,'aria-label':'Primer mensaje',placeholder:'Escribí el primer mensaje'});
+ const consent=node('input',{type:'checkbox',required:true,'aria-label':'El contacto autorizó este mensaje'});
+ const status=node('p',{class:'hint',role:'status','aria-live':'polite'});
+ const submit=node('button',{type:'submit',class:'btn primary'},'Enviar primer mensaje');
+ let busy=false,pending=null;
+ const alive=()=>mine===generation&&!destroyed&&sessionLocal?.id===local&&drawerKind==='nuevo_chat'&&form.isConnected;
+ const form=node('form',{class:'connection-card',onsubmit:async e=>{
+  e.preventDefault();if(busy||!alive())return;
+  if(!pending){
+   const number=normalizeNewChatNumber(tel.value),text=msg.value.trim();
+   if(!number||!text||text.length>1000||!consent.checked){status.textContent='Ingresá el número internacional, un mensaje y confirmá la autorización.';return;}
+   if(!newChatOnline()){status.textContent='Esperá que el WhatsApp de Munro esté conectado.';return;}
+   busy=true;submit.disabled=true;
+   const ok=await confirmInPanel('Se enviará un único mensaje al número '+number+'. Confirmá que autorizó este contacto.',{title:'¿Iniciar un chat?',accept:'Enviar mensaje'});
+   if(!alive()||!ok){busy=false;submit.disabled=false;return;}
+   pending={p_sucursal:local,p_numero:number,p_texto:text,p_evento:crypto.randomUUID(),p_consentimiento:true};
+  }else{busy=true;submit.disabled=true;}
+  tel.disabled=msg.disabled=consent.disabled=true;status.textContent='Registrando el mensaje…';
+  try{
+   const result=await rpc('wai_nuevo_chat',pending);
+   if(result?.registrado!==true||!result.hilo)throw Error('No se confirmó la solicitud');
+   if(!alive())return;
+   status.textContent='Mensaje en cola. Verificá su estado en la conversación.';
+   if(refreshPromise)await refreshPromise;
+   await refresh();
+   if(!alive())return;
+   if(chats.some(c=>c.id===result.hilo)){search.value='';showArchived=false;closeDrawer();selection(result.hilo);}
+   else{submit.textContent='Mensaje registrado';submit.disabled=true;}
+  }catch(err){
+   if(!alive())return;
+   if(err.waiRejected){pending=null;tel.disabled=msg.disabled=consent.disabled=false;submit.textContent='Enviar primer mensaje';status.textContent=err.message;}
+   else{submit.textContent='Consultar / reintentar registro';status.textContent='No se confirmó el registro. Reintentá la misma solicitud; no se duplicará el mensaje.';}
+   submit.disabled=false;
+  }finally{busy=false;}
+ }},node('label',{},'Número de WhatsApp (formato internacional)',tel),node('label',{},'Primer mensaje',msg),
+ node('label',{},consent,' El contacto autorizó recibir este mensaje.'),node('p',{class:'hint'},'Después del primer mensaje, esperá la respuesta del contacto para continuar desde WAI.'),submit,status);
+ host.replaceChildren(form);
 }
 /* Editor del bot: exclusivo de administración. Cada local controla todos sus menús;
  * cada botón ejecuta una acción del sistema o responde con un texto y/o foto propios.
@@ -2479,6 +2525,7 @@ setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();
 })();
+
 
 
 
