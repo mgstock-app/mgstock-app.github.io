@@ -2,9 +2,9 @@
 // Las horas y los turnos se cuentan por separado para evitar liquidaciones ambiguas.
 export type Modalidad = "hora" | "turno";
 export type Estado = "activo" | "refuerzo" | "inactivo";
-export type DescansoDia = "" | "off" | "medio_off";
+export type DescansoDia = "" | "off" | "medio_off" | "ausente";
 export type CampoHora = "tm_e" | "tm_s" | "tt_e" | "tt_s";
-export type DiaHorarios = Partial<Record<CampoHora,string>> & { feriado?:boolean; vacaciones_dia?:boolean; feriados_habilitados?:boolean; vacaciones_habilitadas?:boolean; inactivo_desde?:string; off?:string; vacaciones?:string; observaciones?:string; descanso?:DescansoDia; tm_no_trabaja?:boolean; tt_no_trabaja?:boolean };
+export type DiaHorarios = Partial<Record<CampoHora,string>> & { feriado?:boolean; vacaciones_dia?:boolean; feriados_habilitados?:boolean; vacaciones_habilitadas?:boolean; inactivo_desde?:string; off?:string; vacaciones?:string; observaciones?:string; ausencia_observacion?:string; descanso?:DescansoDia; tm_no_trabaja?:boolean; tt_no_trabaja?:boolean };
 // Ocultar solo franjas vacías que fueron revisadas explícitamente; una inconsistencia
 // histórica (OK con horas reales) debe quedar a la vista para poder corregirla.
 export function franjaSinTrabajoConfirmada(d:DiaHorarios,prefijo:"tm"|"tt"):boolean{
@@ -94,14 +94,16 @@ export function evaluarDia(dia:DiaHorarios={},exigirCompleto=false){
  // resumen semanal. No inventa horas ni turnos, y nunca borra turnos existentes.
  const descanso=dia.descanso||"";
  const hayHorarios=(["tm_e","tm_s","tt_e","tt_s"] as CampoHora[]).some(c=>Boolean(dia[c]));
- if(!["","off","medio_off"].includes(descanso))errores.push("Estado de descanso incorrecto.");
+ if(!["","off","medio_off","ausente"].includes(descanso))errores.push("Estado de descanso incorrecto.");
+ if(descanso==="ausente"&&hayHorarios)errores.push("Una ausencia no admite entradas ni salidas.");
+ if(dia.ausencia_observacion&&(descanso!=="ausente"||dia.ausencia_observacion.length>300))errores.push("Revisá la observación de la ausencia.");
  if(descanso==="off"&&hayHorarios)errores.push("OFF completo no puede tener horarios cargados.");
  if(descanso==="medio_off"&&
    (Boolean(dia.tm_e)||Boolean(dia.tm_s))&&
    (Boolean(dia.tt_e)||Boolean(dia.tt_s)))
    errores.push("Medio OFF admite una sola franja de trabajo.");
  if(descanso&&dia.vacaciones_dia===true)
-   errores.push("OFF y Vacaciones no pueden marcarse el mismo día.");
+   errores.push(descanso==="ausente"?"Ausente y Vacaciones no pueden marcarse el mismo día.":"OFF y Vacaciones no pueden marcarse el mismo día.");
  const feriado=dia.feriado===true;
  return {errores,campos:[...new Set(campoError)],horas:errores.length?0:horas,
    turnos:errores.length?0:turnos,feriado};
@@ -205,7 +207,7 @@ export function resumenLiquidacion(
 
 // La revisión de los vacíos no inventa horas ni altera la liquidación.
 export function revisarFranjas(d:DiaHorarios={}):{turno:"mañana"|"noche";estado:"completo"|"ok"|"sin cargar"|"falta entrada"|"falta salida"}[]{
- const exento=d.descanso==="off"||d.vacaciones_dia===true;
+ const exento=d.descanso==="off"||d.descanso==="ausente"||d.vacaciones_dia===true;
  const manana=Boolean(d.tm_e||d.tm_s),noche=Boolean(d.tt_e||d.tt_s);
  return (["tm","tt"] as const).map(prefijo=>{
   const e=d[prefijo+"_e" as CampoHora],s=d[prefijo+"_s" as CampoHora];

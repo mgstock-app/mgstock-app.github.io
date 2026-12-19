@@ -24,7 +24,7 @@ test("Staff Munro: el OK oculta individualmente mañana o noche y destildar recu
 test("La matriz no renderiza los inputs confirmados y conserva el OK (también en solo lectura)",()=>{
  const ui=read("modules/empleados/components/schedules/MunroWeeklySchedule.tsx");
  const css=read("modules/empleados/components/schedules/munro-weekly-matrix.css");
- assert.match(ui,/CAMPOS\.map\(\(\[campo,label\]\)=>franjaSinTrabajoConfirmada\(d,campo\.startsWith\("tm_"\)\?"tm":"tt"\)\s*\?<span[^>]*mhs-hora-oculta[^>]*\/>\s*:<label/);
+ assert.match(ui,/CAMPOS\.map\(\(\[campo,label\]\)=>ausente\|\|franjaSinTrabajoConfirmada\(d,campo\.startsWith\("tm_"\)\?"tm":"tt"\)\s*\?<span[^>]*mhs-hora-oculta[^>]*\/>\s*:<label/);
  assert.match(ui,/aria-pressed=\{d\[campo\]===true\}/);
  assert.match(ui,/onClick=\{\(\)=>cambiarDia\(f\.id,dia,campo,d\[campo\]!==true\)\}/);
  assert.match(ui,/No trabaja · ✓ OK/);

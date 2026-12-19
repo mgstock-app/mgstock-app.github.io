@@ -122,3 +122,9 @@
 .mhs-revision-panel ul button{width:100%;text-align:left;font-size:13px}
 .mhs-conflicto{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 0;font-size:12px}
 .mhs-auditoria{padding:8px 0;border-top:1px solid #e0c9a2;overflow-wrap:anywhere}
+
+.mhs-cuatro .mhs-ausencia{grid-column:1/-1;display:grid;gap:5px;min-width:0;margin:5px 0}
+.mhs-ausencia button{min-height:34px;padding:4px 5px;border-radius:7px;border:1px solid #c4cfdd;background:#fff;color:#42516a;font:inherit;font-size:12px;font-weight:650}
+.mhs-ausencia button[aria-pressed=true],.mhs-ausencia strong{background:#fff0e7;border-color:#e3ac92;color:#7d3820}
+.mhs-ausencia label{display:grid;gap:3px;font-size:11px;overflow-wrap:anywhere}
+.mhs-ausencia textarea{box-sizing:border-box;width:100%;min-width:0;min-height:45px;border:1px solid #c4cfdd;border-radius:6px;padding:5px;resize:vertical;font:inherit}

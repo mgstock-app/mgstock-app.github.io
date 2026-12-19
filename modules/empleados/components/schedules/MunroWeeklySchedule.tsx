@@ -241,6 +241,24 @@ export function MunroWeeklySchedule(){
    }
    cambiarDia(f.id,dia,"descanso",nuevo);
  };
+ const cambiarAusencia=(f:Borrador,dia:string)=>{
+   if(!editarPersona(f.id))return;
+   const actual=f.datos[dia]||{};
+   if(actual.descanso!=="ausente"){
+     if(actual.tm_e||actual.tm_s||actual.tt_e||actual.tt_s){
+       setError("Quitá las entradas y salidas antes de marcar Ausente.");return;
+     }
+     if(actual.descanso||actual.vacaciones_dia){
+       setError("Quitá el descanso o las vacaciones antes de marcar Ausente.");return;
+     }
+   }else if(actual.ausencia_observacion&&!window.confirm("¿Quitar la ausencia y su observación?"))return;
+   cambiar(f.id,prev=>{
+     const d={...prev.datos[dia]};
+     if(d.descanso==="ausente"){delete d.descanso;delete d.ausencia_observacion;}
+     else d.descanso="ausente";
+     return {...prev,datos:{...prev.datos,[dia]:d}};
+   });
+ };
  const cambiarOpcion=(f:Borrador,tipo:"feriado"|"vacaciones",habilitar:boolean)=>{
    const indicador=tipo==="feriado"?"feriados_habilitados":"vacaciones_habilitadas";
    const marca=tipo==="feriado"?"feriado":"vacaciones_dia";
@@ -538,7 +556,7 @@ export function MunroWeeklySchedule(){
        const d=datos[dia]||{};
        const jornada=evaluarDia(d,exigir);
        const marcas=[
-         d.descanso==="off"?"OFF":d.descanso==="medio_off"?"Medio OFF":"",
+         d.descanso==="off"?"OFF":d.descanso==="medio_off"?"Medio OFF":d.descanso==="ausente"?"Ausente":"",
          d.vacaciones_dia?"Vacaciones":"",
          conFeriado.includes(dia)?"Feriado":"",
        ].filter(Boolean).join(" · ");
@@ -646,9 +664,11 @@ export function MunroWeeklySchedule(){
    const conHorario=conMañana||conTarde;
    const marcadoFeriado=feriadoDelDia(f,dia);
    const revision=revisarFranjas(d);
+   const ausente=d.descanso==="ausente";
+   const etiqueta=cabecera(f)+" · "+fechaCorta(dia);
    return <div className={"mhs-cuatro"+(verificar.errores.length?" mhs-error":"")+
      (marcadoFeriado?" mhs-cuatro--feriado":"")}>
-     {(editarPersona(f.id)||Boolean(d.descanso))&&
+     {!ausente&&(editarPersona(f.id)||Boolean(d.descanso))&&
        <div className="mhs-descansos">
          {editarPersona(f.id)
            ?<select aria-label={"Descanso · "+cabecera(f)+" · "+fechaCorta(dia)}
@@ -662,7 +682,7 @@ export function MunroWeeklySchedule(){
              {d.descanso==="off"?"OFF":"Medio OFF"}
            </span>}
        </div>}
-     {CAMPOS.map(([campo,label])=>franjaSinTrabajoConfirmada(d,campo.startsWith("tm_")?"tm":"tt")
+     {CAMPOS.map(([campo,label])=>ausente||franjaSinTrabajoConfirmada(d,campo.startsWith("tm_")?"tm":"tt")
        ?<span key={campo} className="mhs-hora-oculta" data-campo-hora={campo} aria-hidden="true"/>
        :<label key={campo} data-campo-hora={campo}>
        <span>{label}</span>
@@ -673,7 +693,7 @@ export function MunroWeeklySchedule(){
          aria-invalid={verificar.campos.includes(campo)}
          value={d[campo]||""} onChange={e=>cambiarDia(f.id,dia,campo,e.target.value)}/>
      </label>)}
-     {(editarPersona(f.id)||d.tm_no_trabaja||d.tt_no_trabaja||enRevision)&&d.descanso!=="off"&&!d.vacaciones_dia&&
+     {(editarPersona(f.id)||d.tm_no_trabaja||d.tt_no_trabaja||enRevision)&&d.descanso!=="off"&&!ausente&&!d.vacaciones_dia&&
        <div className="mhs-revision-franjas">
          {(["tm","tt"] as const).map((prefijo,i)=>{
            const campo=prefijo==="tm"?"tm_no_trabaja":"tt_no_trabaja";
@@ -690,6 +710,16 @@ export function MunroWeeklySchedule(){
            </div>;
          })}
        </div>}
+     {(editarPersona(f.id)||ausente)&&<div className="mhs-ausencia">
+       {editarPersona(f.id)?<button type="button" aria-pressed={ausente}
+         aria-label={"Ausente · "+etiqueta} onClick={()=>cambiarAusencia(f,dia)}>{ausente?"✓ Ausente":"Ausente"}</button>:<strong>Ausente</strong>}
+       {ausente&&editarPersona(f.id)&&<label>
+         <span>Observación (opcional)</span>
+         <textarea aria-label={"Observación de ausencia · "+etiqueta} value={d.ausencia_observacion||""} rows={2} maxLength={300}
+           onChange={e=>cambiarDia(f.id,dia,"ausencia_observacion",e.target.value)}/>
+       </label>}
+       {ausente&&puedeEditar&&!editarPersona(f.id)&&d.ausencia_observacion&&<small>Observación: {d.ausencia_observacion}</small>}
+     </div>}
      {feriadoHabilitado(f.datos,semana,feriados)&&
        <label className={"mhs-dia-extra mhs-dia-extra--feriado"+
          (marcadoFeriado?" mhs-dia-extra--marcado":"")}><input type="checkbox"
@@ -702,14 +732,14 @@ export function MunroWeeklySchedule(){
        <label className="mhs-dia-extra"><input type="checkbox"
          aria-label={"Vacaciones · "+cabecera(f)+" · "+fechaCorta(dia)}
          checked={d.vacaciones_dia===true}
-         disabled={!editarPersona(f.id)}
+         disabled={!editarPersona(f.id)||ausente}
          onChange={e=>cambiarDia(f.id,dia,"vacaciones_dia",e.target.checked)}/>Vacaciones</label>}
      {f.modalidad==="hora"&&
        <div className="mhs-horas-dia" aria-label={"Horas del día · "+cabecera(f)+" · "+fechaCorta(dia)}>
          {verificar.errores.length?"Horas del día: revisar":verificar.horas>0
            ?"Horas del día: "+formatoHoras(verificar.horas)+" h"
            :d.descanso==="off"?"Horas del día: "+formatoHoras(minutosOffDia(d))+" h · OFF"
-           :conHorario?"Horas del día: pendiente":"Horas del día: —"}
+           :ausente?"Horas del día: 0:00 h · Ausente":conHorario?"Horas del día: pendiente":"Horas del día: —"}
        </div>}
      {verificar.errores.length>0&&<small className="mhs-revisar">{verificar.errores.join(" ")}</small>}
    </div>;
@@ -862,7 +892,7 @@ export function MunroWeeklySchedule(){
                  <span className={"mhs-card-estado mhs-card-estado--"+f.estado}>{f.estado==="activo"?"Activo":f.estado==="refuerzo"?"Refuerzo":"Inactivo"}</span>
                </div>
                {marcadoFeriado&&<span className="mhs-card-feriado">FERIADO · {fechaCorta(dia)}</span>}
-               {!abierta&&<small className="mhs-card-turnos">{turnos||"Sin horario en el día seleccionado"}</small>}
+               {!abierta&&<small className="mhs-card-turnos">{d.descanso==="ausente"?"Ausente":turnos||"Sin horario en el día seleccionado"}</small>}
              </div>
              <div className="mhs-card-resumen">
                <span className="mhs-total-nombre">{resumenCorto(f,r)}</span>
