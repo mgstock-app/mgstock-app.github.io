@@ -5,7 +5,7 @@
 import {botonesBienvenida, carteleraDelDia, descuentoEfectivoAplica, describirLinea, detallesLinea, esCantidad, faltantes, pesos, promocionesVigentes, responder, soloEfectivo, textoEstadoPedido, totalCarrito, totalSinDescuento, unidades, urlResena, usaMenuInteractivo, validarLinea, valoresDisponibles, PAGOS} from './motor.js?v=20261126comercial1';
 
 import {cartaVisualHabilitada, productosVisuales, pasoVisual, cartaMiGustoHabilitada} from './carta-visual.mjs?v=20261127prueba1';
-import {cartaMarcaHabilitada, consultaCartaMarca, hojasCartaMarca} from './carta-marca.mjs?v=20261125mgprod1';
+import {cartaMarcaHabilitada, consultaCartaMarca, hojasCartaMarca} from './carta-marca.mjs?v=20261219visual';
 const CFG = window.GESTLOK_CHAT_CONFIG || {};
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...hijos) => {
@@ -579,10 +579,11 @@ function precioEfectivo(p) {
 }
 const pilotoCartaVisual = () => cartaVisualHabilitada(CFG.entorno, DEMO, SLUG);
 const cartaMiGustoActiva = () => cartaMiGustoHabilitada(CFG.entorno, DEMO && SHOWROOM ? (params.get('s')||'') : SLUG);
-const cartaMarcaActiva = () => cartaMiGustoActiva() || cartaMarcaHabilitada(CFG.entorno || 'produccion', S.sucursal, SLUG, DEMO);
+const cartaMarcaActiva = () => !(!DEMO&&S.sucursal?.carta_visual_activa===false) && (cartaMiGustoActiva() || cartaMarcaHabilitada(CFG.entorno || 'produccion', S.sucursal, SLUG, DEMO));
 function mostrarCategoriasMarca(tipo='todo') {
  if(!cartaMarcaActiva() || S.cerrada || !S.sucursal || S.pedido)return;
- const hojas=hojasCartaMarca(tipo);
+ const hojas=hojasCartaMarca(tipo,!DEMO&&S.sucursal?.carta_visual_activa===true?S.sucursal:null,CFG.url);
+ if(!hojas.length)return abrirCarta({soloVer:true});
  if(hojas.length===1 && tipo!=='todo')return mostrarImagenMarca(hojas[0]);
  const n=el('div',{class:'burbuja asistente mg-carta-visual'});
  n.append(el('p',{text:'Elegí qué parte de la carta querés consultar.'}),
@@ -616,9 +617,9 @@ function mostrarCartaConfigurada() {
     el('button',{type:'button',class:'boton principal ancho',text:'Ver productos y precios',onclick:()=>abrirCarta({soloVer:true})}));
   lista.append(cuerpo); bajar();
 }
-const tieneCartaConfigurada=()=>!!(S.sucursal?.carta_texto||S.sucursal?.carta_imagen_url);
+const tieneCartaConfigurada=()=>!(cartaMarcaActiva()&&S.sucursal?.carta_visual_activa===true&&S.sucursal?.carta_visual_hojas?.length)&&!!(S.sucursal?.carta_texto||S.sucursal?.carta_imagen_url);
 function abrirOpcionesCarta() {
-  if(cartaMiGustoActiva() && !S.pedido)return mostrarCategoriasMarca();
+  if(cartaMarcaActiva() && !S.pedido)return mostrarCategoriasMarca();
   if (!pilotoCartaVisual()) return abrirCarta({soloVer:true});
   if (S.cerrada || !S.sucursal) return;
   abrirHoja('Nuestra carta',el('div',{class:'cv-eleccion'},
