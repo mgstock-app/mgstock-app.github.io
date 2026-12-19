@@ -43,7 +43,7 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/gestlok-push.js?rev=hq-push-20261125",
     "/stock/munro-daily.js",
     "/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213",
-    "/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche",
+    "/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche-visual",
     "/stock/gestlok-caja-diaria.js?rev=caja-integrada-20261104",
     "/stock/gestlok-creator-support.js?rev=creadora-permisos-20261108",
     "/stock/gestlok-contacto-web.js?rev=contacto-web-20261122",
@@ -90,7 +90,7 @@ export function StockRuntime() {
       if (!visitor) await load("/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213");
       if (!visitor) await load("/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117-pendientes-20261214");
       if (!visitor) await load("/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215");
-      if (!visitor) await load("/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche");
+      if (!visitor) await load("/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche-visual");
       await load("/stock/munro-motos.js?rev=motos-autoguardado-20261113");
       await load("/stock/gestlok-commerce.js");
       if (!visitor) await load("/stock/gestlok-pilot.js?rev=zayro-creadora-operativa-20261108");
