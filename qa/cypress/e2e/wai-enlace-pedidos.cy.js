@@ -66,8 +66,8 @@ describe('WAI · enlace en Ajustes → Bot → Asistente y pedidos',()=>{
   cy.get('.wai-subtab-body .wa-admin-order-link').within(()=>{
    cy.get('input[type=url]').should('have.value','https://example.com/'+name+'-guardado').clear().type('https://example.com/'+name+'-nuevo');
    cy.contains('button','Guardar enlace').click();
-   cy.contains('Guardado para este local.').should('be.visible');
   });
+  cy.contains('.wai-subtab-body [role=status]','Guardado para este local.').should('be.visible');
   cy.contains('.wai-subtabs button','Bienvenida y menús').click();
   cy.contains('.wai-subtabs button','Asistente y pedidos').click();
   cy.get('.wai-subtab-body input[type=url]').should('have.value','https://example.com/'+name+'-nuevo');
