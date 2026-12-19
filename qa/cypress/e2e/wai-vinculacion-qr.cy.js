@@ -46,17 +46,20 @@ describe('WAI · vinculación rápida e independiente de la bandeja',()=>{
  });
  it('actualiza la conexión desde Listado de pedidos aunque una lectura previa esté pendiente',()=>{
   cy.viewport(1280,850);
-  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
+  // El listado solo se habilita tras la primera lectura autorizada. Las lecturas posteriores quedan pendientes.
+  const boardMock=mock.replace("if(name==='gestlok_chat_wai_bandeja'){window.inboxReads++;return", "if(name==='gestlok_chat_wai_bandeja'){window.inboxReads++;if(window.inboxReads===1)return {data:{chats:[],listado_pedidos_habilitado:true}};return");
+  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:boardMock});
   cy.visit('/wai/?local=local-ficticio');
   cy.get('.notice').should('contain','WhatsApp sin señal verificada');
-  cy.contains('button','Listado de pedidos').click();
+  cy.contains('button','Listado de pedidos').should('be.visible').click();
+  cy.window().its('inboxReads',{timeout:8000}).should('eq',2);
   cy.get('.notice [data-refresh-wai-connection]').should('be.visible');
   cy.window().then(win=>{win.delayConnection=true;});
   cy.window().its('finishDelayedConnection',{timeout:3000}).should('be.a','function');
   cy.window().then(win=>{win.delayConnection=false;win.linkState='conectado';});
   cy.get('.notice [data-refresh-wai-connection]').click();
   cy.get('.notice').should('contain','señal de WhatsApp comprobada').and('contain','Estado consultado');
-  cy.window().then(win=>{win.finishDelayedConnection();expect(win.inboxReads).to.eq(1);});
+  cy.window().then(win=>{win.finishDelayedConnection();expect(win.inboxReads).to.eq(2);});
   cy.get('.notice').should('contain','señal de WhatsApp comprobada');
   cy.get('button[aria-label="Vincular WhatsApp"]').click();
   cy.get('.connection-grid [data-refresh-wai-connection]').should('be.visible').click();
