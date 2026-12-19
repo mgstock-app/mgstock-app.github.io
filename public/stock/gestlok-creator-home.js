@@ -1543,12 +1543,26 @@
   function hqPushView(){
     return '<div style="margin:10px 0;padding:10px;border:1px solid #cbd8e2;border-radius:8px"><strong>Avisos de Alex en tu teléfono</strong><p style="font-size:13px">Desde el teléfono, activá las notificaciones. Solo se avisará que hay un informe nuevo; el detalle queda en tu oficina privada.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-ch-hq-push="on" '+(hqPushBusy?'disabled':'')+'>Activar en este dispositivo</button><button type="button" class="btn" data-ch-hq-push="off" '+(hqPushBusy?'disabled':'')+'>Desactivar</button></div><p role="status">'+esc(hqPushMessage)+'</p></div>';
   }
+  // Display persisted sector deliveries without attributing them to Alex or invoking an AI provider.
+  function hqIncomingView(){
+    if(!hqLoaded||!hqRunsLoaded)return '';
+    const tasks=hqOperationalTasks().filter(t=>t.status!=='cancelada');
+    const intake=tasks.filter(t=>t.agent!=='lider').map(t=>({t,r:hqRuns.find(r=>r.task_id===t.id&&(r.state==='review'||r.state==='error'))})).filter(x=>x.r&&(!x.t.parent_task_id||!hqRuns.some(r=>r.task_id===x.t.parent_task_id&&r.state==='review')));
+    const open=tasks.filter(t=>t.agent==='lider'&&t.status==='pendiente'&&t.auto_enabled&&!hqRuns.some(r=>r.task_id===t.id&&r.state==='review'));
+    const waiting=open.flatMap(t=>tasks.filter(q=>q.parent_task_id===t.id&&q.status==='pendiente'&&!hqRuns.some(r=>r.task_id===q.id&&r.state!=='working')));
+    const quota=hqQuota(),latest=hqSupport?.checks?.[0];
+    const status=open.length?(quota?.remaining===0?'Informe de Alex pendiente · cuota interna agotada. Los avisos recibidos siguen visibles.':waiting.length?'Informe de Alex pendiente · '+waiting.length+' sectores sin finalizar.':'Informe de Alex pendiente de evaluación.'):null;
+    return '<section aria-label="Recepción automática de Dirección" style="margin:12px 0;padding:12px;background:white;border:1px solid #dce3eb;border-radius:8px"><h3>Recepción automática de Dirección</h3><p>Informes internos recibidos, pendientes de evaluación de Alex. Este registro no consume IA ni reemplaza su informe ejecutivo.</p>'+
+      (status?'<p role="status">'+esc(status)+'</p>':'')+
+      (latest?'<p><strong>Control técnico registrado:</strong> '+esc(latest.conclusion)+' · '+esc(new Date(latest.checked_at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}))+'</p><p>Solo disponibilidad pública y GitHub; no certifica todos los roles ni sucursales.</p>':'')+
+      (intake.length?intake.map(({t,r})=>'<details style="margin:8px 0;padding:8px;border:1px solid #dce3eb;border-radius:6px"><summary>'+esc((HQ_PEOPLE[t.agent]?.name||t.agent)+' · '+(r.state==='error'?'Error de ejecución':'Informe recibido · sin validar'))+'</summary><p>Contenido original del agente; las afirmaciones necesitan verificación. No es una conclusión de Alex.</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(r.result||'Sin detalle registrado')+'</p></details>').join(''):'<p>Sin entregas sectoriales pendientes de evaluación.</p>')+'</section>';
+  }
   function hqExecutiveInbox(){
     const pending=hqOperationalTasks().filter(t=>t.agent==='lider'&&t.status==='pendiente').map(t=>({t,r:hqRuns.find(r=>r.task_id===t.id&&r.state==='review')})).filter(x=>x.r);
     const hires=hqRuns.filter(r=>r.state==='review'&&r.hire_request&&!r.hire_decision);
     return '<section aria-label="Bandeja ejecutiva de Alex" style="margin:14px 0;padding:14px;border:1px solid #cbd8e2;background:#f3f7fa;border-radius:12px"><header style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>Dirección ejecutiva · Alex</strong><button type="button" class="btn" data-ch-hq-refresh '+(hqBusy||hqAIBusy?'disabled':'')+'>Actualizar bandeja</button></header>'+
       '<p role="status">'+esc(hqRunsError||(hqBusy?'Consultando informes…':!hqLoaded||!hqRunsLoaded?'Informes aún sin consultar':pending.length+' informes para revisar · '+hires.length+' incorporaciones para decidir'))+'</p>'+
-      hqPushView()+pending.sort((a,b)=>Number(hqReportParts(b.r.result).type==='DECISIÓN')-Number(hqReportParts(a.r.result).type==='DECISIÓN')||Number(hqReportParts(b.r.result).priority==='ALTA')-Number(hqReportParts(a.r.result).priority==='ALTA')).map(({t,r})=>hqReportCard(t,r)).join('')+
+      hqIncomingView()+hqPushView()+pending.sort((a,b)=>Number(hqReportParts(b.r.result).type==='DECISIÓN')-Number(hqReportParts(a.r.result).type==='DECISIÓN')||Number(hqReportParts(b.r.result).priority==='ALTA')-Number(hqReportParts(a.r.result).priority==='ALTA')).map(({t,r})=>hqReportCard(t,r)).join('')+
       (hires.length?'<p>Tenés solicitudes de incorporación para revisar en la sección inferior. Aprobar una propuesta no activa un agente.</p>':'')+'</section>';
   }
   function hqHiringView(){
