@@ -14,6 +14,7 @@ function iniciar({editable=true,precargados=[],diasFeriados=[],antesDeGuardar=()
   if(path.includes("/auth/v1/user"))return req.reply(user);
   if(path.includes("/rpc/rm_app_me"))return req.reply({...user,user_id:user.id,display_name:"Gerente ficticio",status:"approved",role:null,gestlok_gerente:{local_ids:["munro"]}});
   if(path.includes("/rpc/rm_app_branch_schedule_links"))return req.reply([]);
+  if(path.includes("/rpc/rm_munro_mensual_planilla_anterior"))return req.reply(tabla("4:00"));
   if(path.includes("/rpc/rm_munro_resumen_mensual")){
    if(!mensual)return req.reply({body:null,statusCode:200});
    if(!req.body?.p_mes)return req.reply({meses:["2026-12-01","2026-11-01"]});
@@ -628,7 +629,12 @@ describe("Staff Munro · resumen mensual privado",()=>{
   cy.get(".mhs-mensual-dias time").should("have.length",1).and("have.attr","datetime","2026-12-01");
   cy.contains("button","Volver a colaboradores").click();
   cy.contains("button","Volver a meses").click();
-  cy.contains("button","noviembre de 2026").should("be.visible");
+  cy.contains("button","noviembre de 2026").click();
+  cy.contains("El total mensual de noviembre no incluye esta planilla anterior.").should("be.visible");
+  cy.contains("button","Ver planilla del 2 al 8 de noviembre").click();
+  cy.get('[aria-label="Planilla archivada del 2 al 8 de noviembre"]').should("contain","4:00");
+  cy.contains("button","Ocultar planilla del 2 al 8 de noviembre").click();
+  cy.get('[aria-label="Planilla archivada del 2 al 8 de noviembre"]').should("not.exist");
  });
  it("no presenta la vista a una cuenta que solo tiene permiso semanal",()=>{
   cy.viewport(1320,900);
