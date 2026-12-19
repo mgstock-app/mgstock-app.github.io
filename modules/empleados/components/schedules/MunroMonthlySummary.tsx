@@ -13,6 +13,7 @@ import "./munro-monthly.css";
 const fechaMes=new Intl.DateTimeFormat("es-AR",{month:"long",year:"numeric",timeZone:"UTC"});
 const nombreMes=(mes:string)=>fechaMes.format(new Date(mes+"T12:00:00Z"));
 const duracion=(min:number)=>formatoHoras(min)+" h";
+const cantidadTurnos=(n:number)=>n+(n===1?" turno":" turnos");
 
 function PlanillaAnterior(){
  const [hoja,setHoja]=useState<HojaArchivada|null|undefined>(undefined);
@@ -54,6 +55,8 @@ export function MunroMonthlySummary({meses}:{meses:string[]}){
  },[mes,intento]);
  const resumen=useMemo(()=>datos?.mes===mes?calcularResumenMensual(datos):[],[datos,mes]);
  const seleccionado=resumen.find(r=>r.id===persona);
+ const porTurno=seleccionado?.modalidad==="turno";
+ const cantidad=porTurno?cantidadTurnos:duracion;
  const abrir=(periodo:string|null)=>{setDatos(null);setError("");setPersona(null);setVerPlanilla(false);setMes(periodo);};
  return <section className="mhs-mensual" aria-label="Resumen mensual privado">
   <header><h2>Resumen mensual</h2><small>Privado · Staff Munro · solo horarios guardados</small></header>
@@ -83,23 +86,25 @@ export function MunroMonthlySummary({meses}:{meses:string[]}){
       </button>)}
     </div>:<article className="mhs-mensual-ficha">
      <h4>{seleccionado.nombre}</h4>
+     {seleccionado.total===null?<p className="mhs-alerta" role="status">Este mes tiene semanas por horas y por turnos. Revisá el detalle: no se suman unidades distintas.</p>:<>
      <dl className="mhs-mensual-totales">
-      <div><dt>Horas trabajadas mensual</dt><dd>{duracion(seleccionado.horas)}</dd></div>
-      <div><dt>OFF mensual (fijo)</dt><dd>{duracion(seleccionado.off)}</dd></div>
-      <div><dt>Feriados (adicional)</dt><dd>{duracion(seleccionado.adicionalFeriado)}</dd></div>
-      <div><dt>Total horas</dt><dd>{duracion(seleccionado.total)}</dd></div>
+      <div><dt>{porTurno?"Turnos trabajados en el mes":"Horas trabajadas mensual"}</dt><dd>{cantidad(porTurno?seleccionado.turnos:seleccionado.horas)}</dd></div>
+      <div><dt>OFF mensual (fijo)</dt><dd>{cantidad(seleccionado.off)}</dd></div>
+      <div><dt>Feriados (adicional)</dt><dd>{cantidad(seleccionado.adicionalFeriado)}</dd></div>
+      <div><dt>{porTurno?"Total turnos":"Total horas"}</dt><dd>{cantidad(seleccionado.total)}</dd></div>
      </dl>
-     <p>Las horas trabajadas incluyen los feriados trabajados. La fila Feriados agrega el adicional una sola vez.</p>
+     <p>{porTurno?"Los turnos trabajados incluyen los feriados trabajados.":"Las horas trabajadas incluyen los feriados trabajados."} La fila Feriados agrega el adicional una sola vez.</p>
+     </>}
      {(seleccionado.pendientes>0||seleccionado.sinPlanilla>0)&&<p className="mhs-alerta">
       <strong>Total parcial.</strong> {seleccionado.pendientes>0&&`Días para revisar: ${seleccionado.pendientes}. `}
       {seleccionado.sinPlanilla>0&&`Semanas sin planilla de este colaborador: ${seleccionado.sinPlanilla}.`}
      </p>}
      <ul className="mhs-mensual-dias" aria-label="Detalle por fecha trabajada">
-      {seleccionado.dias.map(d=><li key={d.fecha}>
+      {seleccionado.dias.map(d=>{const porDia=d.modalidad==="turno",formato=porDia?cantidadTurnos:duracion,trabajado=porDia?d.turnos:d.horas;return <li key={d.fecha}>
        <time dateTime={d.fecha}>{fechaCorta(d.fecha)}</time>
        <span>{d.estado}</span>
-       <span>{d.horas>0?duracion(d.horas):d.revisar?"Por completar":"—"}{d.adicional>0&&` + ${duracion(d.adicional)}`}</span>
-      </li>)}
+       <span>{trabajado>0?formato(trabajado):d.revisar?"Por completar":"—"}{d.adicional>0&&` + ${formato(d.adicional)}`}</span>
+      </li>;})}
      </ul>
     </article>}
   </>}
