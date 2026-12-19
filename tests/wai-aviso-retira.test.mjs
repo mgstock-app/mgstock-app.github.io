@@ -20,9 +20,19 @@ test('Aviso Retira: confirmación, texto del local, solo cliente seleccionado',a
 });
 test('Aviso Retira: bloquea otra sucursal, chat cerrado, sin conexión, borrador y envío incierto',async()=>{
  const {ctx,c,sends,notices}=fixture();
- ctx.sessionLocal.slug='mi-gusto-torcuato';assert.equal(ctx.canSendRetira(c),false);await ctx.sendRetira(c);
+ ctx.sessionLocal.slug='otro-local';assert.equal(ctx.canSendRetira(c),false);await ctx.sendRetira(c);
  ctx.sessionLocal.slug='mi-gusto-munro';c.cerrado_at='hoy';await ctx.sendRetira(c);delete c.cerrado_at;
  ctx.rows[0].estado='sin_senal';await ctx.sendRetira(c);ctx.rows[0].estado='conectado';
  ctx.pendingUnknown.set(c.id,'evt');await ctx.sendRetira(c);ctx.pendingUnknown.clear();
  ctx.textarea.value='borrador';await ctx.sendRetira(c);assert.equal(ctx.textarea.value,'borrador');assert.equal(notices.length,1);assert.equal(sends.length,0);
+});
+
+test('Aviso Retira Torcuato: vista previa de su local, sin reutilizar reseña de Munro',async()=>{
+ const {ctx,c,sends}=fixture();
+ ctx.sessionLocal={slug:'mi-gusto-torcuato',id:'torcuato',nivel:'gestionar'};
+ ctx.rpc=async(name,args)=>{assert.equal(name,'wai_aviso_retira');assert.equal(args.p_sucursal,'torcuato');return 'Mi Gusto Don Torcuato: pedido listo';};
+ ctx.confirmInPanel=async text=>{assert.match(text,/Don Torcuato/);assert.doesNotMatch(text,/CZKKTkNsZpoiEBM/);return true;};
+ await ctx.sendRetira(c);assert.deepEqual(sends,['Mi Gusto Don Torcuato: pedido listo']);
+ ctx.rpc=async()=>{ctx.sessionLocal.id='munro';return 'Aviso viejo';};
+ await ctx.sendRetira(c);assert.equal(sends.length,1);
 });
