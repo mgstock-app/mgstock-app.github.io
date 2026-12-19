@@ -20,7 +20,7 @@ test('only desktop proof claims, QR expires, replay consumed and MFA not bypasse
  assert.match(sql,/grant execute.*to service_role/);assert.match(sql,/enable row level security/);
  const edge=read('supabase/functions/gestlok-qr-login/index.ts');
  assert.match(edge,/auth\.getUser\(token\)/);
- assert.match(edge,/phone\.rpc\("mi_acceso"\)/);
+ assert.match(edge,/phone\.rpc\("gestlok_qr_pilot_access"\)/);
  assert.match(edge,/b\.confirm!==true/);assert.match(edge,/mfa\.listFactors/);
  assert.match(edge,/generateLink/);assert.match(edge,/verifyOtp/);
  assert.match(edge,/s\.user\.id!==u\.id/);

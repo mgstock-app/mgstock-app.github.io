@@ -10,7 +10,7 @@ Deno.serve(async req=>{
  const origin=req.headers.get("origin")||"";
  const url=env("SUPABASE_URL"),key=env("SUPABASE_ANON_KEY");
  // Never allow production credentials to be paired from a test origin (or vice versa).
- const allowed=url.includes("irqeitzbfyerxcrogkyh")?["https://gestlok-prueba.vercel.app","https://gestlok-testing.vercel.app"]:url.includes("vgsepaaewbctjsjcpeta")?["https://gestlok.com.ar","https://www.gestlok.com.ar"]:[];
+ const allowed=url.includes("irqeitzbfyerxcrogkyh")?["https://gestlok-prueba.vercel.app","https://gestlok-testing.vercel.app"]:[];
  const headers={"Content-Type":"application/json","Cache-Control":"no-store","Referrer-Policy":"no-referrer","Vary":"Origin","Access-Control-Allow-Origin":allowed.includes(origin)?origin:"null","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS"};
  const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers});
  if(!allowed.includes(origin))return reply({error:"Origen no autorizado"},403);
@@ -40,8 +40,8 @@ Deno.serve(async req=>{
    const claims=JSON.parse(atob(part.padEnd(Math.ceil(part.length/4)*4,"=")));
    if(!uuid.test(String(claims.session_id||"")))return reply({error:"Sesión no disponible."},401);
    const phone=createClient(url,key,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
-   const access=await phone.rpc("mi_acceso");
-   if(access.error||!access.data?.rol)return reply({error:"Tu cuenta todavía no tiene acceso activo."},403);
+   const access=await phone.rpc("gestlok_qr_pilot_access");
+   if(access.error||access.data!==true)return reply({error:"Tu cuenta todavía no tiene acceso activo."},403);
    args.p_user=user.id;args.p_session=claims.session_id;
    if(b.action==="approve"){
     if(b.confirm!==true||typeof b.code!=="string"||!/^\d{6}$/.test(b.code))return reply({error:"Confirmación requerida."},400);
