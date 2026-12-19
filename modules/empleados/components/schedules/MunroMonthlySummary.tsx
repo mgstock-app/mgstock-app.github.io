@@ -1,0 +1,75 @@
+"use client";
+
+import {useEffect,useMemo,useState} from "react";
+import {ChevronLeft,ChevronRight,Folder} from "lucide-react";
+import {rpc} from "@/features/access/api";
+import {formatoHoras,fechaCorta} from "@/features/schedules/munro-model";
+import {calcularResumenMensual,type DatosMensuales} from "@/features/schedules/munro-monthly";
+import "./munro-monthly.css";
+
+const fechaMes=new Intl.DateTimeFormat("es-AR",{month:"long",year:"numeric",timeZone:"UTC"});
+const nombreMes=(mes:string)=>fechaMes.format(new Date(mes+"T12:00:00Z"));
+const duracion=(min:number)=>formatoHoras(min)+" h";
+
+export function MunroMonthlySummary({meses}:{meses:string[]}){
+ const [mes,setMes]=useState<string|null>(null);
+ const [persona,setPersona]=useState<number|null>(null);
+ const [datos,setDatos]=useState<DatosMensuales|null>(null);
+ const [error,setError]=useState("");
+ const [intento,setIntento]=useState(0);
+ useEffect(()=>{
+  if(!mes)return;
+  let activo=true;
+  void rpc<DatosMensuales>("rm_munro_resumen_mensual",{p_mes:mes}).then(r=>{
+   if(activo)setDatos(r);
+  },()=>{
+   if(activo)setError("No se pudo cargar este mes. Probá de nuevo o volvé a ingresar.");
+  });
+  return()=>{activo=false;};
+ },[mes,intento]);
+ const resumen=useMemo(()=>datos?.mes===mes?calcularResumenMensual(datos):[],[datos,mes]);
+ const seleccionado=resumen.find(r=>r.id===persona);
+ const abrir=(periodo:string|null)=>{setDatos(null);setError("");setPersona(null);setMes(periodo);};
+ return <section className="mhs-mensual" aria-label="Resumen mensual privado">
+  <header><h2>Resumen mensual</h2><small>Privado · Staff Munro · solo horarios guardados</small></header>
+  {!mes&&<div className="mhs-lista-semanas" aria-label="Carpetas por mes">
+   {meses.map(m=><button key={m} type="button" className="mhs-semana-item" onClick={()=>abrir(m)}>
+    <Folder size={18} aria-hidden="true"/><span>{nombreMes(m)}</span><ChevronRight size={18} aria-hidden="true"/>
+   </button>)}
+  </div>}
+  {mes&&<>
+   <button type="button" className="mhs-volver-semanas" onClick={()=>seleccionado?setPersona(null):abrir(null)}>
+    <ChevronLeft size={18} aria-hidden="true"/>{seleccionado?"Volver a colaboradores":"Volver a meses"}
+   </button>
+   <h3>{nombreMes(mes)}</h3>
+   {error?<div role="alert"><p>{error}</p><button type="button" onClick={()=>{setError("");setIntento(i=>i+1);}}>Reintentar</button></div>
+    :datos?.mes!==mes?<p role="status">Cargando horarios del mes…</p>
+    :!seleccionado?<div className="mhs-lista-semanas" aria-label="Carpetas por colaborador">
+      {resumen.length===0&&<p>No hay planillas nativas guardadas para este mes.</p>}
+      {resumen.map(r=><button type="button" key={r.id} className="mhs-semana-item" onClick={()=>setPersona(r.id)}>
+       <Folder size={18} aria-hidden="true"/><span>{r.nombre}</span><ChevronRight size={18} aria-hidden="true"/>
+      </button>)}
+    </div>:<article className="mhs-mensual-ficha">
+     <h4>{seleccionado.nombre}</h4>
+     <dl className="mhs-mensual-totales">
+      <div><dt>Horas trabajadas mensual</dt><dd>{duracion(seleccionado.horas)}</dd></div>
+      <div><dt>OFF mensual (fijo)</dt><dd>{duracion(seleccionado.off)}</dd></div>
+      <div><dt>Feriados (adicional)</dt><dd>{duracion(seleccionado.adicionalFeriado)}</dd></div>
+      <div><dt>Total horas</dt><dd>{duracion(seleccionado.total)}</dd></div>
+     </dl>
+     <p>Las horas trabajadas incluyen los feriados trabajados. La fila Feriados agrega el adicional una sola vez.</p>
+     {(seleccionado.pendientes>0||seleccionado.sinPlanilla>0)&&<p className="mhs-alerta">
+      <strong>Total parcial.</strong> {seleccionado.pendientes>0&&`Días para revisar: ${seleccionado.pendientes}. `}
+      {seleccionado.sinPlanilla>0&&`Semanas sin planilla de este colaborador: ${seleccionado.sinPlanilla}.`}
+     </p>}
+     <ul className="mhs-mensual-dias" aria-label="Detalle por fecha trabajada">
+      {seleccionado.dias.map(d=><li key={d.fecha}>
+       <time dateTime={d.fecha}>{fechaCorta(d.fecha)}</time>
+       <span>{d.estado}</span>
+       <span>{d.horas>0?duracion(d.horas):d.revisar?"Por completar":"—"}{d.adicional>0&&` + ${duracion(d.adicional)}`}</span>
+      </li>)}
+     </ul>
+    </article>}
+  </>}
+ </section>;
+}

@@ -6,6 +6,7 @@ import { acumular, diferencias, reconciliar, prepararGuardado, leerBorradores, e
 import { rpc } from "@/features/access/api";
 import { ScheduleHistory } from "./ScheduleHistory";
 import { MunroEmployeeLinks } from "./MunroEmployeeLinks";
+import { MunroMonthlySummary } from "./MunroMonthlySummary";
 import {
  diasSemana,evaluarDia,franjaSinTrabajoConfirmada,fechaAR,fechaCorta,fechasFeriadoColaborador,feriadoHabilitado,vacacionesHabilitadas,formatoHoras,minutosOffDia,minutosOffSemana,revisarSemana,revisarFranjas,resumenPersona,resumenLiquidacion,semanaActual,semanaPendiente,estadoSemanaSinCerrar,INICIO_CIERRE_OBLIGATORIO,
  sumarDias,type Estado,type Modalidad,type Persona,type Planilla,type Registro,type SemanaHorarios,type CampoHora,
@@ -15,7 +16,7 @@ import "./munro-weekly-polish.css";
 import "./munro-weekly-matrix.css";
 
 type Borrador = Persona & {datos:SemanaHorarios;version:number};
-type Pestaña = "semana"|"resumen";
+type Pestaña = "semana"|"resumen"|"mensual";
 const ESTADOS: readonly Estado[]=["activo","refuerzo","inactivo"];
 const CAMPOS = [
  ["tm_e","Entrada TM"],["tm_s","Salida TM"],["tt_e","Entrada TT"],["tt_s","Salida TT"]
@@ -28,6 +29,17 @@ const limiteFuturo=()=>semanaActual();
 
 export function MunroWeeklySchedule(){
  const {user}=useAuth();
+ const accesoMensualId=user?.user_id;
+ const [accesoMensual,setAccesoMensual]=useState<{id:string;meses:string[]}|null>(null);
+ useEffect(()=>{
+  if(!accesoMensualId)return;
+  let activo=true;
+  void rpc<{meses:string[]}|null>("rm_munro_resumen_mensual",{p_mes:null}).then(x=>{
+   if(activo)setAccesoMensual(x&&Array.isArray(x.meses)?{id:accesoMensualId,meses:x.meses}:null);
+  },()=>{if(activo)setAccesoMensual(null);});
+  return()=>{activo=false;};
+ },[accesoMensualId]);
+ const carpetasMensuales=accesoMensual?.id===accesoMensualId?accesoMensual?.meses:undefined;
  const [semana,setSemana]=useState(()=>semanaActual());
  const [planilla,setPlanilla]=useState<Planilla|null>(null);
  const [filas,setFilas]=useState<Borrador[]>([]);
@@ -716,10 +728,13 @@ export function MunroWeeklySchedule(){
      {([["semana","Semana actual"],["resumen","Resumen semanal"]] as const)
        .map(([id,label])=><button key={id} type="button" aria-current={pestana===id?"page":undefined}
          onClick={()=>{if(id==="semana"&&!seleccionarSemana(semanaActual()))return;setPestana(id);setResumenDetalle(false);}}>{label}</button>)}
+     {carpetasMensuales&&<button type="button" aria-current={pestana==="mensual"?"page":undefined}
+       onClick={()=>{setResumenDetalle(false);setPestana("mensual");}}>Resumen mensual</button>}
    </nav>
-   {(!avisoManual||!(pestana==="semana"||resumenDetalle))&&estadoGuardado()}
-    {cargando&&<p role="status">Cargando Horarios de Munro…</p>}
-   {!cargando&&planilla&&<>
+   {pestana==="mensual"&&carpetasMensuales&&<MunroMonthlySummary key={accesoMensualId} meses={carpetasMensuales}/>}
+   {pestana!=="mensual"&&(!avisoManual||!(pestana==="semana"||resumenDetalle))&&estadoGuardado()}
+    {pestana!=="mensual"&&cargando&&<p role="status">Cargando Horarios de Munro…</p>}
+   {pestana!=="mensual"&&!cargando&&planilla&&<>
      {(pestana==="semana"||resumenDetalle)&&<div className="mhs-toolbar">
        <div className="mhs-semana">
          {pestana==="semana"&&<button type="button" aria-label="Semana anterior" onClick={()=>seleccionarSemana(sumarDias(semana,-7))}><ChevronLeft size={18}/></button>}
