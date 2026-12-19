@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const js=readFileSync('public/chat/wai/wai.js','utf8');
-function fixture(){
+function fixture(sessionLocal={slug:'mi-gusto-munro',id:'munro',nivel:'gestionar'}){
  const calls=[];let retry=false;
- const ctx={generation:1,destroyed:false,sessionLocal:{slug:'mi-gusto-munro',id:'munro'},drawerKind:'nuevo_chat',
+ const ctx={generation:1,destroyed:false,sessionLocal,drawerKind:'nuevo_chat',
   rows:[{estado:'conectado'}],refreshPromise:null,chats:[{id:'chat'}],search:{value:'x'},showArchived:true,
   node:(tag,attrs,...children)=>({tag,attrs,children,value:'',checked:false,isConnected:true}),
   crypto:{randomUUID:()=> 'same-uuid'},confirmInPanel:async()=>true,rpc:async(name,args)=>{calls.push({name,args});if(retry)throw Error('timeout');return {registrado:true,hilo:'chat'};},
@@ -33,6 +33,13 @@ test('Nuevo chat: reintento incierto conserva evento y destinatario',async()=>{
  assert.equal(f.calls.length,2);assert.deepEqual(f.calls[0].args,f.calls[1].args);
 });
 test('Nuevo chat: no disponible en otros locales',()=>{
- const f=fixture();f.ctx.sessionLocal.slug='mi-gusto-torcuato';f.ctx.renderNewChat(f.host);
+ const f=fixture();f.ctx.sessionLocal.slug='otro-local';f.ctx.renderNewChat(f.host);
  assert.equal(f.host.form.tag,'p');assert.match(f.host.form.children[0],/Munro/);
+});
+
+test('Nuevo chat Torcuato conserva consentimiento y usa su sucursal',async()=>{
+ const f=fixture({slug:'mi-gusto-torcuato',id:'torcuato',nivel:'gestionar'});
+ f.tel.value='+12025550123';f.msg.value='QA';await f.send();assert.equal(f.calls.length,0);
+ f.consent.checked=true;await f.send();assert.equal(f.calls[0].args.p_sucursal,'torcuato');
+ assert.equal(f.calls[0].args.p_consentimiento,true);
 });
