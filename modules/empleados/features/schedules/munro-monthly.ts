@@ -31,7 +31,7 @@ export function calcularResumenMensual({mes,hoy,filas}:DatosMensuales):ResumenMe
    p.dias.set(fecha,{fecha,modalidad,horas,turnos,adicional,estado,revisar:pendiente});
   }
  }
- return [...grupos.entries()].map(([id,p])=>{
+ return [...grupos.entries()].map(([id,p]):ResumenMensual=>{
   const dias=[...p.dias.values()].sort((a,b)=>a.fecha.localeCompare(b.fecha));
   const horas=dias.reduce((t,d)=>t+d.horas,0);
   const turnos=dias.reduce((t,d)=>t+d.turnos,0);
