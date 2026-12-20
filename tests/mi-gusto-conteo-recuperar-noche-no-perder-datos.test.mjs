@@ -7,11 +7,13 @@ const main=fs.readFileSync(new URL('../public/stock/mi-gusto-conteo.js',import.m
 const morning=fs.readFileSync(new URL('../public/stock/mi-gusto-conteo-morning.js',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const clone=x=>JSON.parse(JSON.stringify(x));
-const arDay=()=>{
- const items=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- const get=k=>items.find(x=>x.type===k)?.value;
- return [get('year'),get('month'),get('day')].join('-');
-};
+// 00:30 en Argentina todavía pertenece al día operativo anterior (corte 02:00).
+const fechaFija = Date.parse('2026-12-20T03:30:00Z');
+class RelojConteo extends Date {
+ constructor(...args){super(...(args.length?args:[fechaFija]));}
+ static now(){return fechaFija;}
+}
+const arDay=()=> '2026-12-19';
 function harness({changeMorningOnServer=false}={}){
  const today=arDay(),prior=new Date(today+'T12:00:00Z');
  prior.setUTCDate(prior.getUTCDate()-1);
@@ -48,7 +50,7 @@ function harness({changeMorningOnServer=false}={}){
    throw Error('RPC inesperado '+name);
   }}
  };
- const context={window,document,navigator:{onLine:true},Date,Intl,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console,setTimeout,clearTimeout};
+ const context={window,document,navigator:{onLine:true},Date:RelojConteo,Intl,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console,setTimeout,clearTimeout};
  vm.runInNewContext(morning,context);
  vm.runInNewContext(main,context);
  const mod=window.GestLokMunroConteo;
