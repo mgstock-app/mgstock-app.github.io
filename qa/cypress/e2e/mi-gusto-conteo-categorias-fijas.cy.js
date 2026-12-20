@@ -33,8 +33,17 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
  for(const [local,width] of [['munro',375],['torcuato',420],['munro',768],['torcuato',1280],['torcuato',320]]){
   it(local+' · '+width+'px: plegado, scroll, fechas alineadas y reapertura sin guardar datos',()=>{
    entrar(local,width);
-   if(width<350)cy.get('[data-gcm-category-toggle]').click();
-   if(width>=350){
+   const mobile=width<=640;
+   if(mobile){
+    cy.get('.gcm-category-nav').should('not.be.visible');
+    cy.get('.gcm-count-main').should($main=>{
+     const layout=$main[0].closest('.gcm-count-layout');
+     expect(box($main).width).to.be.closeTo(layout.getBoundingClientRect().width,2);
+    });
+    cy.get('.gcm-mode-nav [data-gcm-category-toggle]').should('have.attr','aria-expanded','false').click();
+    cy.get('.gcm-category-nav').should('be.visible').and('have.css','position','fixed');
+   }
+   if(!mobile){
     cy.scrollTo(0,850,{duration:0});
     cy.get('.gcm-category-nav').should($nav=>{
      const r=box($nav),doc=$nav[0].ownerDocument;
@@ -88,6 +97,7 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    cy.get('.gcm-category-nav').should('be.visible').then($nav=>{expect(box($nav).bottom).to.be.greaterThan(134);expect(box($nav).top).to.be.lessThan(788);});
    cy.window().then(win=>expect(win.scrollY).to.be.at.least(before-200));
    cy.get('[data-gcm-nav-section="SALSAS"]').click();
+   if(mobile){cy.get('.gcm-category-nav').should('not.be.visible');cy.get('[data-gcm-category-toggle]').should('have.attr','aria-expanded','false');}
    cy.get('[data-gcm-section="SALSAS"]').should($s=>{
     expect($s[0].hasAttribute('open')).to.eq(true);
     const bottom=$s[0].ownerDocument.querySelector('.gcm-expiry-ruler').getBoundingClientRect().bottom;

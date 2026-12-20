@@ -137,13 +137,11 @@ test('Corrección 16/11: fechas aparecen una sola vez; el encabezado repetido qu
  assert.match(html,/<colgroup><col class="gcm-col-product">/);
  assert.match(css,/table\.gcm-count-data-table\{\s*table-layout:fixed!important/);
 });
-test('Categorías quedan apiladas en lateral izquierdo también en tablet vertical',()=>{
- assert.match(css,/@media \(min-width:350px\) and \(max-width:640px\)\{/);
- assert.match(css,/\.gcm-count-screen \.gcm-count-layout\{\s*display:grid!important/);
- assert.match(css,/grid-template-columns:clamp\(104px,24vw,140px\) minmax\(0,1fr\)!important/);
- assert.match(css,/\.gcm-count-screen \.gcm-category-toggle\{display:none!important\}/);
- assert.match(css,/\.gcm-count-screen \.gcm-category-nav\{\s*display:block!important;\s*position:sticky!important/);
- assert.match(css,/\.gcm-count-screen \.gcm-category-nav-items\{\s*flex-direction:column!important/);
+test('En teléfonos las categorías se abren sin reservar una columna de la planilla',()=>{
+ assert.match(css,/@media\(max-width:640px\)\{[\s\S]*?\.gcm-count-screen \.gcm-count-layout\{display:block;position:relative\}/);
+ assert.match(css,/\.gcm-category-nav\{\s*display:none;position:fixed;/);
+ assert.match(css,/\.gcm-count-screen\.is-category-nav-open \.gcm-category-nav\{display:block\}/);
+ assert.match(css,/@media screen and \(min-width:641px\)\{\s*\.gcm-count-screen\.is-category-nav-pinned/);
 });
 for(const local of ['munro','torcuato']){
  test('Decomiso '+local+': checkbox guarda y muestra columna amarilla accesible al comienzo de cada fila',async()=>{
@@ -261,7 +259,7 @@ test('El salto a una categoría usa el margen del encabezado de vencimientos tam
 for(const local of ['munro','torcuato']){
  test('Conteo '+local+': ancla lateral y acceso plegado al desplazarse dentro de un contenedor y al reabrir',async()=>{
   const a=mount(local);a.mod.view();await tick();
-  a.window.innerWidth=420;
+  a.window.innerWidth=768;
   let modeTop=220,categoryTop=520,jumps=0;
   const classes=new Set(),props=new Map();
   const toggle={innerHTML:'',setAttribute:()=>{},focus:()=>{}};
