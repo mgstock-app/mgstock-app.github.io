@@ -1482,6 +1482,11 @@ function openDrawer(kind,section=''){
 // First contact is a single explicitly authorized transactional message.
 const normalizeNewChatNumber=value=>{const n=String(value||'').trim().replace(/[\s()-]/g,'');return /^\+[1-9]\d{7,14}$/.test(n)&&String(value||'').length<=40?n:null;};
 const newChatOnline=()=>rows.some(r=>r.habilitada!==false&&r.estado==='conectado');
+function newChatContactDigits(value){
+ const raw=String(value||'').trim().replace(/[\s()+.\-]/g,'');
+ if(!/^\d{8,15}$/.test(raw))return '';
+ return /^549\d{10}$/.test(raw)?'54'+raw.slice(3):raw;
+}
 function renderNewChat(host){
  if(!['gestionar','configurar'].includes(sessionLocal?.nivel)){host.replaceChildren(node('p',{class:'hint'},'No tenés permiso para iniciar un chat en este local.'));return;}
  const mine=generation,local=sessionLocal.id;
@@ -1490,9 +1495,41 @@ function renderNewChat(host){
  const consent=node('input',{type:'checkbox',required:true,'aria-label':'El contacto autorizó este mensaje'});
  const status=node('p',{class:'hint',role:'status','aria-live':'polite'});
  const submit=node('button',{type:'submit',class:'btn primary'},'Enviar primer mensaje');
- let busy=false,pending=null;
+ let busy=false,pending=null,preparing=false;
  const alive=()=>mine===generation&&!destroyed&&sessionLocal?.id===local&&drawerKind==='nuevo_chat'&&form.isConnected;
- const form=node('form',{class:'connection-card',onsubmit:async e=>{
+ const retira=button('Aviso Retira',async()=>{
+  if(!alive()||busy||pending||preparing)return;
+  if(msg.value.trim()){status.textContent='Borrá el borrador antes de cargar el Aviso Retira.';return;}
+  preparing=true;retira.disabled=true;
+  try{
+   const aviso=sessionLocal.slug==='mi-gusto-munro'?RETIRA_MUNRO_TEXT:await rpc('wai_aviso_retira',{p_sucursal:local});
+   if(!alive()||busy||pending||msg.value.trim())return;
+   if(typeof aviso!=='string'||!aviso.trim()||aviso.length>1000)throw Error('Aviso no disponible');
+   msg.value=aviso;status.textContent='Aviso cargado. Revisalo antes de enviar.';msg.focus();
+  }catch{if(alive())status.textContent='No se pudo cargar el Aviso Retira de este local.';}
+  finally{preparing=false;retira.disabled=false;}
+ },'btn');
+ const publicidad=button('Publicidad',async()=>{
+  if(!alive()||busy||pending||preparing)return;
+  const numero=normalizeNewChatNumber(tel.value);
+  if(!numero){status.textContent='Ingresá el número completo para buscar su conversación.';tel.focus();return;}
+  if(msg.value.trim()||consent.checked){status.textContent='Para abrir otro chat, primero borrá el borrador y quitá la autorización marcada.';return;}
+  preparing=true;publicidad.disabled=true;status.textContent='Buscando la conversación…';
+  try{
+   if(refreshPromise)await refreshPromise;
+   await refresh();
+   if(!alive()||busy||pending||normalizeNewChatNumber(tel.value)!==numero||msg.value.trim()||consent.checked)return;
+   const target=newChatContactDigits(numero);
+   const matches=chats.filter(c=>[c.numero,c.cliente].some(v=>newChatContactDigits(v)===target));
+   if(matches.length!==1){
+    status.textContent='Para enviar publicidad, abrí una conversación existente con un contacto autorizado. No se envió nada.';return;
+   }
+   const chat=matches[0];search.value='';showArchived=chat.visibilidad==='archivada';closeDrawer();selection(chat.id);
+   orderMessage('Revisá si el contacto está habilitado y usá el botón Publicidad de esta conversación.');
+  }catch{if(alive())status.textContent='No se pudo abrir la conversación. No se envió nada.';}
+  finally{preparing=false;publicidad.disabled=false;}
+ },'btn');
+ const form=node('form',{class:'connection-card wai-new-chat-form',onsubmit:async e=>{
   e.preventDefault();if(busy||!alive())return;
   if(!pending){
    const number=normalizeNewChatNumber(tel.value),text=msg.value.trim();
@@ -1520,8 +1557,11 @@ function renderNewChat(host){
    else{submit.textContent='Consultar / reintentar registro';status.textContent='No se confirmó el registro. Reintentá la misma solicitud; no se duplicará el mensaje.';}
    submit.disabled=false;
   }finally{busy=false;}
- }},node('label',{},'Número de WhatsApp (formato internacional)',tel),node('label',{},'Primer mensaje',msg),
- node('label',{},consent,' El contacto autorizó recibir este mensaje.'),node('p',{class:'hint'},'Después del primer mensaje, esperá la respuesta del contacto para continuar desde WAI.'),submit,status);
+ }},node('label',{class:'wai-new-chat-field'},'Número de WhatsApp (formato internacional)',tel),
+ node('div',{class:'wai-new-chat-actions',role:'group','aria-label':'Accesos para el mensaje'},retira,publicidad),
+ node('label',{class:'wai-new-chat-field'},'Primer mensaje',msg),
+ node('label',{class:'wai-new-chat-consent'},consent,' El contacto autorizó recibir este mensaje.'),
+ node('p',{class:'hint'},'Después del primer mensaje, esperá la respuesta del contacto para continuar desde WAI.'),submit,status);
  host.replaceChildren(form);
 }
 /* Editor del bot: exclusivo de administración. Cada local controla todos sus menús;
