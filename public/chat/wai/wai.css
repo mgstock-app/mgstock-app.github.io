@@ -490,3 +490,14 @@ html.wai-install-on .overlay{bottom:var(--wai-install-h,0px)}
 
 /* Confirmación de la publicidad vigente (solo tras aceptar todos sus mensajes). */
 .wai-publicidad-direct.wai-publicidad-enviada:disabled{color:#27764c;border-color:#a4ceaf;background:#eaf7ee;opacity:1;font-weight:700}
+
+/* Nuevo chat: los dos accesos y el formulario caben en el ancho móvil. */
+.wai-new-chat-form,.wai-new-chat-field{display:grid;gap:8px}
+.wai-new-chat-form{gap:14px}
+.wai-new-chat-form .hint{margin:0}
+.wai-new-chat-form .btn.primary{justify-self:start}
+.wai-new-chat-field input,.wai-new-chat-field textarea{box-sizing:border-box;width:100%;max-width:100%;min-width:0;padding:10px 12px;border:1px solid #cadce5;border-radius:9px;font:inherit;color:inherit}
+.wai-new-chat-field textarea{resize:vertical}
+.wai-new-chat-consent{display:flex;align-items:flex-start;gap:8px}
+.wai-new-chat-consent input{flex:none;margin-top:5px}
+.wai-new-chat-actions{display:flex;flex-wrap:wrap;gap:8px}
