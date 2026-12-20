@@ -59,6 +59,54 @@ test("No suma horas y turnos si la modalidad cambió dentro del mes",()=>{
  ]});
  assert.equal(r.modalidad,"mixta");assert.equal(r.total,null);assert.equal(r.dias.at(-1).modalidad,"hora");
 });
+
+test("Historial anterior al OK obligatorio conserva turnos completos y distingue días sin registro",()=>{
+ const dias={
+  "2026-11-30":{tt_e:"19:00",tt_s:"23:00"},
+  "2026-12-01":{tm_e:"10:00",tm_s:"14:00"},
+  "2026-12-02":{},
+  "2026-12-03":{descanso:"off"},
+  "2026-12-04":{descanso:"medio_off",tt_e:"19:00",tt_s:"23:00"},
+  "2026-12-05":{tm_e:"10:00",tt_no_trabaja:true},
+  "2026-12-06":{tm_e:"10:00",tm_s:"14:00",tm_no_trabaja:true}
+ };
+ for(const cerrada of [true,false]){
+  for(const modalidad of ["hora","turno"]){
+   const [r]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-06",filas:[{...boundary,cerrada,modalidad,dias,feriados:[]}]});
+   assert.equal(r.pendientes,2);
+   assert.deepEqual(r.dias.map(d=>d.estado),["Trabajado","Sin turno registrado","OFF","Medio OFF","Pendiente","Pendiente"]);
+   assert.equal(r.turnos,2);
+   assert.equal(r.horas,480);
+   assert.equal(r.total,modalidad==="turno"?6:1560);
+  }
+ }
+});
+test("Desde el OK obligatorio solo marca pendientes los datos realmente incompletos o sin verificar",()=>{
+ const semana="2026-12-07",dias={
+  "2026-12-07":{tt_e:"19:00",tt_s:"23:00",tm_no_trabaja:true},
+  "2026-12-08":{tm_e:"10:00",tm_s:"14:00",tt_no_trabaja:true,feriado:true},
+  "2026-12-09":{descanso:"ausente",ausencia_observacion:"QA"},
+  "2026-12-10":{vacaciones_dia:true},
+  "2026-12-11":{tm_no_trabaja:true,tt_no_trabaja:true},
+  "2026-12-12":{tt_e:"19:00",tt_s:"23:00"},
+  "2026-12-13":{tm_e:"10:00",tt_no_trabaja:true}
+ };
+ for(const cerrada of [true,false]){
+  for(const modalidad of ["hora","turno"]){
+   const fila={...boundary,semana,cerrada,modalidad,dias,feriados:[]};
+   const [r]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-13",filas:[fila]});
+   assert.deepEqual(r.dias.map(d=>d.estado),["Trabajado","Feriado trabajado","Ausente","Vacaciones","No trabaja","Pendiente","Pendiente"]);
+   assert.equal(r.pendientes,2);
+   assert.equal(r.turnos,3);
+   assert.equal(r.horas,720);
+   assert.equal(r.total,modalidad==="turno"?8:2040);
+   const [hastaHoy]=calcularResumenMensual({mes:"2026-12-01",hoy:"2026-12-11",filas:[fila]});
+   assert.equal(hastaHoy.pendientes,0);
+   assert.equal(hastaHoy.dias.length,5);
+  }
+ }
+});
+
 test("RPC privada prefiere el cierre, corta fechas y rechaza otros perfiles",async()=>{
  const db=new PGlite();
  try{

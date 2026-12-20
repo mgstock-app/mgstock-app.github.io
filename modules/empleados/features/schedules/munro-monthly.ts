@@ -1,4 +1,4 @@
-import {diasSemana,evaluarDia,revisarFranjas,type DiaHorarios,type Modalidad} from "./munro-model";
+import {diasSemana,evaluarDia,revisarFranjas,INICIO_CIERRE_OBLIGATORIO,type DiaHorarios,type Modalidad} from "./munro-model";
 export const OFF_MENSUAL_MINUTOS=18*60;
 export const OFF_MENSUAL_TURNOS=4;
 export type FilaMensual={id:number;nombre:string;modalidad?:Modalidad;semana:string;cerrada:boolean;inactivo_desde:string|null;dias:Record<string,DiaHorarios>;feriados:string[];feriados_habilitados:boolean|null};
@@ -23,11 +23,17 @@ export function calcularResumenMensual({mes,hoy,filas}:DatosMensuales):ResumenMe
    p.modalidades.add(modalidad);
    const d=f.dias[fecha]||{};
    const {horas,turnos,errores}=evaluarDia(d,true);
-   const pendiente=errores.length>0||revisarFranjas(d).some(t=>t.estado!=="ok"&&t.estado!=="completo");
+   const franjas=revisarFranjas(d);
+   // Las planillas históricas no exigían OK para los turnos vacíos. No pedir
+   // confirmaciones retroactivas ni inventar trabajo; los horarios inválidos
+   // o incompletos siempre se revisan, incluso si la semana está cerrada.
+   const exigeOK=f.semana>=INICIO_CIERRE_OBLIGATORIO;
+   const sinConfirmar=franjas.some(t=>t.estado==="sin cargar");
+   const pendiente=errores.length>0||(exigeOK&&sinConfirmar);
    const feriado=f.feriados_habilitados===false?false:f.feriados_habilitados===true
     ?d.feriado===true:d.feriado===true||(d.feriado!==false&&f.feriados.includes(fecha));
    const adicional=feriado?(modalidad==="turno"?turnos:horas):0;
-   const estado=pendiente?"Pendiente":adicional>0?"Feriado trabajado":horas>0?"Trabajado":d.vacaciones_dia?"Vacaciones":d.descanso==="off"?"OFF":"No trabaja";
+   const estado=pendiente?"Pendiente":adicional>0?"Feriado trabajado":d.descanso==="ausente"?"Ausente":d.vacaciones_dia?"Vacaciones":d.descanso==="off"?"OFF":d.descanso==="medio_off"&&turnos>0?"Medio OFF":turnos>0?"Trabajado":sinConfirmar?"Sin turno registrado":"No trabaja";
    p.dias.set(fecha,{fecha,modalidad,horas,turnos,adicional,estado,revisar:pendiente});
   }
  }
