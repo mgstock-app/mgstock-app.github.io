@@ -8,11 +8,16 @@ function fixture(sessionLocal={slug:'mi-gusto-munro',id:'munro',nivel:'gestionar
  const ctx={generation:1,destroyed:false,sessionLocal,drawerKind:'nuevo_chat',
   rows:[{estado:'conectado'}],refreshPromise:null,chats:[{id:'chat'}],search:{value:'x'},showArchived:true,
   node:(tag,attrs,...children)=>({tag,attrs,children,value:'',checked:false,isConnected:true}),
+  button:(label,onclick,className)=>ctx.node('button',{type:'button',onclick,class:className},label),
   crypto:{randomUUID:()=> 'same-uuid'},confirmInPanel:async()=>true,rpc:async(name,args)=>{calls.push({name,args});if(retry)throw Error('timeout');return {registrado:true,hilo:'chat'};},
   refresh:async()=>true,closeDrawer(){ctx.closed=true;},selection(id){ctx.selected=id;}};
  vm.createContext(ctx);vm.runInContext(js.slice(js.indexOf('const normalizeNewChatNumber='),js.indexOf('/* Editor del bot:')),ctx);
  const host={replaceChildren(form){this.form=form;}};ctx.renderNewChat(host);
- const form=host.form;const tel=form.children[0].children[1],msg=form.children[1].children[1],consent=form.children[2].children[0],submit=form.children[4],status=form.children[5];
+ const form=host.form;
+ const flat=x=>[x,...(x?.children||[]).flatMap(flat)];
+ const fields=flat(form).filter(x=>x?.attrs);
+ const withAttr=(k,v)=>fields.find(x=>x.attrs[k]===v);
+ const tel=withAttr('type','tel'),msg=withAttr('aria-label','Primer mensaje'),consent=withAttr('type','checkbox'),submit=withAttr('type','submit'),status=withAttr('role','status');
  const send=()=>form.attrs.onsubmit({preventDefault(){}});
  return {ctx,calls,host,tel,msg,consent,submit,status,send,timeout(){retry=true;},success(){retry=false;}};
 }
