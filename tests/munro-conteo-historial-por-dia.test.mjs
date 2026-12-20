@@ -6,11 +6,13 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../public/stock/mi-gusto-conteo.js',import.meta.url),'utf8');
 const sql=fs.readFileSync(new URL('../supabase/migrations/20261114232500_munro_historial_por_dia.sql',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-const date=()=>{
- const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- const v=k=>parts.find(x=>x.type===k).value;
- return v('year')+'-'+v('month')+'-'+v('day');
-};
+// 00:30 en Argentina todavía pertenece al día operativo anterior (corte 02:00).
+const fechaFija = Date.parse('2026-12-20T03:30:00Z');
+class RelojConteo extends Date {
+ constructor(...args){super(...(args.length?args:[fechaFija]));}
+ static now(){return fechaFija;}
+}
+const date=()=> '2026-12-19';
 const yesterday=today=>{
  const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);
 };
@@ -25,7 +27,7 @@ function app(role='dueno',local='munro'){
    const canvas={width:0,height:0,getContext:()=>canvasContext,toDataURL:type=>{assert.equal(type,'image/png');return 'data:image/png;base64,AAAA';}};
    canvases.push(canvas);return canvas;
   }};
- vm.runInNewContext(source,{window,document,navigator:{onLine:true},Intl,Date,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
+ vm.runInNewContext(source,{window,document,navigator:{onLine:true},Intl,Date:RelojConteo,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
  const today=date(),older=yesterday(today);
  const products=[{id:'p1',name:'AC',section:'EMPANADAS',units_per_chapa:30,active:true,position:101},
                  {id:'p2',name:'MT',section:'EMPANADAS',units_per_chapa:27,active:true,position:102}];
@@ -360,7 +362,7 @@ function sequentialHarness({mismatch=false,finalizeFails=false,allClosed=false}=
   GestLokConteoMorning:{clear(){},row(){return {different:false};},panel(){return ''},schedule(){},
    async load(){return {baseline_ready:true,rows:[]};}}};
  const document={addEventListener:(name,fn)=>events.set(name,fn),querySelector:()=>null};
- vm.runInNewContext(source,{window,document,navigator:{onLine:true},Intl,Date,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
+ vm.runInNewContext(source,{window,document,navigator:{onLine:true},Intl,Date:RelojConteo,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
  const today=date(),tomorrow=window.GestLokMunroConteo._test.plusDays(today,1);
  const item=(day,shift)=>({day,shift,status:allClosed?'finalizado':'borrador',responsable:'Cami',
   data:{p1:{v1:{chapas:0,sueltas:0,qty:3}}},decomiso:{},decomiso_visible:false,
@@ -400,7 +402,7 @@ function sequentialHarness({mismatch=false,finalizeFails=false,allClosed=false}=
 
 test('la secuencia es mañana entrada → mañana salida → noche salida → día siguiente',()=>{
  const win={};const doc={addEventListener:()=>{}};
- vm.runInNewContext(source,{window:win,document:doc,navigator:{onLine:true},Intl,Date,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
+ vm.runInNewContext(source,{window:win,document:doc,navigator:{onLine:true},Intl,Date:RelojConteo,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
  const seq=win.GestLokMunroConteo._test.nextTurn,today='2026-11-15';
  const a=seq(today,'manana_entrada'),b=seq(a.day,a.shift),c=seq(b.day,b.shift);
  assert.equal(a.shift,'manana_salida');assert.equal(a.day,today);
@@ -580,7 +582,7 @@ test('excepción 14/11: solo cambia la etiqueta a Noche salida y conserva turno/
  assert.equal(m.calls.filter(x=>/gestlok_munro_conteo_set_|gestlok_munro_conteo_finalize/.test(x.name)).length,0);
 });
 test('desde el 15/11 el historial sigue mostrando los tres turnos habituales',()=>{
- const win={};vm.runInNewContext(source,{window:win,document:{addEventListener:()=>{}},navigator:{onLine:true},Intl,Date,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
+ const win={};vm.runInNewContext(source,{window:win,document:{addEventListener:()=>{}},navigator:{onLine:true},Intl,Date:RelojConteo,Promise,Set,Map,Math,Array,Object,Number,String,JSON,console});
  for(const s of ['manana_entrada','manana_salida','noche_salida']){
   const title=win.GestLokMunroConteo._test.historyShiftLabel({day:'2026-11-15',shift:s});
   assert.ok(title&&title.includes(' · '));
