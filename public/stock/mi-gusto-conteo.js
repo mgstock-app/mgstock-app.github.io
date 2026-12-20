@@ -889,7 +889,7 @@ function updateCategoryDock(root){
  root.classList.toggle('is-category-mode-pinned',mode.top<=top);
  const slot=categorySlot.getBoundingClientRect();
  px('--gcm-category-left',slot.left);px('--gcm-category-width',slot.width);
- root.classList.toggle('is-category-nav-pinned',screenWidth>=350&&!categoriasPlegadas&&slot.width>0&&slot.top<=rulerTop);
+ root.classList.toggle('is-category-nav-pinned',screenWidth>=641&&!categoriasPlegadas&&slot.width>0&&slot.top<=rulerTop);
 }
 function updateCategoryFromScroll(){
  const root=document.querySelector?.('.gcm-count-screen');
@@ -1416,6 +1416,7 @@ document.addEventListener('click',async e=>{
   if(toggle){toggle.setAttribute('aria-expanded','false');
    toggle.setAttribute('aria-label','Mostrar categorías');
    toggle.innerHTML='Categorías <span class="gcm-category-chevron" aria-hidden="true">▸</span>';}
+  if(toggle&&(window.innerWidth||1024)<=640)toggle.focus?.({preventScroll:true});
   target.scrollIntoView?.({behavior:'smooth',block:'start'});
   return;
  }
