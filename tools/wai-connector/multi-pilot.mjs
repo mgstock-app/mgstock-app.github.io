@@ -8,12 +8,15 @@ const isLid=jid=>/^\d{1,20}(?::\d+)?@(?:lid|hosted\.lid)$/.test(jid||'');
 const usable=g=>g&&typeof g.id==='string'&&phoneKey(g.tester)&&Number.isFinite(Date.parse(g.vence_at))&&Number.isFinite(Date.parse(g.creado_at));
 export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
  const children=new Map(),admissions=new Map(),humanNotices=new Map();
+ // Preserve immediate event-driven work; reduce redundant polling when verified and idle.
+ const idleSweepMs=12000,idlePendingMs=5000;
+ let lastPendingOk=null;
  let inFlight=0,epoch=0,working=false,checkingPending=false,pendingRetryAt=0,open=initialOpen===true,lastRevision=initialRevision,sequence=0;
  function add(g,admitted=false){
   if(!usable(g))return null;
   const old=children.get(g.id);
   if(old){if(phoneKey(old.grant.tester)!==phoneKey(g.tester)){children.delete(g.id);old.worker.reset();}else{old.grant=g;return old;}}
-  const entry={grant:g,worker:null,added:admitted?++sequence:0};
+  const entry={grant:g,worker:null,lastTick:null,added:admitted?++sequence:0};
   const localRpc=(name,args)=>{
    if(args.p_piloto&&args.p_piloto!==g.id)return Promise.resolve(null);
    if(name!=='gestlok_chat_wai_piloto_motor'&&name!=='gestlok_chat_wai_recibir_imagen')return Promise.resolve(null);
@@ -142,14 +145,18 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
  async function contacts(events){if(active())await Promise.allSettled([...children.values()].map(c=>c.worker.contacts(events)));}
  async function tick(revision){
   if(!active()||working)return;
-  working=true;const mine=epoch,snapshot=sequence;lastRevision=revision;
+  working=true;const mine=epoch,snapshot=sequence,revisionChanged=lastRevision!==revision;lastRevision=revision;
+  if(revisionChanged)lastPendingOk=null;
   try{
    const result=await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:true});
    if(!active()||mine!==epoch||!Array.isArray(result?.ensayos))return false;
    open=result.recepcion_entrante===true;
    reconcile(result.ensayos,snapshot);
-   const batch=[...children.values()];let i=0;
-   await Promise.allSettled(Array.from({length:Math.min(batch.length,8)},async()=>{while(i<batch.length&&active()&&mine===epoch)await batch[i++].worker.tick(revision);}));
+   // A fresh, valid outbox signal permits skipping idle workers only. New or busy
+   // workers, changed revisions and legacy/failed signals keep the normal cadence.
+   const canSkipIdle=opts.immediate===true&&lastPendingOk!==null&&now()-lastPendingOk<idleSweepMs&&!revisionChanged;
+   const batch=[...children.values()].filter(c=>!canSkipIdle||c.lastTick===null||c.worker.idle?.()!==true||now()-c.lastTick>=idleSweepMs);let i=0;
+   await Promise.allSettled(Array.from({length:Math.min(batch.length,8)},async()=>{while(i<batch.length&&active()&&mine===epoch){const c=batch[i++];await c.worker.tick(revision);c.lastTick=now();}}));
    return active()&&mine===epoch;
   }catch{/* Workers revalidate every control call; never send on unverified control. */
    return false;
@@ -164,12 +171,14 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   try{
    const ids=await rpc('gestlok_chat_wai_trabajo_pendiente',{p_revision:rev});
    if(!active()||mine!==epoch||rev!==lastRevision)return;
-   if(!Array.isArray(ids)||ids.length>30||ids.some(id=>typeof id!=='string'))return;
+   if(!Array.isArray(ids)||ids.length>30||ids.some(id=>typeof id!=='string')){lastPendingOk=null;return;}
+   lastPendingOk=now();
+   if(opts.immediate===true&&!ids.length)pendingRetryAt=now()+idlePendingMs;
    for(const id of new Set(ids))children.get(id)?.worker.wakeIfIdle?.();
-  }catch{pendingRetryAt=now()+10000;/* Older backend/network: normal verified tick remains. */}
+  }catch{lastPendingOk=null;pendingRetryAt=now()+10000;/* Older backend/network: normal verified tick remains. */}
   finally{checkingPending=false;}
  }
- function reset(){epoch++;open=false;lastRevision=null;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();humanNotices.clear();}
+ function reset(){epoch++;open=false;lastRevision=null;lastPendingOk=null;pendingRetryAt=0;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();humanNotices.clear();}
  // Each event handler may await identity or admission before reaching the queue.
  const track=fn=>async event=>{inFlight++;try{await fn(event);}finally{inFlight--;}};
  return {receive:track(receive),receipt:track(receipt),contacts:track(contacts),tick,checkPending,reset,
