@@ -120,3 +120,19 @@ test('49 contactos autorizados no vacían el inventario; la concurrencia permane
  assert.equal(engine.idle(),true);
 });
 
+
+test('modo inmediato reduce consultas inactivas y conserva señal, trabajo y revisión',async()=>{
+ let t=Date.now(), pending=[], fail=false, busy=false, revision='r', tickCalls=0,pendingCalls=0,wakeCalls=0;
+ const grant={id:'p0',tester:numbers[0],creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+600000).toISOString()};
+ const m=multiPilotTransport({active:()=>true,immediate:true,initialOpen:true,initialRevision:revision,initialGrants:[grant],now:()=>t,socket:{},
+  workerFactory:()=>({tick:async()=>{tickCalls++;},wakeIfIdle:()=>wakeCalls++,idle:()=>!busy,reset(){}}),
+  rpc:async(name)=>{if(name==='gestlok_chat_wai_trabajo_pendiente'){pendingCalls++;if(fail)throw Error('temporary failure');return pending;}return {ensayos:[grant],recepcion_entrante:true};}});
+ await m.tick(revision);assert.equal(tickCalls,1);
+ await m.checkPending();assert.equal(pendingCalls,1);
+ t+=4000;await m.checkPending();await m.tick(revision);assert.equal(pendingCalls,1);assert.equal(tickCalls,1);
+ t+=1000;pending=['p0'];await m.checkPending();assert.equal(pendingCalls,2);assert.equal(wakeCalls,1);
+ busy=true;await m.tick(revision);assert.equal(tickCalls,2);
+ busy=false;t+=4000;await m.tick('new');assert.equal(tickCalls,3,'A revision change requires fresh validation');
+ pending=[];await m.checkPending();t+=12000;await m.tick('new');assert.equal(tickCalls,4,'Periodic full scan also handles delayed work');
+ t+=5000;fail=true;await m.checkPending();await m.tick('new');assert.equal(tickCalls,5,'No idle optimization when the signal fails');
+});
