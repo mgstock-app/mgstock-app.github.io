@@ -1,0 +1,32 @@
+{
+  "hooks": [
+    {
+      "actual": "  const QUOTA_MSG = 'GESTLOK está temporalmente sin servicio por el límite del proveedor de datos. No cambies tu contraseña; reintentá cuando se restablezca el servicio.';\n  const quotaError = e => Number(e?.status) === 402 || /exceed_egress_quota|service for this project is restricted/i.test(String(e?.message || e?.code || ''));\n  const errTxt = e => {\n",
+      "original": "  const errTxt = e => {\n"
+    },
+    {
+      "actual": "    if (quotaError(e)) return QUOTA_MSG;\n    const m = String((e && (e.message || e.error_description)) || '').toLowerCase();\n",
+      "original": "    const m = String((e && (e.message || e.error_description)) || '').toLowerCase();\n"
+    },
+    {
+      "actual": "    const r = await fetch(CFG.url.replace(/\\/$/, '') + '/auth/v1/settings', { headers: { apikey: CFG.key } });\n    if (!r.ok) throw Object.assign(new Error('No se pudo comprobar el ingreso con Google'), {status:r.status});\n    const j = await r.json();\n    googleOn = j?.external?.google === true;\n",
+      "original": "    try { const r = await fetch(CFG.url.replace(/\\/$/, '') + '/auth/v1/settings', { headers: { apikey: CFG.key } }); const j = await r.json(); googleOn = !!(j && j.external && j.external.google); }\n    catch { googleOn = true; }\n"
+    },
+    {
+      "actual": "    try {\n      if (!(await googleEnabled())){ btn.disabled = false; show('in', 'El ingreso con Google todavía no está activado. Mientras tanto, entrá con tu email y contraseña.', true); return; }\n      const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: SITE, queryParams: { prompt: 'select_account' } } });\n      if (error) throw error;\n    } catch (error) { btn.disabled = false; show('in', errTxt(error), true); }\n",
+      "original": "    if (!(await googleEnabled())){ btn.disabled = false; show('in', 'El ingreso con Google todavía no está activado. Mientras tanto, entrá con tu email y contraseña.', true); return; }\n    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: SITE, queryParams: { prompt: 'select_account' } } });\n    if (error){ btn.disabled = false; show('in', errTxt(error), true); }\n"
+    },
+    {
+      "actual": "      show('in',quotaError(error)?QUOTA_MSG:'Esta cuenta de local no está habilitada. Consultá a la administración.',true);\n",
+      "original": "      show('in','Esta cuenta de local no está habilitada. Consultá a la administración.',true);\n"
+    },
+    {
+      "actual": "    catch (e) { if (quotaError(e)) { if (attempt===authGeneration) show('in', QUOTA_MSG, true); return; } sinRed = navigator.onLine === false || /conexi|fetch|network|GL_OFFLINE/i.test(String((e && (e.message || e.code)) || '')); try { const { data, error } = await sb.rpc('mi_rol'); if (!error) r = data || null; } catch {} }\n",
+      "original": "    catch (e) { sinRed = navigator.onLine === false || /conexi|fetch|network|GL_OFFLINE/i.test(String((e && (e.message || e.code)) || '')); try { const { data, error } = await sb.rpc('mi_rol'); if (!error) r = data || null; } catch {} }\n"
+    },
+    {
+      "actual": "      else if (error && !started && !entering && !recovering) show('in', quotaError(error)?QUOTA_MSG:'No se pudo recuperar la sesión. Revisá tu conexión.', true);\n",
+      "original": "      else if (error && !started && !entering && !recovering) show('in', 'No se pudo recuperar la sesión. Revisá tu conexión.', true);\n"
+    }
+  ]
+}
