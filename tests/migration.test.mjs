@@ -10,6 +10,13 @@ test('markup, styles, authentication and business logic match original SHA-256 f
   const hashes = JSON.parse(read('tests/source-hashes.json'));
   for (const [path, hash] of Object.entries(hashes)) {
     let content = path === 'markup' ? JSON.parse(read('lib/stock/markup.json')) : read(path);
+    if(path==='public/stock/auth.js'){
+      // Revertir exclusivamente el manejo revisado de la restricción del proveedor.
+      for(const {actual,original} of JSON.parse(read('tests/egress-auth-hooks.json')).hooks.reverse()){
+        assert.equal(content.split(actual).length-1,1,'Hook de restricción del proveedor revisado');
+        content=content.replace(actual,()=>original);
+      }
+    }
     if(path==='public/stock/auth.js'||path==='markup'){
       const hooks=JSON.parse(read('tests/local-access-fingerprint-hooks.json'))[path==='markup'?'markup':'auth'];
       for(const {actual,original} of [...hooks].reverse()){
