@@ -62,7 +62,10 @@
   }
   function hide(){ const box = $('#auth'); if (box){ box.hidden = true; } document.documentElement.classList.remove('auth-on'); }
   function busy(form, on, label){ const b = form.querySelector('button[type="submit"]'); if (!b) return; if (on){ b.dataset.l = b.textContent; b.textContent = label || 'Un momento…'; b.disabled = true; } else { b.textContent = b.dataset.l || b.textContent; b.disabled = false; } }
+  const QUOTA_MSG = 'GESTLOK está temporalmente sin servicio por el límite del proveedor de datos. No cambies tu contraseña; reintentá cuando se restablezca el servicio.';
+  const quotaError = e => Number(e?.status) === 402 || /exceed_egress_quota|service for this project is restricted/i.test(String(e?.message || e?.code || ''));
   const errTxt = e => {
+    if (quotaError(e)) return QUOTA_MSG;
     const m = String((e && (e.message || e.error_description)) || '').toLowerCase();
     if (m.includes('invalid login')) return 'Email o contraseña incorrectos.';
     if (m.includes('email not confirmed')) return 'Todavía no confirmaste tu email. Abrí el mail que te mandamos y tocá el enlace.';
@@ -135,16 +138,20 @@
   let googleOn = null;
   async function googleEnabled(){
     if (googleOn !== null) return googleOn;
-    try { const r = await fetch(CFG.url.replace(/\/$/, '') + '/auth/v1/settings', { headers: { apikey: CFG.key } }); const j = await r.json(); googleOn = !!(j && j.external && j.external.google); }
-    catch { googleOn = true; }
+    const r = await fetch(CFG.url.replace(/\/$/, '') + '/auth/v1/settings', { headers: { apikey: CFG.key } });
+    if (!r.ok) throw Object.assign(new Error('No se pudo comprobar el ingreso con Google'), {status:r.status});
+    const j = await r.json();
+    googleOn = j?.external?.google === true;
     return googleOn;
   }
   async function google(btn){
     if (!sb){ show('in', 'Falta configurar la conexión con Supabase.', true); return; }
     btn.disabled = true;
-    if (!(await googleEnabled())){ btn.disabled = false; show('in', 'El ingreso con Google todavía no está activado. Mientras tanto, entrá con tu email y contraseña.', true); return; }
-    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: SITE, queryParams: { prompt: 'select_account' } } });
-    if (error){ btn.disabled = false; show('in', errTxt(error), true); }
+    try {
+      if (!(await googleEnabled())){ btn.disabled = false; show('in', 'El ingreso con Google todavía no está activado. Mientras tanto, entrá con tu email y contraseña.', true); return; }
+      const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: SITE, queryParams: { prompt: 'select_account' } } });
+      if (error) throw error;
+    } catch (error) { btn.disabled = false; show('in', errTxt(error), true); }
   }
   function urlError(){
     const q = new URLSearchParams(location.search + '&' + location.hash.replace(/^#/, ''));
@@ -171,14 +178,14 @@
       const {data,error}=await sb.rpc('gestlok_chat_local_account_me');
       if(attempt!==authGeneration)return;
       if(!error&&data?.enabled){location.replace(data.plan==='wai'?'/wai/':'/chat/panel/');return;}
-      show('in','Esta cuenta de local no está habilitada. Consultá a la administración.',true);
+      show('in',quotaError(error)?QUOTA_MSG:'Esta cuenta de local no está habilitada. Consultá a la administración.',true);
       return;
     }
     // Recordar solo el email de la última sesión en este equipo (nunca la contraseña).
     try { if (email) localStorage.setItem(LAST_EMAIL, email); } catch {}
     let r = null, ls = [], sinRed = false;
     try { const { data, error } = await sb.rpc('mi_acceso'); if (!error && data){ r = data.rol || null; ls = Array.isArray(data.locales) ? data.locales : []; tenantId = data.tenant_id || null; support = data.support === true; } else throw error; }
-    catch (e) { sinRed = navigator.onLine === false || /conexi|fetch|network|GL_OFFLINE/i.test(String((e && (e.message || e.code)) || '')); try { const { data, error } = await sb.rpc('mi_rol'); if (!error) r = data || null; } catch {} }
+    catch (e) { if (quotaError(e)) { if (attempt===authGeneration) show('in', QUOTA_MSG, true); return; } sinRed = navigator.onLine === false || /conexi|fetch|network|GL_OFFLINE/i.test(String((e && (e.message || e.code)) || '')); try { const { data, error } = await sb.rpc('mi_rol'); if (!error) r = data || null; } catch {} }
     if (attempt !== authGeneration) return;
     // Los colaboradores no necesitan pertenecer al Equipo de Stock ni solicitar
     // otro acceso. La ruta de Empleados valida nuevamente la sesión y el rol.
@@ -248,7 +255,7 @@
     sb.auth.getSession().then(({data,error}) => {
       if (bootstrapGeneration !== authGeneration) return;
       if (data?.session) resume(data.session);
-      else if (error && !started && !entering && !recovering) show('in', 'No se pudo recuperar la sesión. Revisá tu conexión.', true);
+      else if (error && !started && !entering && !recovering) show('in', quotaError(error)?QUOTA_MSG:'No se pudo recuperar la sesión. Revisá tu conexión.', true);
       else if (!started && !entering && !recovering) show('in', uErr, !!uErr);
     }).catch(() => { if (bootstrapGeneration === authGeneration && !started && !entering && !recovering) show('in', 'No se pudo comprobar la sesión. Revisá tu conexión.', true); });
   }
