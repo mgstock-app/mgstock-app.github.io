@@ -5,18 +5,18 @@ import {readFileSync} from 'node:fs';
 const source=readFileSync('public/stock/auth.js','utf8');
 const session={user:{id:'synthetic-user',email:'owner@example.invalid'}};
 const tick=()=>new Promise(r=>setImmediate(r));
-function setup(hash='', access, {rpc,inviteToken=false}={}){
+function setup(hash='', access, {rpc,inviteToken=false,fetchSettings}={}){
  let event,resolve,reject,calls=0;
- const requests=[], redirects=[];let pendingRequests=0;
+ const requests=[], redirects=[], handlers={};let oauthCalls=0;let pendingRequests=0;
  const pending=new Promise((a,b)=>{resolve=a;reject=b;});
  const box={hidden:false,querySelectorAll:()=>[],querySelector:()=>null};
  const message={};const logout={hidden:true};
- const document={baseURI:'https://test.invalid/',readyState:'complete',addEventListener(){},documentElement:{classList:{add(){},remove(){}}},querySelector:s=>s==='#auth'?box:s==='#au-msg'?message:s==='#logout-wrap'?logout:null};
- const sb={auth:{onAuthStateChange:f=>{event=f;},getSession:()=>pending},rpc:async(name)=>{calls++;requests.push(name);if(rpc)return rpc(name);if(access)return access;return {data:{rol:'dueno',locales:['munro'],tenant_id:'test-company'}};}};
- const window={SPM_CONFIG:{},supabase:{createClient:()=>sb},addEventListener(){},
+ const document={baseURI:'https://test.invalid/',readyState:'complete',addEventListener(type,fn){handlers[type]=fn;},documentElement:{classList:{add(){},remove(){}}},querySelector:s=>s==='#auth'?box:s==='#au-msg'?message:s==='#logout-wrap'?logout:null};
+ const sb={auth:{onAuthStateChange:f=>{event=f;},getSession:()=>pending,signInWithOAuth:async()=>{oauthCalls++;return {error:null};}},rpc:async(name)=>{calls++;requests.push(name);if(rpc)return rpc(name);if(access)return access;return {data:{rol:'dueno',locales:['munro'],tenant_id:'test-company'}};}};
+ const window={SPM_CONFIG:{url:'https://test.invalid',key:'public-test-key'},supabase:{createClient:()=>sb},addEventListener(){},
  GestLokRegistration:{pending(){pendingRequests++;}},GestLokInvites:{hasPendingToken:()=>inviteToken,afterLogin:async()=>inviteToken}};
- vm.runInNewContext(source,{window,document,location:{origin:'https://test.invalid',pathname:'/login/',search:'',hash,replace:url=>redirects.push(url)},history:{replaceState(){}},URL,URLSearchParams,console,setTimeout,clearInterval,setInterval:()=>0,navigator:{onLine:true}});
- return {event:(...x)=>event(...x),resolve,reject,box,message,calls:()=>calls,window,requests,redirects,pendingRequests:()=>pendingRequests};
+ vm.runInNewContext(source,{window,document,location:{origin:'https://test.invalid',pathname:'/login/',search:'',hash,replace:url=>redirects.push(url)},history:{replaceState(){}},URL,URLSearchParams,console,setTimeout,clearInterval,setInterval:()=>0,navigator:{onLine:true},fetch:fetchSettings});
+ return {event:(...x)=>event(...x),resolve,reject,box,message,calls:()=>calls,window,requests,redirects,handlers,oauthCalls:()=>oauthCalls,pendingRequests:()=>pendingRequests};
 }
 test('INITIAL_SESSION and getSession bootstrap only once',async()=>{
  const h=setup();h.event('INITIAL_SESSION',session);h.resolve({data:{session}});await tick();
@@ -101,4 +101,25 @@ test('sign-out invalidates pending employee lookup',async()=>{
  h.event('INITIAL_SESSION',session);await tick();h.event('SIGNED_OUT',null);
  finish({data:employee});await tick();
  assert.deepEqual(h.redirects,[]);
+});
+
+test('a provider quota error is not mistaken for missing permissions',async()=>{
+ const h=setup('',{error:{message:'Service for this project is restricted due to exceed_egress_quota'}});
+ h.event('INITIAL_SESSION',session);h.resolve({data:{session}});await tick();
+ assert.match(h.message.textContent,/límite del proveedor/);
+ assert.deepEqual(h.requests,['mi_acceso']);
+ assert.equal(h.pendingRequests(),0);
+ assert.equal(h.box.hidden,false);
+});
+test('a 402 response from getSession explains the temporary limit',async()=>{
+ const h=setup();h.resolve({data:{session:null},error:{status:402}});await tick();
+ assert.match(h.message.textContent,/límite del proveedor/);
+});
+test('Google settings 402 does not claim Google is disabled or start OAuth',async()=>{
+ let count=0;const h=setup('',undefined,{fetchSettings:async()=>++count===1?{ok:false,status:402}:{ok:true,json:async()=>({external:{google:true}})}});
+ h.resolve({data:{session:null}});await tick();
+ const button={dataset:{au:'google'},disabled:false};
+ const click=()=>h.handlers.click({target:{closest:s=>s==='[data-au]'?button:null},preventDefault(){}});
+ click();await tick();assert.equal(button.disabled,false);assert.match(h.message.textContent,/límite del proveedor/);assert.equal(h.oauthCalls(),0);
+ click();await tick();assert.equal(h.oauthCalls(),1,'A temporary denial must not cache Google as disabled');
 });
