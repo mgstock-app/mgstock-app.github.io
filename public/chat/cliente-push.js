@@ -4,6 +4,7 @@
  'use strict';
  let slug='',token='',busy=false;
  const cfg=()=>window.GESTLOK_CHAT_CONFIG||{};
+ const paused=()=>String(window.GESTLOK_CHAT_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.GESTLOK_CHAT_CONFIG?.serviciosPausados!==false;
  const api=()=>cfg().url.replace(/\/$/,'')+'/functions/v1/gestlok-chat-push';
  const key=()=> 'gestlok-chat:push:v1:'+slug;
  const supports=()=>location.protocol==='https:'&&'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
@@ -35,6 +36,7 @@
    return n;
  };
  async function configuration(){
+   if(paused())throw Error('Notificaciones pausadas.');
    const res=await fetch(api()+'?op=config&slug='+encodeURIComponent(slug),
     {headers:{apikey:cfg().key},cache:'no-store'});
    const data=await res.json();
@@ -42,6 +44,7 @@
    return data;
  }
  async function endpoint(op,subscription,p){
+  if(paused())throw Error('Notificaciones pausadas.');
   const res=await fetch(api(),{method:'POST',headers:{
     apikey:cfg().key,'content-type':'application/json'
    },body:JSON.stringify({op,slug,token,subscription:subscription.toJSON(),pedidos:!!p?.pedidos,promos:!!p?.promos})});
@@ -49,6 +52,7 @@
   if(!res.ok||!data?.ok)throw Error(data?.error||'No se pudo registrar este dispositivo.');
  }
  async function refresh(){
+  if(paused())return;
   if(!supports()||Notification.permission!=='granted'||!prefs()||!slug||!token)return;
   try{
    const reg=await navigator.serviceWorker.getRegistration('/chat/');
@@ -58,12 +62,14 @@
   }catch{/* La persona puede modificar el permiso desde el menú. */}
  }
  function setup(newSlug,newToken){
+   if(paused())return;
    if(!newSlug||!newToken)return;
    slug=newSlug;token=newToken;
    // Reasocia la suscripción existente a una nueva conversación SOLO si ya se autorizó.
    void refresh();
  }
  async function open(){
+  if(paused()){window.alert('Las notificaciones push están pausadas.');return;}
   if(!slug||!token||busy)return;
   const existing=document.getElementById('gchat-push-modal');
   if(existing){existing.querySelector('button')?.focus();return}
