@@ -25,7 +25,7 @@ const brand=subtitle=>node('div',{class:'brand'},node('img',{src:'/chat/gestlok-
 const time=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
 const labels={pendiente_aceptacion:'Pendiente de aceptación del titular',sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
 const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'access'},brand(),node('h1',{},title),node('p',{},msg),...extra));
-if (['vgsepaaewbctjsjcpeta.supabase.co','irqeitzbfyerxcrogkyh.supabase.co'].some(host=>String(window.GESTLOK_CHAT_CONFIG?.url||'').includes(host)) && window.GESTLOK_CHAT_CONFIG?.serviciosPausados!==false){
+if (!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && ['vgsepaaewbctjsjcpeta.supabase.co','irqeitzbfyerxcrogkyh.supabase.co'].some(host=>String(window.GESTLOK_CHAT_CONFIG?.url||'').includes(host)) && window.GESTLOK_CHAT_CONFIG?.serviciosPausados!==false){
  access('GESTLOK WAI en pausa','Servicio suspendido temporalmente. Tus datos y vinculaciones se conservan.',node('a',{href:'/'},'Volver a GESTLOK'));return;
 }
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
