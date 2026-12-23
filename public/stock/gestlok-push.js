@@ -7,6 +7,7 @@ let prefAccount='',preferences=null,prefLoading=false,prefSaving='',prefError=''
 const categories=[['order_ready','Pedido de proveedor preparado','Cuando un gerente finaliza un pedido.'],['due_soon','Vencimiento próximo','Un aviso diario a las 08:00 si vence en 1 a 3 días.'],['due_today','Vencimiento hoy','Un aviso a las 08:00 por servicios que vencen hoy.'],['urgent_chat','Mensaje urgente del gerente','Aviso inmediato por mensaje marcado urgente.'],['important_changes','Cambios importantes','Eliminaciones o correcciones grandes, agrupadas cada 30 min.'],['chat_order','Nuevo pedido de GESTLOK Chat','Aviso por cada pedido real pendiente de revisión.']];
 const defaultPrefs={master:true,order_ready:true,due_soon:true,due_today:true,urgent_chat:true,important_changes:true,chat_order:true};
 const conf=()=>window.SPM_CONFIG||{};
+const paused=()=>String(window.SPM_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.SPM_CONFIG?.serviciosPausados!==false;
 const supa=()=>window.GestLokSupabase;
 const owner=()=>!!ctx && ctx.miRol()==='dueno' && !!ctx.S.local && !!ctx.S.me?.email;
 const identity=()=>String(ctx?.S.me?.email||'').trim().toLowerCase();
@@ -23,6 +24,7 @@ const canPrompt=()=>supports() && (!isAppleMobile()||isStandalone());
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api=()=>conf().url?.replace(/\/$/,'')+'/functions/v1/gestlok-push';
 function publicKey(){
+  if(paused())return Promise.reject(Error('Notificaciones pausadas.'));
   keyPromise ||= fetch(api()+'?op=config',{headers:{apikey:conf().key},cache:'no-store'})
     .then(async res=>{const out=await res.json();if(!res.ok||!out?.publicKey)throw Error('El servicio push no está disponible.');return out.publicKey;})
     .catch(err=>{keyPromise=null;throw err;});
@@ -34,6 +36,7 @@ function b64array(base64){
   return Uint8Array.from(raw,c=>c.charCodeAt(0));
 }
 async function endpoint(op,subscription){
+  if(paused())throw Error('Notificaciones pausadas.');
   const {data}=await supa().auth.getSession();
   const token=data?.session?.access_token;
   if(!token)throw Error('Iniciá sesión para registrar este dispositivo.');
@@ -44,6 +47,7 @@ async function endpoint(op,subscription){
   if(!res.ok||!body?.ok)throw Error(body?.error||'No se pudo registrar el dispositivo.');
 }
 async function register(){
+  if(paused())return;
   if(!owner()||!canPrompt()||Notification.permission!=='granted')return;
   if(busy)return;busy=true;message='Vinculando dispositivo…';ctx.render();
   try{
@@ -61,6 +65,7 @@ async function register(){
   finally{busy=false;ctx.render();}
 }
 function homePrompt(){
+  if(paused())return '';
   if(!owner())return '';
   const account=identity();
   if(account!==shownFor){shownFor=account;visible=false;registered=false;message='';keyPromise=null;}
@@ -78,6 +83,7 @@ function homePrompt(){
    '<button type="button" class="btn primary sm" data-gl-push="allow">Permitir notificaciones</button></div></section>';
 }
 function drawerContent(){
+  if(paused())return owner()?'<p>Las notificaciones push están pausadas.</p>':'';
   if(!owner())return '';
   const permission=typeof Notification==='undefined'?'unsupported':Notification.permission;
   let detail='';
@@ -122,6 +128,7 @@ function redrawPrefs(focusKey=''){
  }
 }
 async function loadPreferences(){
+ if(paused())return;
  if(!owner())return;
  const account=identity()+'|'+String(ctx.S.me?.tenant_id||'');
  if(prefAccount!==account){prefAccount=account;preferences=null;prefError='';}
@@ -140,6 +147,7 @@ async function loadPreferences(){
  finally{prefLoading=false;redrawPrefs();}
 }
 async function setPreference(key){
+ if(paused())return;
  if(!owner()||prefLoading||prefSaving||!Object.hasOwn(defaultPrefs,key))return;
  if(!preferences){await loadPreferences();if(!preferences)return;}
  const before={...preferences},next=!before[key],account=prefAccount;
@@ -158,6 +166,7 @@ async function setPreference(key){
 }
 
 document.addEventListener('click',e=>{
+  if(paused())return;
   const toggle=e.target.closest?.('[data-gl-push-pref]');
   if(toggle){e.preventDefault();setPreference(toggle.dataset.glPushPref);return;}
 
@@ -184,10 +193,10 @@ document.addEventListener('click',e=>{
   ctx.render();
 });
 async function onLogout(){
- try{await window.GestLokHQPushLogout?.();}catch{}
+ if(!paused())try{await window.GestLokHQPushLogout?.();}catch{}
  // Nunca conservar un indicador de pedidos de la cuenta anterior.
  try{await navigator.clearAppBadge?.();}catch{/* no soportado */}
- if(!ctx?.S?.me?.email || !['dueno','gerente'].includes(ctx.miRol()) || !canPrompt())return;
+ if(paused()||!ctx?.S?.me?.email || !['dueno','gerente'].includes(ctx.miRol()) || !canPrompt())return;
  try{
   const registration=await navigator.serviceWorker.getRegistration();
   if(!registration)return;
