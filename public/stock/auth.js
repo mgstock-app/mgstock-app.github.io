@@ -283,13 +283,15 @@
       where(){ return q; },
       orderBy(f, d){ return query(col, { ...opts, o: f, d: d || 'asc' }); },
       limit(n){ return query(col, { ...opts, l: n }); },
-      async get(){ return snap(shape(await fetchCol(col))); },
+      async get(){ return snap(shape(await fetchCol(col, opts))); },
       onSnapshot(next, onErr){
-        let alive = true, t = null, generation = 0;
+        let alive = true, t = null, generation = 0, lastRefresh = 0;
+        const isConteo = col.endsWith('/conteos');
         // Ignorar respuestas anteriores para no reemplazar datos nuevos del chat o stock.
         const refresh = async () => {
           const current = ++generation;
-          try { const rows = await fetchCol(col); if (alive && current === generation) next(snap(shape(rows))); }
+          lastRefresh = Date.now();
+          try { const rows = await fetchCol(col, opts); if (alive && current === generation) next(snap(shape(rows))); }
           catch (e) { if (alive && current === generation && e && e.code === 'invalid_argument' && onErr) onErr(e); }
         };
         const later = () => {
@@ -307,10 +309,10 @@
         // Pestañas ocultas o sin conexión no descargan colecciones completas.
         const poll = setInterval(() => {
           if (document.visibilityState === 'visible' && navigator.onLine !== false) refresh();
-        }, 90000);
-        const vis = () => { if (document.visibilityState === 'visible') refresh(); };
+        }, isConteo ? 300000 : 90000);
+        const vis = () => { if (document.visibilityState === 'visible' && (!isConteo || Date.now()-lastRefresh >= 30000)) refresh(); };
         document.addEventListener('visibilitychange', vis);
-        return () => { alive = false; clearInterval(poll); refreshers.get(col).delete(later); document.removeEventListener('visibilitychange', vis); sb.removeChannel(ch); };
+        return () => { alive = false; clearTimeout(t); clearInterval(poll); refreshers.get(col).delete(later); document.removeEventListener('visibilitychange', vis); sb.removeChannel(ch); };
       }
     };
     function shape(rows){
@@ -325,16 +327,28 @@
   // Evita consultas duplicadas cuando tablero, planilla y suscripciones coinciden.
   const pendingCollections = new Map();
   const collectionRevisions = new Map();
-  async function fetchCol(col){
+  async function fetchCol(col, opts={}){
     const revision = collectionRevisions.get(col) || 0;
-    const pending = pendingCollections.get(col);
+    // El tablero solo necesita el último conteo. No descarga las planillas históricas.
+    const latest = col.endsWith('/conteos') && opts.o === 'fecha' && opts.d === 'desc' && opts.l === 1 && (typeof navigator === 'undefined' || navigator.onLine !== false);
+    const key = latest ? col + '|latest' : col;
+    const full = pendingCollections.get(col);
+    if (latest && full?.revision === revision) return full.request;
+    const pending = pendingCollections.get(key);
     if (pending){
       if (pending.revision === revision) return pending.request;
       // La consulta anterior empezó antes del cambio: esperar y traer datos frescos.
       try { await pending.request; } catch {}
-      return fetchCol(col);
+      return fetchCol(col, opts);
     }
     const request = (async () => {
+      if (latest){
+        const {data,error} = await sb.from('docs').select('id,data').eq('col',col)
+          .order('data->fecha',{ascending:false,nullsFirst:false}).order('id',{ascending:true}).limit(1);
+        if (!error) return data || [];
+        if (error.code === 'GL_OFFLINE') return fetchCol(col, {});
+        throw toErr(error);
+      }
       const out = []; let from = 0;
       for (;;){
         const { data, error } = await sb.from('docs').select('id,data')
@@ -346,9 +360,9 @@
       }
       return out;
     })();
-    pendingCollections.set(col, { revision, request });
+    pendingCollections.set(key, { revision, request });
     try { return await request; }
-    finally { if (pendingCollections.get(col)?.request === request) pendingCollections.delete(col); }
+    finally { if (pendingCollections.get(key)?.request === request) pendingCollections.delete(key); }
   }
   const db = Object.freeze({
     collection(col){ const q = query(col, {}); return Object.assign(Object.create(q), q, { path: col, doc: id => docRef(col, id || uid()), async add(d){ const r = docRef(col, uid()); await r.set(d); return r; } }); },

@@ -73,7 +73,8 @@
     const st = {f:[]}; const b = {
       select(){ st.op = st.op || 'select'; return b; },
       eq(k,v){ st.f.push([k,v]); return b; },
-      order(k,{ascending=true}={}){ st.sort={k,ascending}; return b; },
+      order(k,{ascending=true,nullsFirst=!ascending}={}){ (st.sort??=[]).push({k,ascending,nullsFirst}); return b; },
+      limit(n){ st.window=[0,n-1]; return b; },
       range(from,to){ st.window=[from,to]; return b; },
       maybeSingle(){ st.single = true; return b; },
       upsert(r){ st.op = 'upsert'; st.row = r; return b; },
@@ -86,8 +87,15 @@
       if (st.op === 'select'){
         let d = rows.filter(match).filter(r => canView(r.col, r.id, r.data)).map(r => ({id:r.id, data:JSON.parse(JSON.stringify(r.data))}));
         if(st.sort){
-          const {k,ascending}=st.sort;
-          d.sort((a,b)=>String(a[k]??'').localeCompare(String(b[k]??''))*(ascending?1:-1));
+          d.sort((a,b)=>{
+            for(const {k,ascending,nullsFirst} of st.sort){
+              const val=r=>k.split('->').reduce((x,p)=>x?.[p.replace(/^>/,'')],r);
+              const x=val(a),y=val(b);if(x===y)continue;
+              if(x==null)return nullsFirst?-1:1;if(y==null)return nullsFirst?1:-1;
+              const cmp=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y));
+              if(cmp)return cmp*(ascending?1:-1);
+            }return 0;
+          });
         }
         if(st.window)d=d.slice(st.window[0],st.window[1]+1);
         return {data: st.single ? (d[0] || null) : d, error:null};

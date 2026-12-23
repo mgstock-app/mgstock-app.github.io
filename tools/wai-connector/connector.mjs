@@ -25,6 +25,20 @@ const arg=process.argv[2];
 const localMode=/^local:(produccion|prueba)$/.exec(arg||'');
 const configFile=resolve(arg==='produccion'?defaultConfig('produccion'):!arg||arg==='prueba'?defaultConfig('prueba'):arg);
 const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(configFile);
+// Pausa de producción solicitada: no iniciar sockets, telemetría, inventario ni RPC.
+// Mantener el worker listo para recibir futuras actualizaciones del supervisor.
+// La configuración y los directorios de credenciales quedan intactos.
+if(config.entorno==='produccion'){
+ console.log('GESTLOK WAI · producción en pausa. Datos y vinculación conservados.');
+ const idleTimer=setInterval(()=>{},60000);
+ const stopPaused=code=>{clearInterval(idleTimer);process.exit(code);};
+ process.on('SIGINT',()=>stopPaused(0));process.on('SIGTERM',()=>stopPaused(0));
+ if(process.send){
+  process.on('message',msg=>{if(msg?.type==='wai-update')stopPaused(75);});
+  process.send({type:'wai-ready'},()=>{});
+ }
+ await new Promise(()=>{});
+}
 if(localMode&&process.platform==='win32')startLocalStatus(config);
 if(arg==='produccion'&&config.entorno!=='produccion')throw Error('La configuración importada no es de producción.');
 const root=await protectDirectory(config.local?localRoot(config.entorno):privateRoot(config.entorno));

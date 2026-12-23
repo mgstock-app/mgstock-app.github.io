@@ -100,7 +100,7 @@ const matches=(row,f)=>f.every(x=>x.neg?!test1(row,x):test1(row,x));
 function shape(rows,url,headers){
  const order=url.searchParams.get('order');
  if(order){const parts=order.split(',').map(p=>{const [k,dir='asc']=p.split('.');return {k,desc:dir==='desc'};});
-  rows.sort((a,b)=>{for(const {k,desc} of parts){const x=a[k],y=b[k];if(x===y)continue;if(x==null)return 1;if(y==null)return -1;const c=x<y?-1:1;return desc?-c:c;}return 0;});}
+  rows.sort((a,b)=>{for(const {k,desc} of parts){const val=r=>k.split('->').reduce((v,p)=>v?.[p.replace(/^>/,'')],r);const x=val(a),y=val(b);if(x===y)continue;if(x==null)return 1;if(y==null)return -1;const c=x<y?-1:1;return desc?-c:c;}return 0;});}
  const total=rows.length;let from=Number(url.searchParams.get('offset')||0),count=url.searchParams.has('limit')?Number(url.searchParams.get('limit')):Infinity;
  const range=headers.get('range');if(range&&/^\d+-\d+$/.test(range)){const [a,b]=range.split('-').map(Number);from=a;count=b-a+1;}
  let out=rows.slice(from,from+count);

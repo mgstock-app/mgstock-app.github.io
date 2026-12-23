@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+const auth=read("public/stock/auth.js");
+const begin=auth.indexOf("  const pendingCollections = new Map();");
+const end=auth.indexOf("  const db = Object.freeze({",begin);
+
+test("Conteo: el tablero consulta una fila y el historial sigue completo, sin mezclar cachés",async()=>{
+ const calls=[],rows=[{id:"a",data:{fecha:10}},{id:"b",data:{fecha:30}},{id:"c",data:{fecha:20}}];
+ const nav={onLine:true};
+ const sb={from(){let col,sort=[];return {select(){return this},eq(k,v){col=v;return this},order(k,o){sort.push([k,o]);return this},async limit(n){calls.push({col,sort,n});return {data:[rows[1]],error:null}},async range(a,b){calls.push({col,sort,a,b});return {data:rows.slice(a,b+1),error:null}}}}};
+ const box={sb,toErr:e=>e,navigator:nav};
+ vm.runInNewContext(auth.slice(begin,end)+"\nthis.fetchCol=fetchCol;",box);
+ const opts={o:"fecha",d:"desc",l:1};
+ const [latest,history]=await Promise.all([box.fetchCol("munro/conteos",opts),box.fetchCol("munro/conteos")]);
+ assert.equal(latest.length,1);assert.equal(latest[0].id,"b");assert.equal(history.length,3);
+ assert.equal(calls[0].sort[0][0],"data->fecha");assert.equal(calls[0].sort[0][1].ascending,false);
+ assert.equal(calls[0].n,1);
+ nav.onLine=false;
+ assert.equal((await box.fetchCol("torcuato/conteos",opts)).length,3);
+ assert.equal(calls.at(-1).a,0);
+});
+
+test("Conteo: no solicita estado hasta abrir el módulo en ninguna de las dos sucursales",async()=>{
+ for(const local of ["munro","torcuato"]){
+  const calls=[],window={GestLokSupabase:{rpc:async name=>{calls.push(name);return {data:{products:[],counts:[],history:[],settings:{}}}}}};
+  vm.runInNewContext(read("public/stock/mi-gusto-conteo.js"),{window,document:{addEventListener(){}},navigator:{onLine:true},Date,Intl,console});
+  const S={me:{tenant_id:"cb0dc04a-9a13-434f-a3d0-47f1d8f39670",id:"tester"},local,view:"inicio",ro:false,offline:false};
+  const instance=window.GestLokMunroConteo;
+  instance.attach({S,miRol:()=>"gerente",misLocales:()=>[local],render(){},toast(){}});
+  instance.subscribe(local,()=>{});assert.equal(calls.length,0);
+  S.view="conteo-munro";instance.view();assert.equal(calls.length,1);
+  assert.equal(calls[0],"gestlok_"+local+"_conteo_state");
+ }
+});
+
+test("pausa productiva: no inicia cliente WAI ni solicita permisos o APIs push",async()=>{
+ const url="https://vgsepaaewbctjsjcpeta.supabase.co";
+ class NodeMock{constructor(){this.children=[]} append(x){this.children.push(x)}setAttribute(){}addEventListener(){}replaceChildren(...x){this.children=x}}
+ const root=new NodeMock();const window={GESTLOK_CHAT_CONFIG:{url,serviciosPausados:true},SPM_CONFIG:{url,serviciosPausados:true},alert(){}};
+ const doc={getElementById:()=>root,createElement:()=>new NodeMock(),createTextNode:x=>x,addEventListener(){}};
+ let calls=0;
+ const ctx={window,document:doc,location:{pathname:"/wai/",search:"",hostname:"gestlok.com.ar",protocol:"https:"},URLSearchParams,Node:NodeMock,navigator:{clearAppBadge:async()=>{}},fetch(){calls++;throw Error("No debe llamar API")},supabase:{createClient(){calls++;throw Error("No debe iniciar cliente")}}};
+ vm.runInNewContext(read("public/chat/wai/wai.js"),ctx);
+ assert.equal(root.children.length,1);assert.equal(calls,0);
+ vm.runInNewContext(read("public/stock/gestlok-push.js"),ctx);
+ window.GestLokPush.attach({miRol:()=>"dueno",S:{local:"munro",me:{email:"ficticio"}}});
+ assert.equal(window.GestLokPush.homePrompt(),"");
+ await window.GestLokPush.onOpen();await window.GestLokPush.onLogout();
+ vm.runInNewContext(read("public/chat/cliente-push.js"),ctx);
+ window.GestLokChatPush.setup("mi-gusto-munro","ficticio");
+ await window.GestLokChatPush.refresh();await window.GestLokChatPush.open();
+ assert.equal(calls,0);
+});
+
+test("motor WAI: en producción espera sin iniciar sincronización ni perder la actualización",()=>{
+ const code=read("tools/wai-connector/connector.mjs");
+ const start=code.indexOf("if(config.entorno==='produccion'){");
+ const end=code.indexOf("if(localMode&&process.platform",start);
+ assert.ok(start>0&&end>start);
+ const events={},sent=[],exits=[];
+ const process={on:(name,cb)=>{events[name]=cb},send:x=>sent.push(x),exit:x=>exits.push(x)};
+ const sandbox={config:{entorno:"produccion"},process,console:{log(){}},setInterval:()=>1,clearInterval(){}};
+ // The promise remains pending: no code after the pause may run.
+ void vm.runInNewContext("(async()=>{"+code.slice(start,end)+";throw Error('Siguió ejecutando el motor')})()",sandbox);
+ assert.equal(sent[0].type,"wai-ready");
+ events.message({type:"wai-update"});assert.equal(exits[0],75);
+ events.SIGTERM();assert.equal(exits[1],0);
+});

@@ -8,6 +8,7 @@
  */
 (()=>{
 'use strict';
+const serviciosPausados=()=>!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && window.SPM_CONFIG?.serviciosPausados===true;
 const PAUSA_MS=15000;
 const RECORDAR_PENDIENTES_MS=120000; // por confirmar: cada 2 minutos
 const RECORDAR_PREPARACION_MS=300000; // en preparación: cada 5 minutos
@@ -107,6 +108,7 @@ function waiContext(){
  return {local:l,slug:waiSlugs[l],key:JSON.stringify([uid,t,l,api.miRol()])};
 }
 function waiShortcut(){
+ if(serviciosPausados()){waiAccess=null;return '';}
  const c=waiContext();
  if(!c){waiAccess=null;return '';}
  if(waiAccess?.key!==c.key)waiAccess={key:c.key,href:'',nextCheck:0,pending:false};
@@ -261,6 +263,7 @@ document.addEventListener('click',ev=>{
 });
 
 async function registrarPush(){
+ if(serviciosPausados())throw Error('Notificaciones push pausadas.');
  const c=window.SPM_CONFIG||{};
  if(!c.url||!c.key||!navigator.serviceWorker||!window.PushManager)
    throw Error('El dispositivo no admite notificaciones push.');
