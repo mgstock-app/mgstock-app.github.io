@@ -4,7 +4,7 @@
    Si la función no responde o rechaza el acceso, app.js muestra el panel anterior (falla cerrada). */
 (() => {
   'use strict';
-  const serviciosPausados=()=>String(window.SPM_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.SPM_CONFIG?.serviciosPausados!==false;
+  const serviciosPausados=()=>!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && String(window.SPM_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.SPM_CONFIG?.serviciosPausados!==false;
   const TAB_KEY = 'gestlok-admin-tab';
   const PREMIUM_ADMIN_EMAIL = 'kmu15lopez@gmail.com';
   const TABS = Object.freeze([
