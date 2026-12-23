@@ -4,6 +4,7 @@
    Si la función no responde o rechaza el acceso, app.js muestra el panel anterior (falla cerrada). */
 (() => {
   'use strict';
+  const serviciosPausados=()=>String(window.SPM_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.SPM_CONFIG?.serviciosPausados!==false;
   const TAB_KEY = 'gestlok-admin-tab';
   const PREMIUM_ADMIN_EMAIL = 'kmu15lopez@gmail.com';
   const TABS = Object.freeze([
@@ -304,6 +305,7 @@
   const waiRubros=Object.freeze({gastronomia:'Gastronomía',cafeteria:'Cafetería o panadería',almacen:'Almacén o kiosco',perfumeria:'Perfumería o cosmética',ferreteria:'Ferretería',mascotas:'Pet shop',servicios:'Servicios',otro:'Otro rubro'});
   function waiCommercialReset(){waiCommercialEpoch++;waiCommercialRows=null;waiOrgRows=[];waiCommercialBusy=false;waiCommercialError='';waiOrgError='';}
   async function waiCommercialRequest(args={p_accion:'listar'},orgAction=false){
+    if(serviciosPausados())return;
     if(!premiumAdmin()||tab!=='wai'||waiCommercialBusy)return;
     const epoch=waiCommercialEpoch;
     waiCommercialBusy=true;waiCommercialError='';waiOrgError='';api?.render?.();
@@ -322,6 +324,7 @@
     finally{if(epoch===waiCommercialEpoch){waiCommercialBusy=false;if(premiumAdmin()&&tab==='wai')api?.render?.();}}
   }
   function waiCommercialView(){
+    if(serviciosPausados())return premiumAdmin()?'<p>GESTLOK WAI en pausa. Datos conservados.</p>':'';
     if(!premiumAdmin())return '';
     if(!waiCommercialRows&&!waiCommercialBusy&&!waiCommercialError)queueMicrotask(()=>waiCommercialRequest());
     const rows=waiCommercialRows||[],disable=waiCommercialBusy?' disabled':'';
@@ -407,6 +410,7 @@
     conectado:'🟢 Sesión conectada',reconectando:'🟡 Recuperando sesión',qr:'🟡 Escanear QR',qr_vencido:'🟡 QR vencido',desconectado:'🔴 Sesión desconectada'};
   function waiReset(){waiGeneration++;waiRows=null;waiBusy=false;waiError='';waiPrepared=null;waiChecked=0;}
   async function waiSupport(accion='listar',id=null){
+    if(serviciosPausados())return;
     if(!premiumAdmin()||tab!=='usuarios'||waiBusy||!window.GestLokSupabase?.rpc)return;
     if(accion!=='listar'&&!waiRows?.some(r=>r.id===id&&r.habilitada))return;
     if(accion==='rotar_clave'&&!window.confirm('¿Reemplazar la clave del conector? El dispositivo anterior dejará de enviar señales y habrá que instalar la clave nueva en el dispositivo autorizado. No borra la sesión de WhatsApp.'))return;
@@ -441,6 +445,7 @@
     }catch{return '<p>No se pudo dibujar el QR. Actualizá el estado.</p>';}
   }
   function waiSupportView(){
+    if(serviciosPausados())return premiumAdmin()?'<p>GESTLOK WAI en pausa. Datos conservados.</p>':'';
     if(!premiumAdmin())return '';
     if(!waiRows&&!waiBusy&&!waiError)queueMicrotask(()=>waiSupport());
     const fresh=Date.now()-waiChecked<45000;
@@ -468,6 +473,7 @@
   setInterval(()=>{if(premiumAdmin()&&tab==='usuarios'&&document.visibilityState==='visible')void waiSupport();},10000);
   setInterval(()=>{if(tab==='usuarios')for(const img of document.querySelectorAll?.('[data-wai-qr-vence]')||[])if(Date.parse(img.dataset.waiQrVence)<=Date.now())img.remove();},1000);
   async function premiumWARequest(params={p_accion:'listar'}){
+    if(serviciosPausados())return;
     if(!premiumWAAllowed()||premiumWABusy||!window.GestLokSupabase?.rpc)return;
     premiumWABusy=true;premiumWATried=true;premiumWAError='';premiumWAReady=false;premiumWAManualReady=false;premiumWAProvider='consultando';premiumWALink=null;
     if(params.p_accion!=='listar')api?.render?.();
@@ -494,6 +500,7 @@
     finally{premiumWABusy=false;if(premiumWAAllowed())api?.render?.();}
   }
   function premiumWAView(){
+    if(serviciosPausados())return '';
     if(!premiumWAAllowed())return '';
     if(!premiumWATried&&!premiumWABusy)queueMicrotask(()=>premiumWARequest());
     const locales=premiumWhatsApp?.locales||[],numeros=premiumWhatsApp?.numeros||[];
@@ -1503,6 +1510,7 @@
   }
   let hqPushMessage='',hqPushBusy=false;
   async function hqPushToggle(enable){
+    if(serviciosPausados())return;
     if(!hqAllowed()||hqPushBusy)return;
     hqPushBusy=true;
     try{
@@ -1532,6 +1540,7 @@
     finally{hqPushBusy=false;if(hqAllowed())api?.render();}
   }
   window.GestLokHQPushLogout=async()=>{
+    if(serviciosPausados())return;
     if(!hqAllowed())return;
     try{
       const reg=await navigator.serviceWorker?.getRegistration();
@@ -1541,6 +1550,7 @@
     }catch{}
   };
   function hqPushView(){
+    if(serviciosPausados())return '<p>Notificaciones push pausadas.</p>';
     return '<div style="margin:10px 0;padding:10px;border:1px solid #cbd8e2;border-radius:8px"><strong>Avisos de Alex en tu teléfono</strong><p style="font-size:13px">Desde el teléfono, activá las notificaciones. Solo se avisará que hay un informe nuevo; el detalle queda en tu oficina privada.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-ch-hq-push="on" '+(hqPushBusy?'disabled':'')+'>Activar en este dispositivo</button><button type="button" class="btn" data-ch-hq-push="off" '+(hqPushBusy?'disabled':'')+'>Desactivar</button></div><p role="status">'+esc(hqPushMessage)+'</p></div>';
   }
   // Display persisted sector deliveries without attributing them to Alex or invoking an AI provider.
