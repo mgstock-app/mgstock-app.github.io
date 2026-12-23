@@ -4,7 +4,7 @@
  'use strict';
  let slug='',token='',busy=false;
  const cfg=()=>window.GESTLOK_CHAT_CONFIG||{};
- const paused=()=>String(window.GESTLOK_CHAT_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.GESTLOK_CHAT_CONFIG?.serviciosPausados!==false;
+ const paused=()=>!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && String(window.GESTLOK_CHAT_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.GESTLOK_CHAT_CONFIG?.serviciosPausados!==false;
  const api=()=>cfg().url.replace(/\/$/,'')+'/functions/v1/gestlok-chat-push';
  const key=()=> 'gestlok-chat:push:v1:'+slug;
  const supports=()=>location.protocol==='https:'&&'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
