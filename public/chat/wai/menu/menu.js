@@ -138,7 +138,7 @@ window.addEventListener?.('hashchange',()=>location.reload());
 (async()=>{
  const isTrial=cfg?.url==='https://irqeitzbfyerxcrogkyh.supabase.co'&&['prueba','testing'].includes(cfg.entorno);
  const isProduction=cfg?.url==='https://vgsepaaewbctjsjcpeta.supabase.co'&&(!cfg.entorno||cfg.entorno==='produccion');
- if((isProduction||isTrial)&&!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && cfg?.serviciosPausados!==false){errorPage('La carta interactiva de WAI está temporalmente pausada. Consultá directamente al comercio.');return;}
+ if((isProduction||isTrial)&&!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && cfg?.serviciosPausados===true){errorPage('La carta interactiva de WAI está temporalmente pausada. Consultá directamente al comercio.');return;}
  if((!isTrial&&!isProduction)||!/^[-a-f0-9]{36}$/i.test(token)){errorPage('Abrí el acceso que te envió el comercio por WhatsApp.');return;}
  try{menu=await rpc('gestlok_chat_wai_menu',{p_token:token});if(!menu.ok){errorPage(menu.error,menu.whatsapp);return;}menu.productos=(menu.productos||[]).filter(hasPrice);if(!menu.productos.length){errorPage('No hay productos disponibles. Consultá al local.',menu.whatsapp);return;}$('local').textContent=menu.local||'Carta interactiva';render();}catch(e){errorPage(e.message||'Revisá la conexión y recargá.');}
 })();
