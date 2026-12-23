@@ -1278,7 +1278,8 @@ function updateExtra(input){
 function attach(value){api=value;readDrafts();}
 function subscribe(local,push){
  if(!LOCALES.includes(local)||local!==activeLocal()||!allowed())return;
- void refresh();
+ // Cargar la planilla únicamente al entrar en Conteo; view() recupera el estado.
+ if(api?.S?.view==='conteo-munro')void refresh();
  // Sin refresh por focus: preserva posición y teclado del dispositivo.
 }
 
