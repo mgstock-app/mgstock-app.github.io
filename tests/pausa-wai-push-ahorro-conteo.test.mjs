@@ -39,7 +39,7 @@ test("Conteo: no solicita estado hasta abrir el módulo en ninguna de las dos su
 test("pausa productiva: no inicia cliente WAI ni solicita permisos o APIs push",async()=>{
  const url="https://vgsepaaewbctjsjcpeta.supabase.co";
  class NodeMock{constructor(){this.children=[]} append(x){this.children.push(x)}setAttribute(){}addEventListener(){}replaceChildren(...x){this.children=x}}
- const root=new NodeMock();const window={GESTLOK_CHAT_CONFIG:{url},SPM_CONFIG:{url},alert(){}};
+ const root=new NodeMock();const window={GESTLOK_CHAT_CONFIG:{url,serviciosPausados:true},SPM_CONFIG:{url,serviciosPausados:true},alert(){}};
  const doc={getElementById:()=>root,createElement:()=>new NodeMock(),createTextNode:x=>x,addEventListener(){}};
  let calls=0;
  const ctx={window,document:doc,location:{pathname:"/wai/",search:"",hostname:"gestlok.com.ar",protocol:"https:"},URLSearchParams,Node:NodeMock,navigator:{clearAppBadge:async()=>{}},fetch(){calls++;throw Error("No debe llamar API")},supabase:{createClient(){calls++;throw Error("No debe iniciar cliente")}}};
