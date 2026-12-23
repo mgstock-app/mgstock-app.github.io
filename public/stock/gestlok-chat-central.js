@@ -8,7 +8,7 @@
  */
 (()=>{
 'use strict';
-const serviciosPausados=()=>String(window.SPM_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.SPM_CONFIG?.serviciosPausados!==false;
+const serviciosPausados=()=>!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && String(window.SPM_CONFIG?.url||'').includes('vgsepaaewbctjsjcpeta.supabase.co') && window.SPM_CONFIG?.serviciosPausados!==false;
 const PAUSA_MS=15000;
 const RECORDAR_PENDIENTES_MS=120000; // por confirmar: cada 2 minutos
 const RECORDAR_PREPARACION_MS=300000; // en preparación: cada 5 minutos
