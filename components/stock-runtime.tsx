@@ -18,7 +18,7 @@ function load(src: string) {
 // existing sequential execution order and module initialization dependencies.
 function preloadStartupScripts(visitor: boolean) {
   const common = [
-    "/vendor/supabase.js", "/stock/config.js",
+    "/vendor/supabase.js", "/stock/config.js?rev=pausa-20261222",
     "/stock/gestlok-offline.js?rev=offline-20261027-pausa-ahorro-20261222",
     "/stock/gestlok-commerce.js", "/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117-pendientes-20261214",
     "/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222",
@@ -68,7 +68,7 @@ export function StockRuntime() {
       preloadStartupScripts(new URLSearchParams(location.search).get("demo") === "1");
       await load("/stock/gestlok-pwa-update.js?rev=cerrar-aviso-20261118");
       await load("/vendor/supabase.js");
-      await load("/stock/config.js");
+      await load("/stock/config.js?rev=pausa-20261222");
       // Modo sin conexión de ambas áreas: debe cargarse antes de crear el cliente de Supabase.
       await load("/stock/gestlok-offline.js?rev=offline-20261027-pausa-ahorro-20261222");
       // La demo usa EXACTAMENTE los módulos operativos de GestLok, pero nunca la
