@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {loadMenuImage,permittedMenuUrl} from './menu-media.mjs';
+import {loadMenuImage,permittedMenuUrl,createMenuImageCache} from './menu-media.mjs';
 import {pilotTransport} from './pilot.mjs';
 const url='https://gestlok-prueba.vercel.app/chat/carta-wai/empanadas-sabores.jpg';
 const bytes=readFileSync(new URL('../../public/chat/carta-wai/empanadas-sabores.jpg',import.meta.url));
@@ -62,4 +62,22 @@ test('si WhatsApp no confirma una foto preparada, no se repite y se distingue de
  socket:{sendMessage:async(j,m)=>{assert.equal(j,target);assert.ok(Buffer.isBuffer(m.image));sends++;throw Error('upload timeout');}},
  rpc:async(_n,a)=>{if(a.p_accion==='control')return {id:'pilot',tester:'+5491100000003',vence_at:new Date(now+60000).toISOString(),siguiente_v2:true};if(a.p_accion==='tomar')return jobs.shift()||null;if(a.p_accion==='resultado'){results.push(a);return {ok:true};}}});
  await p.tick('rev');await p.tick('rev');assert.equal(sends,1);assert.equal(results.length,1);assert.equal(results[0].p_estado,'incierto');assert.equal(results[0].p_texto,'foto_transporte_incierto');assert.equal(results[0].p_evento,undefined);
+});
+
+test('caché de carta deduplica descargas concurrentes y respeta vencimiento, entorno y aislamiento de buffers',async()=>{
+ let now=0,calls=0;
+ const cached=createMenuImageCache({environment:'prueba',now:()=>now,ttlMs:10,loader:async(u,options)=>{
+  assert.equal(u,url);assert.equal(options.environment,'prueba');calls++;
+  await new Promise(r=>setImmediate(r));return {image:Buffer.from(bytes),mimetype:'image/jpeg'};
+ }});
+ const [a,b]=await Promise.all([cached(url),cached(url)]);assert.equal(calls,1);
+ a.image[0]=0;assert.ok(b.image.equals(bytes));assert.ok((await cached(url)).image.equals(bytes));assert.equal(calls,1);
+ now=10;await cached(url);assert.equal(calls,2);
+ await assert.rejects(cached('https://gestlok.com.ar/chat/carta-wai/empanadas-promos.jpg'),/no permitida/);assert.equal(calls,2);
+});
+test('caché acotada no guarda fallos y desaloja fotos antiguas',async()=>{
+ const other=url.replace('empanadas-sabores','empanadas-promos');let calls=0,fail=true;
+ const cached=createMenuImageCache({maxEntries:1,loader:async()=>{calls++;if(fail){fail=false;throw Error('temporal');}return {image:Buffer.from(bytes),mimetype:'image/jpeg'};}});
+ await assert.rejects(cached(url),/temporal/);await cached(url);await cached(url);assert.equal(calls,2);
+ await cached(other);await cached(url);assert.equal(calls,4);
 });

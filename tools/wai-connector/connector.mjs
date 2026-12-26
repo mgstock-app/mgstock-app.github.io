@@ -8,7 +8,7 @@ import {createSession,phoneKey,createWaiMonitor,createPairingVersion} from './se
 import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
-import {loadMenuImage} from './menu-media.mjs';
+import {createMenuImageCache} from './menu-media.mjs';
 import {loadConfig,defaultConfig,protectDirectory,privateRoot} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
 import {loadLocalConfig,localRoot,startLocalStatus} from './local-config.mjs';
@@ -45,6 +45,7 @@ const root=await protectDirectory(config.local?localRoot(config.entorno):private
 const url=new URL(config.url);
 const telemetry=createWaiMonitor({environment:config.entorno,role:config.local?'local':config.central?'central':'standalone'});
 const monitor=telemetry.report;
+const loadCachedMenuImage=createMenuImageCache({environment:config.entorno});
 const pairingVersion=createPairingVersion({lookup:baileys.fetchLatestWaWebVersion});
 async function remote(name,args){
  const started=Date.now();
@@ -122,7 +123,7 @@ function transportFor(s){
     shouldIgnoreJid:jid=>typeof jid==='string'&&(jid.endsWith('@g.us')||jid.endsWith('@broadcast')||jid.endsWith('@newsletter')),
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
   let updating=false,ended=false,verified=false,save=Promise.resolve(),closing=null;
-  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:asset=>loadMenuImage(asset,{environment:config.entorno}),receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
+  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:loadCachedMenuImage,receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   let receptionReady=false,drainingUpserts=false;
   const receiveUpsert=event=>{
    if(ended||!['notify','append'].includes(event?.type))return;
@@ -229,7 +230,9 @@ if(config.local){
 }
 const tick=async()=>{try{if(central){await central.tick();if(!stopping)telemetry.heartbeat();}else await Promise.allSettled(sessions.map(s=>s.tick()));}catch{monitor('inventory_unavailable');}};
 let stopping=false,updateRequested=false;
-const timer=setInterval(()=>void tick(),4000);
+// Keep the 45-second ownership lease well inside its expiry while cutting
+// idle inventory and session checks. Incoming messages wake independently.
+const timer=setInterval(()=>void tick(),8000);
 async function stop(code=0){
  if(stopping)return;stopping=true;clearInterval(timer);clearInterval(updateTimer);
  if(central)await central.close();else await Promise.allSettled(sessions.map(s=>s.close()));
