@@ -108,7 +108,7 @@ async function init(){
   navigatorTimer=setInterval(()=>{
    const t=Date.now(),visible=!document.hidden,enabled=!document.hidden||orderAlertsEnabled();
    const pairing=visible&&(drawerKind==='conexion'||rows.some(r=>r.habilitada&&['qr','reconectando','verificando','qr_vencido'].includes(r.estado)));
-   if(enabled&&t-lastConn>=(pairing?1000:4000)){lastConn=t;void refreshConnection().then(autoEnrollLocalPC);}
+   if(enabled&&t-lastConn>=(pairing?1000:visible?15000:30000)){lastConn=t;void refreshConnection().then(autoEnrollLocalPC);}
    if(enabled&&!running&&t-lastInboxRequest>=inboxPollDelay(t,visible))void refresh(false);
   },500);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
@@ -957,7 +957,7 @@ function renderCanalState(){
  if(c&&!boardOpen){orderSignature='';renderOrder(c);}
 }
 function loadCanal(){
- if(!sessionLocal||destroyed||canalFetch||Date.now()-canalFetchedAt<30000)return;
+ if(!sessionLocal||destroyed||canalFetch||Date.now()-canalFetchedAt<120000)return;
  const mine=generation,id=sessionLocal.id;canalFetchedAt=Date.now();
  const request=rpc('wai_canal_config',{p_sucursal:id});canalFetch=request;
  void request.then(data=>{
@@ -969,7 +969,7 @@ function loadCanal(){
  }).finally(()=>{if(canalFetch===request)canalFetch=null;});
 }
 function loadPublicidad(){
- if(!sessionLocal||destroyed||publicidadFetch||Date.now()-publicidadFetchedAt<30000)return;
+ if(!sessionLocal||destroyed||publicidadFetch||Date.now()-publicidadFetchedAt<120000)return;
  const mine=generation,id=sessionLocal.id;publicidadFetchedAt=Date.now();
  const request=rpc('wai_publicidad_config',{p_sucursal:id});publicidadFetch=request;
  void request.then(data=>{
@@ -1423,7 +1423,7 @@ function refreshConnection(fresh=false){
 window.addEventListener('focus',()=>{if(sessionLocal&&!destroyed)void refreshConnection();});
 // Mantener la atención activa rápida y bajar las consultas completas cuando no hay cambios.
 function inboxPollDelay(now,visible){
- return visible&&(pendingUnknown.size||now-lastInboxChange<30000)?1500:4000;
+ return visible?(pendingUnknown.size?1500:now-lastInboxChange<30000?3000:15000):30000;
 }
 function refresh(withConnection=true){
  if(destroyed||!sessionLocal)return Promise.resolve(false);

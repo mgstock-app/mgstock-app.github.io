@@ -120,3 +120,35 @@ test('49 contactos autorizados no vacían el inventario; la concurrencia permane
  assert.equal(engine.idle(),true);
 });
 
+
+test('modo inmediato reduce consultas inactivas y conserva señal, trabajo y revisión',async()=>{
+ let t=Date.now(), pending=[], fail=false, busy=false, revision='r', tickCalls=0,pendingCalls=0,wakeCalls=0;
+ const grant={id:'p0',tester:numbers[0],creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+600000).toISOString()};
+ const m=multiPilotTransport({active:()=>true,immediate:true,initialOpen:true,initialRevision:revision,initialGrants:[grant],now:()=>t,socket:{},
+  workerFactory:()=>({tick:async()=>{tickCalls++;},wakeIfIdle:()=>wakeCalls++,idle:()=>!busy,reset(){}}),
+  rpc:async(name)=>{if(name==='gestlok_chat_wai_trabajo_pendiente'){pendingCalls++;if(fail)throw Error('temporary failure');return pending;}return {ensayos:[grant],recepcion_entrante:true};}});
+ await m.tick(revision);assert.equal(tickCalls,1);
+ await m.checkPending();assert.equal(pendingCalls,1);
+ t+=4000;await m.checkPending();await m.tick(revision);assert.equal(pendingCalls,1);assert.equal(tickCalls,1);
+ t+=1000;pending=['p0'];await m.checkPending();assert.equal(pendingCalls,2);assert.equal(wakeCalls,1);
+ busy=true;await m.tick(revision);assert.equal(tickCalls,2);
+ busy=false;t+=4000;await m.tick('new');assert.equal(tickCalls,3,'A revision change requires fresh validation');
+ pending=[];await m.checkPending();t+=25000;await m.checkPending();t+=5000;await m.tick('new');assert.equal(tickCalls,4,'Periodic full scan also handles delayed work');
+ t+=5000;fail=true;await m.checkPending();await m.tick('new');assert.equal(tickCalls,5,'No idle optimization when the signal fails');
+});
+
+test('idle fan-out stays bounded across 30 contacts with periodic revalidation',async()=>{
+ let t=Date.now(),workerTicks=0,pendingCalls=0,inventoryCalls=0;
+ const grants=Array.from({length:30},(_,i)=>({id:'g'+i,tester:'+54911'+String(12340000+i),creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+3600000).toISOString()}));
+ const engine=multiPilotTransport({active:()=>true,now:()=>t,immediate:true,initialOpen:true,initialRevision:'r',initialGrants:grants,
+   rpc:async(name)=>{if(name==='gestlok_chat_wai_trabajo_pendiente'){pendingCalls++;return [];}inventoryCalls++;return {ensayos:grants,recepcion_entrante:true};},
+   workerFactory:()=>({tick:async()=>{workerTicks++;},reset(){},idle:()=>true})});
+ await engine.tick('r');await engine.checkPending();
+ for(let second=1;second<=60;second++){
+   t+=1000;await engine.checkPending();
+   if(second%4===0)await engine.tick('r');
+ }
+ assert.equal(inventoryCalls,16,'inventory is revalidated normally');
+ assert.equal(pendingCalls,13,'pending signal once per five seconds');
+ assert.equal(workerTicks,60,'30 workers only on initial and periodic sweep; not 480 ticks');
+});

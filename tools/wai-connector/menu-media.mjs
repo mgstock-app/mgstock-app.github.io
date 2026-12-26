@@ -39,3 +39,31 @@ export async function loadMenuImage(value,{fetcher=fetch,convert=null,environmen
  }
  throw Error('Contenido de imagen inválido');
 }
+
+
+export function createMenuImageCache({environment='prueba',loader=loadMenuImage,now=Date.now,ttlMs=300000,maxBytes=16*1024*1024,maxEntries=24}={}){
+ const cache=new Map(),pending=new Map();let bytes=0;
+ function remove(url){const old=cache.get(url);if(old){bytes-=old.value.image.length;cache.delete(url);}}
+ return async value=>{
+  const url=permittedMenuUrl(value,environment);if(!url)throw Error('Imagen de carta no permitida');
+  const at=now(),old=cache.get(url);
+  if(old&&old.expires>at){cache.delete(url);cache.set(url,old);return {...old.value,image:Buffer.from(old.value.image)};}
+  if(old)remove(url);
+  if(pending.has(url)){const result=await pending.get(url);return {...result,image:Buffer.from(result.image)};}
+  // Bound simultaneous loads separately from cache storage; leave uncached overflow to existing validation.
+  if(pending.size>=8)return loader(url,{environment});
+  const promise=(async()=>{
+   try{
+    const result=await loader(url,{environment});if(!Buffer.isBuffer(result?.image)||result.image.length>MAX)throw Error('Imagen de carta inválida');
+    const stored={...result,image:Buffer.from(result.image)};
+    if(stored.image.length<=maxBytes&&maxEntries>0){
+     for(const [key,entry] of cache)if(entry.expires<=now())remove(key);
+     while(cache.size>=maxEntries||bytes+stored.image.length>maxBytes)remove(cache.keys().next().value);
+     cache.set(url,{value:stored,expires:now()+ttlMs});bytes+=stored.image.length;
+    }
+    return stored;
+   }finally{pending.delete(url);}
+  })();
+  pending.set(url,promise);const result=await promise;return {...result,image:Buffer.from(result.image)};
+ };
+}
