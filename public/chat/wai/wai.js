@@ -108,7 +108,8 @@ async function init(){
   navigatorTimer=setInterval(()=>{
    const t=Date.now(),visible=!document.hidden,enabled=!document.hidden||orderAlertsEnabled();
    const pairing=visible&&(drawerKind==='conexion'||rows.some(r=>r.habilitada&&['qr','reconectando','verificando','qr_vencido'].includes(r.estado)));
-   if(enabled&&t-lastConn>=(pairing?1000:visible?15000:30000)){lastConn=t;void refreshConnection().then(autoEnrollLocalPC);}
+   const recovering=visible&&(!connectionKnown||rows.some(r=>r.habilitada&&['sin_senal','desconectado','sin_conector'].includes(r.estado)));
+   if(enabled&&t-lastConn>=(pairing?1000:recovering?4000:visible?15000:30000)){lastConn=t;void refreshConnection().then(autoEnrollLocalPC);}
    if(enabled&&!running&&t-lastInboxRequest>=inboxPollDelay(t,visible))void refresh(false);
   },500);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
