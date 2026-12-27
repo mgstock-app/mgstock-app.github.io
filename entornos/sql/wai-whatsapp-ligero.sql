@@ -58,7 +58,7 @@ begin
  end if;
  select * into s from gestlok_chat_private.sucursales where id=p.sucursal_id and activa;
  if s.id is null then return;end if;
- texto:='¡Hola! 👋 Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a WAI Web:'||chr(10)||'https://gestlok.com.ar/chat/?s='||s.slug||chr(10)||chr(10)||'Si necesitás atención de una persona, escribinos por acá.';
+ texto:='¡Hola!  Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a:'||chr(10)||'https://gestlok.com.ar/chat/?s='||s.slug||chr(10)||chr(10)||'Si necesitás atención de una persona, escribinos por acá.';
  ev:='ligero:web:'||m.id::text;
  if gestlok_chat_private.wai_pedido_encolar(p.id,ev,texto) then
   update gestlok_chat_private.wai_atencion_hilos set manual=false,manual_explicito=false,pendiente=false,actualizado_at=clock_timestamp() where hilo_id=h;
