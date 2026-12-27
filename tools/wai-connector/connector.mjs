@@ -57,7 +57,7 @@ const telemetry=createWaiMonitor({environment:config.entorno,role:config.local?'
 const monitor=telemetry.report;
 const loadCachedMenuImage=createMenuImageCache({environment:config.entorno});
 const pairingVersion=createPairingVersion({lookup:baileys.fetchLatestWaWebVersion});
-const requestBudget=productionDeadline?createPilotBudget():null;
+const requestBudget=productionDeadline?createPilotBudget({maxCalls:100,maxTotalCalls:100,maxWindowBytes:2*1024*1024,maxTotalBytes:2*1024*1024}):null;
 async function remote(name,args,bypassBudget=false){
  if(requestBudget&&!bypassBudget&&productionStopped)throw Error('Piloto WAI detenido para proteger el consumo');
  const ticket=requestBudget&&!bypassBudget?requestBudget.begin():null;
