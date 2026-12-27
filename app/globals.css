@@ -2501,3 +2501,16 @@ button.gl-home-essential-stat:focus-visible,.gl-home-essential-links button:focu
   .gl-mg-stock-layout{display:block}
   .gl-mg-stock-nav,.gl-mg-stock-drawer{display:none!important}
 }
+
+/* Búsqueda local de productos: visual, sin consultas ni cambios en cantidades. */
+.gl-product-search{display:flex;align-items:center;gap:9px;flex-wrap:wrap;width:100%;margin:10px 0 13px;min-width:0}
+.gl-product-search-field{display:flex;align-items:center;gap:9px;flex:1;min-width:0;border:1px solid var(--line,#c0d1de);background:var(--card,#fff);border-radius:10px;padding:0 12px;color:inherit}
+.gl-product-search-field input{flex:1;min-width:0;width:100%;height:44px;border:0!important;background:transparent;color:inherit;outline:none;font-size:16px}
+.gl-product-search-field:focus-within{outline:2px solid #137985;outline-offset:1px}
+.gl-product-search-field svg{width:19px;height:19px;flex:none}
+.gl-product-search-field>span{font-size:24px;line-height:1}
+.gl-product-search>button{min-height:44px;flex:none}
+.gl-product-search>p{flex-basis:100%;margin:0;font-size:13px;color:var(--muted,#527086)}
+.gl-product-search>p:empty{display:none}
+#view .gl-product-search-hidden{display:none!important}
+#view .gl-stock-search-active .gl-folded-row:not(.gl-product-search-hidden){display:grid!important}

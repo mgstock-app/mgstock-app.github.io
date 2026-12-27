@@ -177,6 +177,7 @@ for(const local of ['munro','torcuato']){
   const categories=Object.keys(positions);
   const sections=categories.map(name=>({
    dataset:{gcmSection:name},
+   classList:{contains:()=>false},
    getBoundingClientRect:()=>({top:positions[name],bottom:positions[categories[categories.indexOf(name)+1]]-11||positions[name]+409})
   }));
   const buttons=categories.map(name=>{

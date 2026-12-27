@@ -21,10 +21,10 @@ function preloadStartupScripts(visitor: boolean) {
     "/vendor/supabase.js", "/stock/config.js?rev=pausa-20261222",
     "/stock/gestlok-offline.js?rev=offline-20261027-pausa-ahorro-20261222",
     "/stock/gestlok-commerce.js", "/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117-pendientes-20261214",
-    "/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222",
+    "/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222-buscar-20261227",
     "/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113-wai-duena-20261215",
     "/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101",
-    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215",
+    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227",
   ];
   const privateScripts = [
     "/chat/access.js?v=20261128waivincular1",
@@ -89,7 +89,7 @@ export function StockRuntime() {
       if (!visitor) await load("/stock/gestlok-reclamos-internos.js?rev=reclamos-global-20261029");
       if (!visitor) await load("/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213");
       if (!visitor) await load("/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117-pendientes-20261214");
-      if (!visitor) await load("/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222");
+      if (!visitor) await load("/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222-buscar-20261227");
       if (!visitor) await load("/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche-visual-pausa-ahorro-20261222");
       await load("/stock/munro-motos.js?rev=motos-autoguardado-20261113");
       await load("/stock/gestlok-commerce.js");
@@ -130,7 +130,7 @@ export function StockRuntime() {
       // Preservación global de entradas antes de iniciar la app.
       await load("/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101");
       // Versioned URLs prevent installed PWAs from reusing older registration controllers.
-      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215");
+      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227");
       await load("/stock/gestlok-sidebar-polish.js?rev=white-20261028-v2");
       await load("/stock/gestlok-mobile-dock.js?rev=torcuato-conteo-atajos-20261130");
       if (!visitor) await load("/stock/gestlok-navigation-editor.js?rev=wai-atajo-local-20261214");

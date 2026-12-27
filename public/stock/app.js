@@ -559,6 +559,8 @@ function render(){
   renderChrome();
   $('#view').innerHTML = viewHTML();
   formGuard?.restore($('#view'),preserved,formScope);
+  if(stockLocalEnVista())applyStockLocalSearch($('#view'),$('#q-stock-local')?.value||'');
+  if(S.view==='conteo-munro')window.GestLokMunroConteo?.applySearch?.($('#view'));
   restoreConteoViewport(conteoViewport);
   renderedFormScope=formScope;
   if(toolsOpen && S.view==='inicio'){
@@ -1719,7 +1721,7 @@ V.stock = () => {
   const head = `${banners()}<div class="bar"><p class="lead">${listaCtx() ? 'Cantidades en unidades enteras o medias. Corregí con − y +' : 'Cantidades en unidades enteras o con <b>¼ ½ ¾</b>. Corregí con − y +, elegí la fracción con ¼ ½ ¾'}, tildá <b>Sin stock</b> cuando se termine algo y confirmá con Guardar conteo. ${txt}${listaCtx() ? ' Los productos de esta hoja son solo de esta hoja.' : ''}</p>${acts ? `<div class="bar-a">${acts}</div>` : ''}</div>`;
   if (!S.loaded.p) return head + loadingList();
   if (!S.prods.length) return head + noProducts();
-  const base = sorted().filter(p => catOK(p) && qOK(p));
+  const base = sorted().filter(p => catOK(p) && (miGustoStockLateralActivo() ? norm(p.nombre).startsWith(norm(S.q)) : qOK(p)));
   const btn = (c, fil) => (k, l, kc) => `<button data-act="filtro" data-f="${k}" aria-pressed="${fil === k}" style="--kc:${kc}"><span class="l"><i></i>${l}</span><span class="v">${c[k]}</span></button>`;
   const vacio = noMatch('Nada para mostrar', 'Probá con otra búsqueda, categoría o filtro.');
   if (!sg){
@@ -2024,6 +2026,29 @@ function toggleFabBloque(bloque){
   S.fabFolded[fabFoldKey(n)]=!fabIsFolded(n);
   render();
 }
+// Búsqueda exclusivamente visual: las filas e inputs permanecen en el DOM,
+// y los cálculos, borradores y cierres siguen utilizando fItems() completo.
+function applyStockLocalSearch(root,raw){
+ const table=root?.querySelector('[data-gl-stock-search-table]');
+ if(!table)return;
+ const q=norm(raw),active=!!q,counts=new Map();let hits=0;
+ table.classList.toggle('gl-stock-search-active',active);
+ for(const row of table.querySelectorAll('[data-gl-stock-search-name]')){
+  const match=norm(row.dataset.glStockSearchName).startsWith(q);
+  row.classList.toggle('gl-product-search-hidden',!match);
+  if(match){hits++;const block=row.dataset.glStockSearchBlock;counts.set(block,(counts.get(block)||0)+1);}
+ }
+ for(const heading of table.querySelectorAll('.xl-bq[data-bloque]')){
+  const count=counts.get(heading.dataset.bloque)||0;
+  heading.classList.toggle('gl-product-search-hidden',active&&!count);
+  const badge=heading.querySelector('.gl-bq-count');if(badge)badge.textContent=count+' '+(count===1?'producto':'productos');
+ }
+ const status=root.querySelector('[data-gl-stock-search-status]');
+ if(status)status.textContent=active?(hits?hits+' '+(hits===1?'producto encontrado':'productos encontrados'):'No encontramos productos con ese comienzo.') : '';
+}
+function stockLocalSearchBar(){
+ return `<div class="gl-product-search"><label class="gl-product-search-field" for="q-stock-local">${ic('search')}<input id="q-stock-local" type="search" inputmode="search" value="${esc(S.q)}" placeholder="Buscar por inicio del nombre…" autocomplete="off" aria-label="Buscar en Stock Local por inicio del nombre"></label><button class="btn sm" type="button" data-act="stock-local-clear-search">Limpiar</button><p data-gl-stock-search-status role="status" aria-live="polite"></p></div>`;
+}
 V.fabrica = () => {
   const its = fItems(), d = new Date(), nom = nombreHoja(fabCtx());
   const lf = stockLocalEnVista() ? stockLocalCierreHoy() : lastFab();
@@ -2042,7 +2067,7 @@ V.fabrica = () => {
     if (b !== prev) rows += `<div class="xl-r xl-bq" data-bloque="${b}"><div class="xbq"><b>${esc(bloqueNombre(b))}</b><span class="gl-bq-count">${porBloque.get(b)} ${porBloque.get(b)===1?'producto':'productos'}</span><button type="button" class="gl-bq-toggle" data-act="fab-toggle-block" data-b="${b}" aria-expanded="${!fabIsFolded(b)}" aria-label="${fabIsFolded(b)?'Mostrar':'Ocultar'} categoría ${esc(bloqueNombre(b))}">${fabIsFolded(b)?'Mostrar':'Ocultar'}</button>${canW() ? `<button class="btn sm" data-act="bq-edit" data-b="${b}" id="bq-e-${b}" aria-label="Nombre de ${esc(bloqueNombre(b))}">${ic('edit')}Nombre</button>` : ''}</div></div>`;
     prev = b; n++; rows += rowFab(it, n);
   }
-  return head + (auto ? `<div class="note gl-stock-auto" role="status" aria-live="polite"><span id="gl-stock-auto-status">${esc(stockLocalAutoState)}</span><button class="btn sm" type="button" data-act="stock-auto-retry" ${stockLocalAutoState === 'Error al guardar · Reintentar' ? '' : 'hidden'}>Reintentar</button></div>` : '') + `<div class="xl" role="table" aria-label="${esc(nom)}">
+  return head + (auto ? stockLocalSearchBar() : '') + (auto ? `<div class="note gl-stock-auto" role="status" aria-live="polite"><span id="gl-stock-auto-status">${esc(stockLocalAutoState)}</span><button class="btn sm" type="button" data-act="stock-auto-retry" ${stockLocalAutoState === 'Error al guardar · Reintentar' ? '' : 'hidden'}>Reintentar</button></div>` : '') + `<div class="xl" role="table" aria-label="${esc(nom)}" ${auto ? 'data-gl-stock-search-table' : ''}>
     <div class="xl-top"><b>Planilla<span class="num">${esc(hoy)}</span></b><small>${lf ? `Último guardado ${esc(fechaHora(lf.fecha))}` : (stockLocalEnVista() ? 'Sin cierre todavía' : 'Sin guardar todavía')}${stockLocalEnVista() ? ' · ' + (S.loaded.c && stockLocalCierreHoy() ? 'Turno cerrado' : 'Turno abierto') : ''} · <label class="ss" aria-hidden="true"><input type="checkbox" tabindex="-1"></label> = sin stock</small></div>
     <div class="xl-r xl-h" role="row"><span class="xn"></span><span class="xh-p">Producto</span>${IH ? `<span class="xh-t">${TN}<small>local + ingreso</small></span><span>Local<small>stock local</small></span><span class="xh-f">Ingreso<small>remitos</small></span>` : `<span class="xh-t">Total stock<small>local + fábrica</small></span><span>Local<small>stock local</small></span><span class="xh-f">Fábrica<small>ingreso mañana ${esc(manana)}</small></span>`}</div>
     ${rows}
@@ -2052,7 +2077,7 @@ V.fabrica = () => {
 function rowFab(it, n){
   const id = esc(it.id), l = fVal(it, 'l'), f = fVal(it, 'f'), d = stockLocalDuenaServidor() ? {} : (S.fdraft[it.id] || {}), dis = canW() && !stockLocalDuenaServidor() ? '' : 'disabled';
   const chgL = has(d, 'l') && d.l !== num(it.local), chgF = has(d, 'f') && d.f !== num(it.fabrica);
-  return `<div class="xl-r ${fSin(it) ? 'sin' : ''} ${fabIsFolded(bloqueOf(it)) ? 'gl-folded-row' : ''}" id="fr-${id}" role="row">
+  return `<div class="xl-r ${fSin(it) ? 'sin' : ''} ${fabIsFolded(bloqueOf(it)) ? 'gl-folded-row' : ''}" id="fr-${id}" role="row" data-gl-stock-search-name="${esc(it.nombre)}" data-gl-stock-search-block="${bloqueOf(it)}">
     <span class="xn">${n}</span>
     <span class="xp ${it.resaltar ? 'hl' : ''}"><label class="ss"><input type="checkbox" data-fss="${id}" ${fSin(it) ? 'checked' : ''} ${dis} aria-label="Sin stock: ${esc(it.nombre)}"><span>Sin stock</span></label><span class="xpn">${canW() ? `<button class="xpb" data-act="f-item" data-id="${id}" title="Modificar o eliminar"><b>${esc(it.nombre)}</b></button>` : `<b>${esc(it.nombre)}</b>`}${notaCell(it, 'f')}</span></span>
     <span class="xt"><small class="xl-mob-label">Total</small><strong id="ft-${id}">${fTotVisible(it)}</strong></span>
@@ -4194,6 +4219,9 @@ document.addEventListener('click', e => {
     case 'cfiltro': S.cfiltro = t.dataset.f; render(); break;
     case 'kpi': S.filtro = t.dataset.k; S.cat = ''; S.q = ''; go('stock'); break;
     case 'home-stock-filter': go('stock'); S.filtro = ['sin','nc'].includes(t.dataset.k)?t.dataset.k:'todos'; render(); break;
+    case 'stock-local-clear-search': {
+      if(!stockLocalEnVista())break;S.q='';const field=$('#q-stock-local');if(field){field.value='';applyStockLocalSearch($('#view'),'');field.focus({preventScroll:true});}break;
+    }
     case 'f-add-dlg': openFAdd(); break;
     case 'ing-local': { const I = S.ing || (S.ing = ingNuevo()); if (I.busy || I.local === id || !localesTodos().some(l => l.id === id)) break; Object.assign(I, {local:id, datos:null, hist:null, res:null, msg:null, clave:'', dec:{}, cant:{}, on:{}, campo:{}}); ingCargar(); break; }
     case 'ing-op': { const I = S.ing; if (!I || I.busy) break; I.op = t.dataset.op === 'conteo' ? 'conteo' : 'ingreso'; ingCambio(); render(); break; }
@@ -4305,7 +4333,8 @@ document.addEventListener('input', e => {
   if (t.matches('[data-nt]')){ S.ntEdit = S.ntEdit || {}; S.ntEdit[t.dataset.nt] = t.value; return; }
   if (t.matches('[data-ingcant]')){ S.ing.cant[t.dataset.ingcant] = t.value; return; }
   if (['es-sug', 'es-poco', 'es-exc'].includes(t.id)){ estRefresh(); return; }
-  if (['q-stock','q-conteo','q-pedido'].includes(t.id)){ S.q = t.value; clearTimeout(qT); qT = setTimeout(render, 120); return; }
+  if(t.id==='q-stock-local'&&stockLocalEnVista()){S.q=t.value;applyStockLocalSearch($('#view'),S.q);return;}
+  if (['q-stock','q-conteo','q-pedido'].includes(t.id)){ if(t.id==='q-stock'&&miGustoStockLateralActivo()&&norm(t.value)){S.cat='';S.filtro='todos';} S.q = t.value; clearTimeout(qT); qT = setTimeout(render, 120); return; }
   if (t.id === 'q-hist'){ S.histQ = t.value; clearTimeout(qT); qT = setTimeout(render, 150); return; }
   if (t.id === 'aj-q'){ S.aj.q = t.value; clearTimeout(qT); qT = setTimeout(renderAjustesBody, 120); return; }
   if (t.id === 'afp-txt'){ S.aj.fpaste = t.value; const pv = $('#afp-prev'); if (pv) pv.innerHTML = fPastePreview(); return; }

@@ -53,6 +53,7 @@ function marks(value){
 let api=null,snapshot=null,day=arDay(),shift='manana_entrada',activeVto='1',historyRecord=null,loading=false,error='',busy=false,finishing=false,opened=new Set(['EMPANADAS']),generation=0;
 let recoveringFromDay=null; // Solo aviso contextual al recuperar una noche pasada.
 let categoriasPlegadas=false,categoriasAbiertasMovil=false;
+let productQuery='';
 let ownerCatalogMode=false; // La dueña administra presentaciones sin modificar el conteo activo. // Preferencia visual del local durante la sesión.
 let historyMode=false,historyMonth=arDay().slice(0,7),historyRows=[],historyExpanded=null,historyLoading=false,historyError='',historyToken=0,autoResumeTurn=true,lastClosedDay=null,historyPreviewUrl='',historyPreviewError='';
 let historyEditMode=false,historyEditKind='total',historyEditProduct='',historyEditVto=1;
@@ -141,7 +142,7 @@ function reset(){
  ++generation;++historyToken;
  morning()?.clear();
  snapshot=null;day=arDay();shift='manana_entrada';activeVto='1';historyRecord=null;
- loading=false;busy=false;finishing=false;error='';queues.clear();pendingDrafts.clear();pendingStore='';opened=new Set(['EMPANADAS']);categoriasPlegadas=false;categoriasAbiertasMovil=false;
+ loading=false;busy=false;finishing=false;error='';queues.clear();pendingDrafts.clear();pendingStore='';opened=new Set(['EMPANADAS']);categoriasPlegadas=false;categoriasAbiertasMovil=false;productQuery='';
  historyMode=false;ownerCatalogMode=false;recoveringFromDay=null;historyMonth=arDay().slice(0,7);historyRows=[];historyExpanded=null;historyLoading=false;historyError='';autoResumeTurn=true;lastClosedDay=null;historyPreviewUrl='';historyPreviewError='';clearHistoryEditor();
 }
 async function rpc(name,args){
@@ -841,6 +842,39 @@ function decompColumn(p,canWrite){
  return '<td class="gcm-decomp-cell gcm-numeric-cell gcm-vto-col'+(activeVto==='d'?' is-current-vto':'')+'" data-gcm-idx="d">'+numericCompacta(p,v,canWrite,true,0)+'</td>';
 }
 
+const searchText=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function conteoSearchBar(){
+ return '<div class="gl-product-search"><label class="gl-product-search-field" for="gcm-product-search"><span aria-hidden="true">⌕</span><input id="gcm-product-search" type="search" inputmode="search" value="'+esc(productQuery)+'" autocomplete="off" placeholder="Buscar producto o categoría…" aria-label="Buscar producto o categoría en Conteo"></label><button type="button" class="btn sm" data-gcm-clear-product-search>Limpiar</button><p data-gcm-product-search-status role="status" aria-live="polite"></p></div>';
+}
+// Filtrar el DOM, sin reconstruir la planilla ni consultar el servidor. Las
+// cantidades y filas ocultas siguen disponibles para guardar y cerrar el turno.
+function applySearch(container){
+ const root=container?.matches?.('.gcm-count-screen')?container:container?.querySelector?.('.gcm-count-screen');
+ const field=root?.querySelector?.('#gcm-product-search');if(!field)return;
+ const q=searchText(field.value),active=!!q,wasActive=root.classList.contains('gcm-search-active');let hits=0;
+ productQuery=field.value;
+ root.classList.toggle('gcm-search-active',active);
+ const visible=new Map();
+ for(const section of root.querySelectorAll('.gcm-count-main .gcm-section')){
+  const name=section.dataset.gcmSection,categoryMatch=searchText(name).includes(q);let count=0;
+  for(const row of section.querySelectorAll('tbody tr[data-gcm-morning-row]')){
+   const match=categoryMatch||searchText(row.querySelector('.gcm-product-name')?.textContent).includes(q);
+   row.classList.toggle('gl-product-search-hidden',!match);if(match){count++;hits++;}
+  }
+  const show=!active||categoryMatch||count>0;
+  section.classList.toggle('gl-product-search-hidden',!show);visible.set(name,{show,count});
+  if(active&&show)section.open=true;
+  else if(!active&&wasActive)section.open=opened.has(name);
+  const badge=section.querySelector('.gcm-section-toolbar > span');if(badge)badge.textContent=count+' '+(count===1?'producto':'productos');
+ }
+ for(const button of root.querySelectorAll('[data-gcm-nav-section]')){
+  const info=visible.get(button.dataset.gcmNavSection);if(!info)continue;
+  button.classList.toggle('gl-product-search-hidden',!info.show);
+  const badge=button.querySelector('small');if(badge)badge.textContent=String(info.count);
+ }
+ const status=root.querySelector('[data-gcm-product-search-status]');if(status)status.textContent=active?(hits?hits+' '+(hits===1?'producto encontrado':'productos encontrados'):'No encontramos productos o categorías con esa búsqueda.') : '';
+ queueActiveCategoryUpdate();
+}
 function categorySidebar(names,products){
  const links=names.map((name,index)=>'<button type="button" data-gcm-nav-section="'+esc(name)+'"'+(index===0?' class="is-active" aria-current="true"':'')+
  '><span>'+esc(name)+'</span><small>'+products.filter(p=>p.section===name).length+'</small></button>').join('');
@@ -895,7 +929,7 @@ function updateCategoryFromScroll(){
  const root=document.querySelector?.('.gcm-count-screen');
  if(!root)return;
  updateCategoryDock(root);
- const sections=[...root.querySelectorAll('.gcm-count-main .gcm-section,.gcm-count-main .gcm-extras')];
+ const sections=[...root.querySelectorAll('.gcm-count-main .gcm-section,.gcm-count-main .gcm-extras')].filter(section=>!section.classList.contains('gl-product-search-hidden'));
  // La cabecera fija y el margen del salto pueden dejar un hueco variable,
  // sobre todo en tablets. No marcar una sección que ya quedó detrás de la
  // cabecera; si hay un hueco, elegir la siguiente categoría visible.
@@ -1185,6 +1219,7 @@ function view(){
  // Sin pestañas de turnos: el avance es automático y se identifica arriba y en Historial.
  (error?'<p class="gcm-error" role="alert">'+esc(error)+' <button type="button" data-gcm-retry>Reintentar</button></p>':'')+
  (loading?'<p class="gcm-loading" role="status">Cargando conteos…</p>':'')+
+ (snapshot?conteoSearchBar():'')+
  (snapshot?'<div class="gcm-help"><label class="gcm-decomp-toggle"><input type="checkbox" id="gcm-decomiso-toggle"'+(showDecomiso?' checked':'')+(!canWrite?' disabled':'')+'> Mostrar Decomiso</label><div>'+'Los cuatro vencimientos se completan en la misma planilla.'+
  '<span>'+(closed()?'Finalizado · solo lectura':!editable()?'Solo lectura':activePending().length?'Cambios pendientes de confirmar':busy?'Guardando…':'Guardado automático')+'</span></div></div>'+
 '<div class="gcm-sheet-tip">Las cuatro fechas están juntas. En el celular deslizá la tabla hacia los costados para verlas.</div>'+
@@ -1314,6 +1349,7 @@ if(typeof window.addEventListener==='function'){
 
 document.addEventListener('toggle',e=>{
  if(e.target.matches?.('.gcm-section')){
+  if(searchText(productQuery)||e.target.isConnected===false)return;
   const name=e.target.dataset.gcmSection;
   if(e.target.open)opened.add(name);else opened.delete(name);
   queueActiveCategoryUpdate();
@@ -1328,6 +1364,9 @@ document.addEventListener('click',async e=>{
   const dialog=e.target?.matches?.('.gcm-product-dialog')?e.target:null;
   if(dialog?.open)dialog.close();
   return;
+ }
+ if(el.hasAttribute('data-gcm-clear-product-search')){
+  const field=root.querySelector('#gcm-product-search');if(field){field.value='';applySearch(root);field.focus({preventScroll:true});}return;
  }
  if(el.hasAttribute('data-gcm-open-pending-night')){
   e.preventDefault();
@@ -1984,6 +2023,7 @@ document.addEventListener('click',async e=>{
 // Carga numérica: el teclado sigue abierto y cada dígito se protege sin re-render.
 document.addEventListener('input',e=>{
  const input=e.target;
+ if(input?.id==='gcm-product-search'&&input.closest?.('.gcm-count-screen')){applySearch(input.closest('.gcm-count-screen'));return;}
  if(!input?.matches?.('[data-gcm-qty],[data-gcm-decomp-qty],[data-gcm-suelta],[data-gcm-decomp-suelta]')||!input.closest?.('.gcm-page'))return;
  if(!editable()||closed()||!snapshot)return;
  const isUnit=input.hasAttribute('data-gcm-suelta')||input.hasAttribute('data-gcm-decomp-suelta');
@@ -2154,6 +2194,6 @@ document.addEventListener('change',async e=>{
  if(isDecomp)void saveDecomiso(p,cell);else void saveCell(p,i,cell);
  api.render();
 });
-window.GestLokMunroConteo=Object.freeze({attach,view,subscribe,reset,permitido:allowed,_test:{marks,plusDays,labelDay,nextTurn,historyShiftLabel,shiftsFor}});
+window.GestLokMunroConteo=Object.freeze({attach,view,subscribe,reset,applySearch,permitido:allowed,_test:{marks,plusDays,labelDay,nextTurn,historyShiftLabel,shiftsFor}});
 })();
 

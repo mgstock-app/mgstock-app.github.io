@@ -73,6 +73,14 @@ describe('Mi Gusto · dueña consulta inventario e historiales de ambas sucursal
 
       cy.get('#view [data-go="h-qa-owner-stock"]').click();
       cy.get('#view').should('contain.text','Stock Local '+local);
+      cy.get('#q-stock-local').should('be.visible').type('Stock');
+      cy.get('#fr-f-owner-qa').should('be.visible');
+      cy.get('#fr-f-owner-sin').should('not.be.visible'); // «Sin stock» contiene Stock, pero no empieza con Stock.
+      cy.get('#q-stock-local').clear().type('zzzz');
+      cy.get('[data-gl-stock-search-status]').should('contain.text','No encontramos');
+      cy.get('[data-act="stock-local-clear-search"]').click();
+      cy.get('#fr-f-owner-qa').should('be.visible');cy.get('#fr-f-owner-sin').should('be.visible');
+      cy.get('#fl-f-owner-qa').should('have.value','7');cy.get('#fl-f-owner-sin').should('have.value','0');
       cy.get('#snav [data-go="h-qa-owner-cajas"]').click();
       cy.get('#view').should('contain.text','Caja '+local);
       cy.get('#snav [data-go="historial"]').click();
