@@ -170,7 +170,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         const current=socket,rev=revision;
         if(current&&pilotWork?.socket!==current){
           const task={socket:current};pilotWork=task;
-          void Promise.resolve().then(()=>{if(!closed&&socket===current&&revision===rev&&state==='conectado')return current.pilotTick?.(rev);}).catch(()=>monitor('pilot_tick_failed')).finally(()=>{if(pilotWork===task)pilotWork=null;});
+          void Promise.resolve().then(()=>{if(!closed&&socket===current&&revision===rev&&state==='conectado')return current.pilotTick?.(rev,result.piloto);}).catch(()=>monitor('pilot_tick_failed')).finally(()=>{if(pilotWork===task)pilotWork=null;});
         }
       }
     }catch{
