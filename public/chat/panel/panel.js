@@ -28,7 +28,7 @@
   const PAGOS = {efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', debito: 'Débito', credito: 'Crédito'};
   const ESTADOS = {pendiente: 'Pendiente de confirmación', confirmado: 'En preparación', terminado: 'Terminado', rechazado: 'Rechazado', cancelado: 'Cancelado por el cliente'};
   let motor = null; // plantillas de mensajes compartidas con el chat
-  import('/chat/motor.js?v=20261126comercial1').then(m => { motor = m; }).catch(() => {});
+  import('/chat/motor.js?v=20261227-wai-web').then(m => { motor = m; }).catch(() => {});
 
   /**
    * Monta el panel en «destino».
@@ -56,7 +56,7 @@
         onclick: DEMO ? e => e.preventDefault() : undefined,
         'aria-label': DEMO ? 'Demostración de GESTLOK Chat' : 'Volver a GESTLOK', text: '‹'}),
       el('img', {class: 'tope-marca', src: '/chat/gestlok-monograma.svg', alt: '', width: 29, height: 32, 'aria-hidden': 'true'}),
-      el('div', {class: 'tope-texto'}, el('h1', {text: WAI_SLUG ? 'Configuración WAI' : 'GESTLOK Chat'}), el('p', {id: 'empresa', text: 'Cargando…'})),
+      el('div', {class: 'tope-texto'}, el('h1', {text: WAI_SLUG ? 'Configuración WAI' : 'WAI Web'}), el('p', {id: 'empresa', text: 'Cargando…'})),
       (!EMBED&&!DEMO?el('button',{type:'button',class:'boton',id:'panel-logout',hidden:true,onclick:async()=>{await sb?.auth.signOut({scope:'local'});location.reload();},text:'Cerrar sesión'}):null),
       el('label', {class: 'oculto', for: 'sucursal', text: 'Sucursal'}), el('select', {id: 'sucursal', hidden: true})),
     el('div', {class:'navegacion-panel', id:'navegacion-panel', hidden:true},
@@ -405,7 +405,7 @@
     const pend = r.pedidos.filter(p => p.estado === 'pendiente').length;
     if (S.filtro === 'pendiente') {
       $('globo').textContent = String(pend); $('globo').hidden = !pend;
-      if (!EMBED) document.title = (pend ? '(' + pend + ') ' : '') + 'GESTLOK Chat · Panel';
+      if (!EMBED) document.title = (pend ? '(' + pend + ') ' : '') + 'WAI Web · Panel';
       avisarAnfitrion(pend);
       if (S.pendientesVistos !== null && pend > S.pendientesVistos) {
         aviso('Llegó un pedido nuevo');
@@ -898,7 +898,7 @@
     const sucMensajes=S.suc.id;
     const vigente=()=>S.suc?.id===sucMensajes&&S.pestana==='mensajes';
     contenido.replaceChildren(el('p', {class: 'nota', text: 'Cargando…'}));
-    if (!motor) motor = await import('/chat/motor.js?v=20261126comercial1').catch(() => null);
+    if (!motor) motor = await import('/chat/motor.js?v=20261227-wai-web').catch(() => null);
     let a, cat = {categorias: []};
     try { a = await rpc('panel_config', {p_sucursal: sucMensajes}); } catch (e) { if(vigente())contenido.replaceChildren(el('p', {class: 'error', text: e.message})); return; }
     try { cat = await rpc('panel_catalogo', {p_sucursal: sucMensajes}); } catch { /* sin categorías: venta sugerida automática */ }
@@ -1137,12 +1137,164 @@
       }catch(e){estado.textContent='No se pudo consultar la carta visual. Probá actualizar.';}
     })();return caja;
   }
+  // El editor usa la misma fuente de WAI, sin activar WhatsApp. Verifica
+  // la sucursal antes y después de cada operación para no mezclar locales.
+  function bloquePedidoWeb(a, id, editable) {
+    if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace')return null;
+    const host=el('section',{class:'bloque'},el('h3',{text:'Pedidos desde WAI Web'}));
+    const estado=el('p',{class:'nota',role:'status',text:'Cargando configuración del local…'});
+    host.append(estado);
+    const vigente=()=>S.suc?.id===id&&S.pestana==='ajustes'&&host.isConnected;
+    const call=(accion,valor=null)=>rpc('wai_pedidos_ajustes_local',{p_sucursal:id,p_accion:accion,p_valor:valor});
+    const cargar=async()=>{
+      try{
+        const d=await call('obtener');if(!vigente())return;
+        if(d?.sucursal_id!==id)throw Error('No coincide el local.');
+        const url=el('input',{type:'url',maxlength:900,disabled:!editable,placeholder:'https://…'});url.value=d.url||'';
+        const texto=el('textarea',{rows:7,maxlength:850,disabled:!editable});texto.value=d.plantilla||'';
+        let busy=false;const controles=[];
+        const guardar=async(accion,valor)=>{
+          if(!vigente()||!editable||busy)return;
+          if(accion==='guardar_url'&&!valor&&d.url&&!confirm('¿Quitar el enlace de pedidos de este local?'))return;
+          busy=true;controles.forEach(c=>c.disabled=true);
+          try{
+            const r=await call(accion,valor);if(!vigente())return;
+            if(r?.sucursal_id!==id)throw Error('No se confirmó el guardado.');
+            url.value=r.url||'';texto.value=r.plantilla||'';estado.textContent='Guardado para este local.';
+          }catch(e){if(vigente())estado.textContent=e.message;}
+          finally{busy=false;controles.forEach(c=>c.disabled=!editable);}
+        };
+        const boton=(texto,fn)=>{const b=el('button',{type:'button',class:'boton principal',text:texto,disabled:!editable,onclick:fn});controles.push(b);return b;};
+        controles.push(url,texto);
+        host.replaceChildren(el('h3',{text:'Pedidos desde WAI Web'}),
+          el('p',{class:'nota',text:'Se comparte el enlace y mensaje con WAI de este local. No reactiva WhatsApp. El cliente realiza el pedido en la tienda.'}),
+          campo('Enlace de pedidos',url),boton('Guardar enlace',()=>guardar('guardar_url',url.value.trim())),
+          campo('Mensaje de pedidos (incluí {{enlace}} una vez)',texto),boton('Guardar mensaje',()=>guardar('guardar_texto',texto.value.trim())),estado);
+        estado.textContent='Configuración de '+a.nombre+'.';
+      }catch(e){if(vigente())estado.textContent=e.message||'No se pudo consultar la configuración.';}
+    };
+    // Se lee únicamente al abrir Ajustes; no hay intervalo ni suscripción.
+    setTimeout(cargar,0);
+    return host;
+  }
+
+  function bloquePublicidadWeb(a,id,editable){
+    if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace')return null;
+    const host=el('section',{class:'bloque'}),estado=el('p',{class:'nota',role:'status',text:'Cargando publicidad…'});
+    host.append(el('h3',{text:'Publicidad'}),estado);
+    const vigente=()=>S.suc?.id===id&&S.pestana==='ajustes'&&host.isConnected;
+    const call=(args={})=>rpc('wai_publicidad_config',{p_sucursal:id,...args});
+    setTimeout(async()=>{
+      try{
+        const d=await call();if(!vigente()||d.sucursal_id!==id)return;
+        const texto=el('textarea',{rows:4,maxlength:1000,disabled:!editable});texto.value=d.texto||'';
+        const url=el('input',{type:'url',maxlength:1500,disabled:!editable});url.value=d.imagen_url||'';
+        const foto=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',disabled:!editable});
+        const btn=el('button',{type:'button',class:'boton principal',text:'Guardar publicidad',disabled:!editable});
+        const subir=el('button',{type:'button',class:'boton',text:'Subir foto',disabled:!editable});
+        const preview=el('div');
+        const pintar=()=>{preview.replaceChildren();if(url.value&&url.value.includes('/gestlok-chat-cartas/'+id+'/'))preview.append(el('img',{src:url.value,alt:'Publicidad de este local',style:'max-width:100%;max-height:180px;object-fit:contain'}));};
+        pintar();
+        subir.onclick=async()=>{
+          const f=foto.files?.[0];if(!f||f.size>2*1024*1024)return aviso('Elegí una foto JPG, PNG o WebP de hasta 2 MB.',true);
+          const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];if(!ext)return aviso('Formato no permitido.',true);
+          const path=id+'/'+crypto.randomUUID()+'.'+ext;subir.disabled=btn.disabled=true;
+          try{const {error}=await sb.storage.from('gestlok-chat-cartas').upload(path,f,{contentType:f.type,upsert:false});if(error)throw error;
+            if(!vigente())return;url.value=sb.storage.from('gestlok-chat-cartas').getPublicUrl(path).data.publicUrl;pintar();estado.textContent='Foto subida. Guardá para confirmar la publicidad.';
+          }catch(e){estado.textContent=e.message||'No se pudo subir la foto.';}finally{subir.disabled=btn.disabled=!editable;}
+        };
+        btn.onclick=async()=>{
+          if(!vigente())return;
+          btn.disabled=subir.disabled=true;
+          try{const r=await call({p_accion:'guardar',p_texto:texto.value.trim(),p_imagen_url:url.value.trim(),p_modo:d.modo||'ambos'});
+            if(!vigente()||r.sucursal_id!==id)throw Error('No se confirmó el guardado.');
+            texto.value=r.texto||'';url.value=r.imagen_url||'';pintar();estado.textContent='Publicidad guardada para este local.';
+          }catch(e){estado.textContent=e.message;}finally{btn.disabled=subir.disabled=!editable;}
+        };
+        host.replaceChildren(el('h3',{text:'Publicidad'}),el('p',{class:'nota',text:'Texto e imagen opcionales, compartidos con WAI de este local. Se envían manualmente, solo a conversaciones que aceptaron promociones.'}),
+          campo('Texto',texto),campo('Imagen de este local (URL)',url),campo('Elegir foto',foto),subir,preview,btn,estado);
+      }catch(e){if(vigente())estado.textContent=e.message;}
+    },0);
+    return host;
+  }
+
+  function bloqueRetiraWeb(a,id,editable){
+    if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace'||!editable)return null;
+    const host=el('section',{class:'bloque'},el('h3',{text:'Aviso Retira'}));
+    const estado=el('p',{class:'nota',role:'status',text:'Editá el mensaje manual de esta sucursal.'});
+    const vigente=()=>S.suc?.id===id&&S.pestana==='ajustes'&&host.isConnected;
+    const cargar=el('button',{type:'button',class:'boton',text:'Editar Aviso Retira',onclick:async()=>{
+      cargar.disabled=true;
+      try{const d=await rpc('panel_web_retira_config',{p_sucursal:id});if(!vigente()||d.sucursal_id!==id)return;
+        const texto=el('textarea',{rows:5,maxlength:750});texto.value=d.plantilla||'';
+        const guardar=el('button',{type:'button',class:'boton principal',text:'Guardar aviso',onclick:async()=>{
+          guardar.disabled=true;try{const r=await rpc('panel_web_retira_config',{p_sucursal:id,p_texto:texto.value.trim()});if(vigente()&&r.sucursal_id===id){texto.value=r.plantilla;estado.textContent='Guardado para este local.';}}catch(e){estado.textContent=e.message;}finally{guardar.disabled=false;}
+        }});
+        host.replaceChildren(el('h3',{text:'Aviso Retira'}),campo('Mensaje manual',texto),el('p',{class:'nota',text:'Usá {{resena}} si querés incluir el enlace de reseñas de este local. Se omite si no existe.'}),guardar,estado);
+      }catch(e){estado.textContent=e.message;}finally{cargar.disabled=false;}
+    }});
+    host.append(estado,cargar);return host;
+  }
+
+  function bloqueRespuestasWeb(a,id,editable){
+    if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace'||!editable)return null;
+    const host=el('section',{class:'bloque'},el('h3',{text:'Respuestas automáticas y fotos'}));
+    const estado=el('p',{class:'nota',role:'status',text:'Abrí cada editor cuando necesites cambiar algo de este local.'});
+    const cont=el('div');
+    const vigente=()=>S.suc?.id===id&&S.pestana==='ajustes'&&host.isConnected;
+    const respuestas=el('button',{type:'button',class:'boton',text:'Editar respuestas automáticas',onclick:async()=>{
+      respuestas.disabled=true;cont.replaceChildren();
+      try{
+        const d=await rpc('wai_respuestas_locales',{p_sucursal:id});if(!vigente()||d.sucursal_id!==id)return;
+        const campos=[],permitidas=['elogio','ayuda','derivar','consulta','local_cerrado','consulta_abierto','consulta_cerrado','consulta_sin_horario','imagen_reclamo','imagen_comprobante','imagen_desconocida'];
+        for(const [k,b] of Object.entries(d.catalogo||{})){
+          if(!permitidas.includes(k))continue;const v=d.locales?.[k]||d.base?.[k]||b;
+          const texto=el('textarea',{rows:3,maxlength:800});texto.value=v.texto||'';
+          const habilitado=el('input',{type:'checkbox',checked:v.habilitado!==false});
+          campos.push({k,original:v,texto,habilitado});
+          cont.append(el('section',{class:'bloque'},campo(b.titulo,texto),el('label',{class:'check'},habilitado,' Activar respuesta'),el('small',{class:'nota',text:(b.variables||[]).map(x=>'{{'+x+'}}').join(' ')})));
+        }
+        const guardar=el('button',{type:'button',class:'boton principal',text:'Guardar respuestas',onclick:async()=>{
+          if(!vigente())return;const cambios={};for(const x of campos)if(x.texto.value!==x.original.texto||x.habilitado.checked!==(x.original.habilitado!==false))cambios[x.k]={texto:x.texto.value,habilitado:x.habilitado.checked};
+          if(!Object.keys(cambios).length)return aviso('Sin cambios.');
+          guardar.disabled=true;try{const r=await rpc('wai_respuestas_locales',{p_sucursal:id,p_cambios:cambios,p_version:d.version});if(!vigente()||r.sucursal_id!==id)return;aviso('Respuestas guardadas para este local');cont.replaceChildren();}catch(e){aviso(e.message,true);}finally{guardar.disabled=false;}
+        }});
+        cont.append(guardar);
+      }catch(e){estado.textContent=e.message;}finally{respuestas.disabled=false;}
+    }});
+    const fotos=el('button',{type:'button',class:'boton',text:'Editar fotos del local',onclick:async()=>{
+      fotos.disabled=true;cont.replaceChildren();
+      try{
+        const rows=await rpc('wai_fotos_locales',{p_sucursal:id});if(!vigente())return;
+        for(const p of rows||[]){
+          const img=el('img',{src:p.imagen_url||undefined,alt:p.titulo,loading:'lazy',style:'max-width:100%;max-height:160px;object-fit:contain'});
+          const input=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp'});
+          const guardar=el('button',{type:'button',class:'boton',text:'Actualizar foto',onclick:async()=>{
+            const f=input.files?.[0],ext=f&&{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];
+            if(!f||!ext||f.size>2*1024*1024)return aviso('Elegí una imagen de hasta 2 MB.',true);
+            const path=id+'/'+crypto.randomUUID()+'.'+ext;guardar.disabled=true;
+            try{const {error}=await sb.storage.from('gestlok-chat-cartas').upload(path,f,{upsert:false,contentType:f.type});if(error)throw error;
+              if(!vigente())return;const url=sb.storage.from('gestlok-chat-cartas').getPublicUrl(path).data.publicUrl;
+              const actualizado=await rpc('wai_fotos_locales',{p_sucursal:id,p_clave:p.clave,p_version:p.version,p_url:url});
+              const row=actualizado.find(x=>x.clave===p.clave);if(!row||!vigente())return;
+              p.version=row.version;p.imagen_url=row.imagen_url;img.src=row.imagen_url;aviso('Foto actualizada para este local.');
+            }catch(e){aviso(e.message,true);}finally{guardar.disabled=false;}
+          }});
+          cont.append(el('section',{class:'bloque'},el('h4',{text:p.titulo}),img,input,guardar));
+        }
+      }catch(e){estado.textContent=e.message;}finally{fotos.disabled=false;}
+    }});
+    host.append(estado,respuestas,fotos,cont);
+    return host;
+  }
+
   async function verAjustes() {
     contenido.replaceChildren(el('p', {class: 'nota', text: 'Cargando…'}));
     const sucAjustes=S.suc.id;
     let a;
     try { a = await rpc('panel_config', {p_sucursal: sucAjustes}); } catch (e) { if(S.suc.id===sucAjustes&&S.pestana==='ajustes')contenido.replaceChildren(el('p', {class: 'error', text: e.message})); return; }
     const editable = a.nivel === 'configurar';
+    const webEnlace=!WAI_SLUG&&a.modo_pedido==='enlace';
     const adminNumero = a.administradora_chat === true || (WAI_SLUG && a.edicion_local === true);
     if(S.suc.id!==sucAjustes||S.pestana!=='ajustes')return;
     const enlace = 'https://gestlok.com.ar/chat/?s=' + encodeURIComponent(a.slug);
@@ -1253,7 +1405,7 @@
           activa: f.activa.checked, horario: horas.length ? (diasElegidos.length===7?'Todos los días':diasElegidos.map(d=>diasNombres[d-1]).join(', '))+' · '+horas.map(t=>t.inicio+' a '+finTurnoVisible(t.fin)).join(' y ') : f.horario.value, direccion: f.direccion.value,
           dias_apertura:diasElegidos, turnos_chat:horas,
           ...(waiPagos?{wai_medios_pago:waiPagos}:{medios_pago_retiro:pagosRetiro,medios_pago_envio:pagosEnvio,medios_pago:elegidos}),
-          ...(WAI_SLUG?{demora_retiro:f.demora_retiro.value,demora_envio:f.demora_envio.value}:{}),
+          ...((WAI_SLUG||webEnlace)?{demora_retiro:f.demora_retiro.value,demora_envio:f.demora_envio.value}:{}),
           datos_transferencia:f.datos_transferencia.value, carta_texto:f.carta_texto.value,
           carta_imagen_url:f.carta_imagen_url.value.trim(), ubicacion_url:f.ubicacion_url.value.trim(), reservas_info:f.reservas_info.value,
           acepta_retiro: f.acepta_retiro.checked, acepta_envio: f.acepta_envio.checked, envio_costo: costoEnvio,
@@ -1290,7 +1442,7 @@
       el('div', {class: 'dos'}, campo('Costo de envío', inp('envio_costo', {type: 'number', min: '0', step: '1', inputmode: 'numeric'})),
         campo('Pedido mínimo', inp('pedido_minimo', {type: 'number', min: '0', step: '1', inputmode: 'numeric'}))),
       campo('Zona de envío', inp('envio_zona', {type: 'text', maxlength: '300', placeholder: 'Ej.: barrios o localidades a los que llegás'})),
-      WAI_SLUG?el('div',{class:'dos'},campo('Tiempo estimado de retiro',inp('demora_retiro',{type:'text',maxlength:80,placeholder:'Ej.: 15 a 20 minutos'})),campo('Tiempo estimado de delivery',inp('demora_envio',{type:'text',maxlength:80,placeholder:'Ej.: 35 a 45 minutos'}))):null,
+      (WAI_SLUG||webEnlace)?el('div',{class:'dos'},campo('Tiempo estimado de retiro',inp('demora_retiro',{type:'text',maxlength:80,placeholder:'Ej.: 15 a 20 minutos'})),campo('Tiempo estimado de delivery',inp('demora_envio',{type:'text',maxlength:80,placeholder:'Ej.: 35 a 45 minutos'}))):null,
       el('p', {class:'nota',text:'Configurá los medios de pago independientemente para retiro y delivery.'}),
       el('p',{class:'etiqueta',text:'Medios de pago · retiro'}),waiRetiro?waiRetiro.vista:el('div',{class:'medios'},retiro),
       el('p',{class:'etiqueta',text:'Medios de pago · delivery'}),waiEnvio?waiEnvio.vista:el('div',{class:'medios'},envio),
@@ -1393,7 +1545,7 @@
     const canalCancelar=el('button',{type:'button',class:'boton ancho',text:'Cancelar solicitud',disabled:true,hidden:true});
     const canalWhatsApp=el('section',{class:'bloque'},
       el('h3',{text:'Canales de atención'}),
-      el('p',{text:'GESTLOK Chat Web · '+(a.activa?'Activo':'Pausado')}),
+      el('p',{text:'WAI Web · '+(a.activa?'Activo':'Pausado')}),
       el('h4',{text:'GESTLOK WAI · conexión oficial con WhatsApp Business'}),
       el('p',{text:a.whatsapp_local?'Número de contacto: +'+a.whatsapp_local:'Guardá primero el número del local.'}),
       canalEstado,el('p',{class:'nota',text:'Las solicitudes no conectan el número. La persona titular debe autorizar la vinculación oficial de Meta. Hasta verificarla, no se leen ni envían mensajes.'}),
@@ -1418,7 +1570,7 @@
     canalPedir.addEventListener('click',()=>canalAccion('solicitar'));
     canalCancelar.addEventListener('click',()=>canalAccion('cancelar'));
     if(DEMO){canalEstado.textContent='Demostración · no vinculado.';}
-    else if(!ADMIN_CONFIG&&!WAI_SLUG) void rpc('panel_whatsapp_solicitud',{p_sucursal:canalId}).then(canalMostrar).catch(()=>{if(canalVigente())canalEstado.textContent='No pudimos consultar el estado. No se puede solicitar una conexión todavía.';});
+    else if(!ADMIN_CONFIG&&!WAI_SLUG&&!webEnlace) void rpc('panel_whatsapp_solicitud',{p_sucursal:canalId}).then(canalMostrar).catch(()=>{if(canalVigente())canalEstado.textContent='No pudimos consultar el estado. No se puede solicitar una conexión todavía.';});
     // Campañas únicamente con consentimiento del cliente. Avisos de estado siempre separados.
     const pushCampanas=el('section',{class:'bloque'},
       el('h3',{text:'Notificaciones a clientes'}),
@@ -1463,8 +1615,8 @@
     for(const t of turnos){t.inicio.addEventListener('input',syncHorario);t.fin.addEventListener('input',syncHorario);}
     for(const l of dias)l.querySelector('input').addEventListener('change',syncHorario);
     syncHorario();
-    contenido.replaceChildren(...[suscripcion, form, WAI_SLUG?null:bloqueCartaVisual(a,editable), gerentes, resenaForm, WAI_SLUG?null:llevar, WAI_SLUG?null:contactoWhatsApp, ADMIN_CONFIG||WAI_SLUG?null:canalWhatsApp, ADMIN_CONFIG||WAI_SLUG?null:pushCampanas].filter(Boolean));
-    if(ADMIN_CONFIG||WAI_SLUG)return;
+    contenido.replaceChildren(...[suscripcion, form, bloquePedidoWeb(a,sucAjustes,editable), bloquePublicidadWeb(a,sucAjustes,editable), bloqueRetiraWeb(a,sucAjustes,editable), bloqueRespuestasWeb(a,sucAjustes,editable), WAI_SLUG?null:bloqueCartaVisual(a,editable), gerentes, resenaForm, WAI_SLUG?null:llevar, WAI_SLUG?null:contactoWhatsApp, ADMIN_CONFIG||WAI_SLUG||webEnlace?null:canalWhatsApp, ADMIN_CONFIG||WAI_SLUG||webEnlace?null:pushCampanas].filter(Boolean));
+    if(ADMIN_CONFIG||WAI_SLUG||webEnlace)return;
     try{
       const p=await rpc('panel_push_promociones',{p_sucursal:S.suc.id});
       if(S.pestana!=='ajustes')return;
@@ -1693,6 +1845,12 @@
         rpc('panel_conversacion',{p_conversacion:c.id}),
         rpc('panel_estado_conversacion',{p_conversacion:c.id})]);
     } catch(e) {return aviso(e.message,true);}
+    const localId=S.suc.id;
+    let accionesWeb=null;
+    if(!DEMO&&!WAI_SLUG&&puede('gestionar')){
+      try{accionesWeb=await rpc('panel_web_acciones',{p_conversacion:c.id});}catch{/* mantené el panel de mensajes existente */}
+      if(S.suc?.id!==localId)return;
+    }
     const hilo=el('div',{class:'hilo'});
     const pintarMensajes=async (lista) => {
       const nodos=await Promise.all(lista.map(async m=>{
@@ -1721,6 +1879,29 @@
         } catch(e){aviso(e.message,true);}
         finally{botonTransferencia.disabled=deshabilitado || !estado.puede_enviar_transferencia;}
       }});
+    const webAcciones=el('div',{class:'acciones'});
+    const pintarWebAcciones=()=>{
+      if(!accionesWeb?.habilitado)return;
+      const b=el('button',{type:'button',class:'boton',text:accionesWeb.publicidad_enviada?'Publicidad enviada ✓':'Publicidad',disabled:!accionesWeb.puede_publicidad||deshabilitado});
+      const r=el('button',{type:'button',class:'boton',text:accionesWeb.retira_enviado?'Aviso Retira enviado ✓':'Aviso Retira',disabled:!accionesWeb.puede_retira||deshabilitado});
+      const sub=el('small',{class:'nota',text:!accionesWeb.publicidad_configurada?'Configurá Publicidad en Ajustes.':!accionesWeb.consentimiento?'El cliente debe aceptar recibir promociones en este chat.':'Envío manual por WAI Web; sin WhatsApp ni push.'});
+      let enviando=false;
+      const enviarManual=async accion=>{
+        if(enviando||S.suc?.id!==localId||!modal?.open)return;
+        const preview=accion==='retira'?accionesWeb.retira_texto:[accionesWeb.publicidad_texto,accionesWeb.publicidad_imagen?'[Imagen de la publicidad]':''].filter(Boolean).join('\n');
+        if(!confirm('¿Enviar este mensaje por WAI Web?\n\n'+preview))return;
+        enviando=true;b.disabled=r.disabled=true;
+        try{
+          accionesWeb=await rpc('panel_web_acciones',{p_conversacion:c.id,p_accion:accion,p_version:accion==='publicidad'?accionesWeb.publicidad_version:null});
+          if(S.suc?.id!==localId||!modal.open)return;
+          await pintarMensajes(await rpc('panel_conversacion',{p_conversacion:c.id}));
+          aviso('Mensaje guardado en la conversación web.');
+        }catch(e){aviso(e.message,true);}
+        finally{enviando=false;pintarWebAcciones();}
+      };
+      b.onclick=()=>enviarManual('publicidad');r.onclick=()=>enviarManual('retira');webAcciones.replaceChildren(b,r,sub);
+    };
+    pintarWebAcciones();
     let modal;
     const botonCerrar=el('button',{type:'button',class:'boton',text:'Cerrar conversación',disabled:deshabilitado,
       onclick:async()=>{
@@ -1739,7 +1920,8 @@
       deshabilitado ? el('p',{class:'nota',text:'Conversación finalizada por el gerente.'}) : null,
       hilo,
       puede('gestionar') && !deshabilitado ? campo('Responder por este chat',respuesta) : null,
-      puede('gestionar') ? el('div',{class:'acciones'},botonTransferencia,botonCerrar) : null
+      puede('gestionar') ? el('div',{class:'acciones'},botonTransferencia,botonCerrar) : null,
+      accionesWeb?.habilitado?webAcciones:null
     ].filter(Boolean),puede('gestionar') && !deshabilitado ? async()=>{
       if (respuesta.value.trim().length<2) throw Error('Escribí una respuesta para el cliente.');
       await rpc('panel_responder',{p_conversacion:c.id,p_texto:respuesta.value.trim(),p_reclamo:reclamoId});
