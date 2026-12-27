@@ -28,7 +28,7 @@ const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'a
 const globalPause=!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && window.GESTLOK_CHAT_CONFIG?.serviciosPausados===true;
 const pilot=window.GESTLOK_CHAT_CONFIG?.waiPiloto;
 let pilotClosed=false;
-const pilotSlugs=['mi-gusto-munro','mi-gusto-torcuato'];
+const pilotSlugs=Array.isArray(pilot?.locales)?pilot.locales.filter(s=>['mi-gusto-munro','mi-gusto-torcuato'].includes(s)):['mi-gusto-munro','mi-gusto-torcuato'];
 const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
 const validPilotWindow=Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000;
 const pilotActive=()=>globalPause&&!pilotClosed&&!trialPanel&&validPilotWindow&&Date.now()>=pilotStart&&Date.now()<pilotEnd;
@@ -39,7 +39,7 @@ if(globalPause&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
  access('GESTLOK WAI en pausa','Servicio suspendido temporalmente. Tus datos y vinculaciones se conservan.',node('a',{href:'/'},'Volver a GESTLOK'));return;
 }
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
-if(pilotActive()&&!slug){access('Elegí tu local','Piloto WAI de consumo controlado.',...pilotSlugs.map((s,i)=>node('p',{},node('a',{class:'btn',href:portalBase+'?local='+s},i?'Mi Gusto Don Torcuato':'Mi Gusto Munro'))));return;}
+if(pilotActive()&&!slug){access('Elegí tu local','Piloto WAI de consumo controlado.',...pilotSlugs.map(s=>node('p',{},node('a',{class:'btn',href:portalBase+'?local='+s},s==='mi-gusto-torcuato'?'Mi Gusto Don Torcuato':'Mi Gusto Munro'))));return;}
 if(pilotActive()){setTimeout(()=>location.reload(),Math.max(0,pilotEnd-Date.now()));}
 const monitorWai=code=>{try{window.GestlokWaiMonitor?.(code);}catch{}};
 let sb;
