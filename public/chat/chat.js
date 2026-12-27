@@ -2,7 +2,7 @@
  * Habla solo con la función segura «gestlok-chat». Nunca usa innerHTML con datos: todo va por textContent.
  * Modo demostración sin red: ?demo=1 (usa el mismo motor con una carta de ejemplo).
  */
-import {botonesBienvenida, carteleraDelDia, descuentoEfectivoAplica, describirLinea, detallesLinea, esCantidad, faltantes, pesos, promocionesVigentes, responder, soloEfectivo, textoEstadoPedido, totalCarrito, totalSinDescuento, unidades, urlResena, usaMenuInteractivo, validarLinea, valoresDisponibles, PAGOS} from './motor.js?v=20261126comercial1';
+import {botonesBienvenida, carteleraDelDia, descuentoEfectivoAplica, describirLinea, detallesLinea, enlacePedidoExterno, esCantidad, faltantes, pesos, promocionesVigentes, responder, soloEfectivo, textoEstadoPedido, totalCarrito, totalSinDescuento, unidades, urlResena, usaMenuInteractivo, validarLinea, valoresDisponibles, PAGOS} from './motor.js?v=20261227-wai-web';
 
 import {cartaVisualHabilitada, productosVisuales, pasoVisual, cartaMiGustoHabilitada} from './carta-visual.mjs?v=20261127prueba1';
 import {cartaMarcaHabilitada, consultaCartaMarca, hojasCartaMarca} from './carta-marca.mjs?v=20261219visual';
@@ -123,6 +123,7 @@ function recuperarUltimoPedido() {
   } catch { return []; }
 }
 function repetirUltimoPedido() {
+  if(S.sucursal?.modo_pedido==='enlace')return abrirCarta();
   if (S.pedido && ['pendiente','confirmado'].includes(S.pedido.estado))
     return burbuja('asistente','Primero esperá la resolución de tu pedido actual.');
   if (S.borrador.length || S.carrito.length)
@@ -182,7 +183,19 @@ async function api(accion, extra = {}) {
 // ---------------------------------------------------------------------------------------------- mensajes
 const lista = $('mensajes');
 function bajar() { requestAnimationFrame(() => { lista.scrollTop = lista.scrollHeight; }); }
-function burbuja(rol, texto) { lista.append(el('div', {class: 'burbuja ' + rol, text: texto})); bajar(); }
+function burbuja(rol, texto) {
+  const n=el('div',{class:'burbuja '+rol});
+  const permitido=[enlacePedidoExterno(S.sucursal),urlResena(S.sucursal?.resena_url),
+    /^https:\/\/whatsapp[.]com\/channel\/[A-Za-z0-9_-]+$/.test(S.sucursal?.canal_url||'')?S.sucursal.canal_url:''].filter(Boolean);
+  const mensaje=String(texto||''),url=(rol==='asistente'||rol==='local')?permitido.find(v=>mensaje.includes(v)):'';
+  const fotoCarta=rol==='asistente'&&S.sucursal?.modo_pedido==='enlace'&&S.sucursal.fotos_web?.find(p=>p.url&&mensaje.endsWith('\n'+p.url));
+  const foto=rol==='local'&&typeof CFG.url==='string'&&mensaje.startsWith(CFG.url.replace(/\/$/,'')+'/storage/')&&/^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/gestlok-chat-cartas\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(mensaje);
+  if(fotoCarta)n.append(document.createTextNode(mensaje.slice(0,-fotoCarta.url.length-1)),el('a',{href:fotoCarta.url,target:'_blank',rel:'noopener noreferrer'},el('img',{src:fotoCarta.url,alt:fotoCarta.label,loading:'lazy',style:'max-width:100%;height:auto'})));
+  else if(foto)n.append(el('a',{href:mensaje,target:'_blank',rel:'noopener noreferrer'},el('img',{src:mensaje,alt:'Publicidad del local',loading:'lazy',style:'max-width:100%;height:auto'})));
+  else if(url){const i=mensaje.indexOf(url);n.append(document.createTextNode(mensaje.slice(0,i)),el('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:url}),document.createTextNode(mensaje.slice(i+url.length)));}
+  else n.textContent=mensaje;
+  lista.append(n);bajar();
+}
 /* La primera bienvenida es una portada de chat, no un bloque de instrucciones.
  * Los avisos de cierre/programación se conservan como mensajes reales. */
 function esSaludoInicial(m) {
@@ -258,10 +271,10 @@ function chips(botones) {
   // El acceso principal a la carta debe verse primero aunque el servidor todavía
   // lo envíe como «Ver menú». «Agregar más» mantiene su función en pedidos existentes.
   // «Ver menú completo» (debajo de la lista de promociones) no es la acción de bienvenida: queda al final.
-  const principal = b => b.id === 'carta' && /^(ver( el)? men[uú]|ver la carta|hacer un pedido|armar mi pedido)$/i.test(String(b.texto || '').trim());
+  const principal = b => b.id === 'pedido_externo' || (S.sucursal?.modo_pedido!=='enlace' && b.id === 'carta' && /^(ver( el)? men[uú]|ver la carta|hacer un pedido|armar mi pedido)$/i.test(String(b.texto || '').trim()));
   const ordenados = [...ordenarBotones(botones)].sort((a, b) => Number(principal(b)) - Number(principal(a)));
   // «Ver menú»: la carta completa con precios, solo para mirar, sin empezar un pedido.
-  if (ordenados.some(principal) && !ordenados.some(b => b.id === '__ver_menu')) ordenados.splice(1, 0, {id: '__ver_menu', texto: 'Ver menú'});
+  if (ordenados.some(principal) && !ordenados.some(b => b.id === '__ver_menu' || (S.sucursal?.modo_pedido==='enlace'&&['carta','web_carta'].includes(b.id)))) ordenados.splice(1, 0, {id: '__ver_menu', texto: 'Ver menú'});
   lista.append(el('div', {class: 'chips'}, ordenados.map(b => el('button', {
     type: 'button',
     class: 'chip' + (principal(b) ? ' chip-hacer-pedido' : '') +
@@ -280,6 +293,7 @@ function mensajeAsistente(m, {abrir = true, mostrarFoto = false} = {}) {
     if (m.categoria && S.catalogo.categorias.some(c => c.id === m.categoria)) S.categoria = m.categoria;
     const ver = () => {
       if(cartaMarcaActiva() && !m.categoria && !S.pedido)return mostrarCategoriasMarca();
+      if(S.sucursal?.modo_pedido==='enlace')return abrirCarta({soloVer:true});
       return m.categoria || !pilotoCartaVisual() ? abrirCarta() : abrirOpcionesCarta();
     };
     if(tieneCartaConfigurada()&&!m.categoria){
@@ -305,7 +319,7 @@ const producto = id => S.catalogo.productos.find(p => p.id === id);
 const BOTONES_BASE = () => S.carrito.length
   ? [{id: 'finalizar', texto: 'Enviar pedido'}, {id: 'carta', texto: 'Agregar más'}, {id: 'soporte', texto: 'Ayuda con mi pedido'}]
   : [...botonesBienvenida(S.sucursal, S.catalogo),
-      ...(recuperarUltimoPedido().length ? [{id:'repetir',texto:'Repetir mi último pedido'}] : [])];
+      ...(S.sucursal?.modo_pedido!=='enlace'&&recuperarUltimoPedido().length ? [{id:'repetir',texto:'Repetir mi último pedido'}] : [])];
 
 
 async function enviar(entrada, textoVisible, {cancelacionConfirmada = false} = {}) {
@@ -350,7 +364,7 @@ async function enviar(entrada, textoVisible, {cancelacionConfirmada = false} = {
       if (S.pedido && !S.cerrada) $('redactar').hidden = ['pendiente','confirmado','terminado'].includes(S.pedido.estado) && !S.soportePendiente;
       programarSondeo();
     }
-    const consultaVisual = cartaMarcaActiva() && !S.pedido && !r.pedido && !entrada.agregar_varios &&
+    const consultaVisual = !r.mensajes?.some(m=>m.tipo==='enlace_pedido') && cartaMarcaActiva() && !S.pedido && !r.pedido && !entrada.agregar_varios &&
       (entrada.boton==='promociones'?'promos':!entrada.boton?consultaCartaMarca(entrada.texto):null);
     for (const m of r.mensajes || []) mensajeAsistente(m,{abrir:!consultaVisual,mostrarFoto:!entrada.boton&&!S.pedido&&/\b(carta|menu|menú|precios?)\b/i.test(entrada.texto||'')});
     if(consultaVisual) mostrarCategoriasMarca(consultaVisual);
@@ -377,7 +391,7 @@ function tocarBoton(b) {
   }
   if (b.id === 'repetir') return repetirUltimoPedido();
   if (b.id === 'cancelar') return abrirConfirmacionCancelar();
-  if (b.id === 'carta') return abrirCarta();
+  if (b.id === 'carta') return abrirCarta({soloVer:S.sucursal?.modo_pedido==='enlace'});
   if (b.id === '__ver_menu') return tieneCartaConfigurada() ? mostrarCartaConfigurada() : pilotoCartaVisual() ? abrirOpcionesCarta() : cartaMarcaActiva() && !S.pedido ? mostrarCategoriasMarca() : abrirCarta({soloVer: true});
   if (b.id === 'promociones' && cartaMarcaActiva() && !S.pedido) return mostrarCategoriasMarca('promos');
   if (b.id === 'finalizar' && S.borrador.length) return abrirSeleccion();
@@ -503,9 +517,12 @@ function mostrarPedido(p) {
 function programarSondeo() {
   clearTimeout(S.sondeo);
   if (S.cerrada) return;
+  // WAI Web no tiene pedidos internos nuevos. No consultar en reposo ni cuando
+  // está oculta: sólo soporte o el seguimiento de un pedido web preexistente.
+  if(S.sucursal?.modo_pedido==='enlace'&&!S.soportePendiente&&!['pendiente','confirmado'].includes(S.pedido?.estado))return;
   S.sondeo = setTimeout(async () => {
     // Mantener contacto con el gerente durante soporte, aun si el cliente cambia de pestaña.
-    if (document.hidden && !S.soportePendiente) return programarSondeo();
+    if (document.hidden && (S.sucursal?.modo_pedido==='enlace'||!S.soportePendiente)) return programarSondeo();
     try {
       const r = await api('estado', {desde: S.ultimoLocal});
       if (r.ok) {
@@ -690,6 +707,10 @@ function abrirCartaVisual() {
   pintar();abrirHoja('Carta visual',raiz);
 }
 function abrirCarta({soloVer = false} = {}) {
+  if(S.sucursal?.modo_pedido==='enlace'&&!soloVer&&!S.carrito.length&&!['pendiente','confirmado','terminado'].includes(S.pedido?.estado)){
+    if(!enlacePedidoExterno(S.sucursal))return burbuja('asistente','El local no tiene un enlace para pedidos. Puede hablar con el gerente.');
+    cerrarHoja();return enviar({boton:'pedido_externo'},'Hacer un pedido');
+  }
   let mirando = soloVer;
   const cats = categoriasMenu();
   const posCat = new Map(cats.map((c, i) => [c.id, i]));
@@ -826,7 +847,7 @@ function abrirCarta({soloVer = false} = {}) {
       mirando ? el('div', {class: 'menu-pie'},
         el('div', {class: 'menu-pie-texto', text: 'Esta es nuestra carta. Para pedir, toque «Hacer un pedido».'}),
         el('button', {type: 'button', class: 'boton principal ancho', text: 'Hacer un pedido',
-          onclick: () => { mirando = false; pintar(); }})) :
+          onclick: () => { if(S.sucursal?.modo_pedido==='enlace')return abrirCarta(); mirando = false; pintar(); }})) :
       el('div', {class: 'menu-pie'},
         el('div', {class: 'menu-pie-texto', 'aria-live': 'polite', text: S.borrador.length
           ? cantidadSeleccionada + (cantidadSeleccionada === 1 ? ' producto seleccionado · ' : ' productos seleccionados · ') +
@@ -854,6 +875,8 @@ function iconoTacho() {
   return svg;
 }
 function abrirProducto(p, sugerido = {}, inline = null) {
+  if(S.sucursal?.modo_pedido==='enlace'&&!S.carrito.length&&!S.pedido&&!inline)return abrirCarta();
+
   let cantidad = Math.min(50, Math.max(1, Number(sugerido.cantidad) || 1));
   const elegidas = {};
   for (const g of p.opciones || []) elegidas[g.id] = esCantidad(g) ? {...(sugerido.opciones?.[g.id] || {})} : [...(sugerido.opciones?.[g.id] || [])];
@@ -1339,7 +1362,7 @@ $('redactar').addEventListener('submit', e => {
     }
   });
 });
-$('btn-carta').onclick = () => pilotoCartaVisual() ? abrirOpcionesCarta() : cartaMarcaActiva() && !S.pedido ? mostrarCategoriasMarca() : abrirCarta();
+$('btn-carta').onclick = () => S.sucursal?.modo_pedido==='enlace'?enviar({boton:'web_carta'},'Ver carta con fotos'):pilotoCartaVisual() ? abrirOpcionesCarta() : cartaMarcaActiva() && !S.pedido ? mostrarCategoriasMarca() : abrirCarta({soloVer:S.sucursal?.modo_pedido==='enlace'});
 $('btn-notificaciones').onclick=()=>window.GestLokChatPush?.open();
 $('btn-carrito').onclick = abrirCarrito;
 $('btn-finalizar').onclick = () => S.borrador.length ? abrirSeleccion() : enviar({boton: 'finalizar'}, 'Enviar pedido');
@@ -1414,7 +1437,7 @@ function pantallaFija(titulo, detalle, extra) {
   $('btn-notificaciones').hidden = true;
   $('btn-carta').disabled = true;
   // QA B7: el encabezado nunca queda en «Cargando…».
-  if ($('titulo').textContent === 'Cargando…') { $('titulo').textContent = 'GESTLOK Chat'; document.title = titulo + ' · GESTLOK Chat'; }
+  if ($('titulo').textContent === 'Cargando…') { $('titulo').textContent = 'WAI Web'; document.title = titulo + ' · WAI Web'; }
   lista.replaceChildren(el('div', {class: 'pausado'}, el('h2', {text: titulo}), el('p', {text: detalle}), ...(extra || [])));
 }
 /* QA U5: con el chat en pausa, el cliente ve el horario, la próxima apertura y cómo escribirle al local. */
@@ -1446,11 +1469,32 @@ async function iniciar() {
   if (r.expirada === true) limpiarSesionExpirada();
   S.sucursal = r.sucursal; S.catalogo = r.catalogo || S.catalogo;
   actualizarWhatsApp(S.sucursal);
-  if(!DEMO&&window.GestLokChatPush){
+  if(!DEMO&&S.sucursal?.modo_pedido==='enlace'&&!r.cerrada){
+    const permiso=el('input',{type:'checkbox',checked:r.publicidad_permitida===true});
+    const aviso=el('small',{role:'status'});
+    permiso.addEventListener('change',async()=>{
+      const valor=permiso.checked;permiso.disabled=true;
+      try{const resultado=await api('promos_web',{permitido:valor});if(!resultado.ok)throw Error('No se guardó');permiso.checked=resultado.publicidad_permitida===true;aviso.textContent='Preferencia guardada.';}
+      catch{permiso.checked=!valor;aviso.textContent='No se pudo guardar la preferencia.';}finally{permiso.disabled=false;}
+    });
+    const refrescar=el('button',{type:'button',class:'boton chico',text:'Actualizar mensajes',onclick:async()=>{
+      if(S.cerrada)return;refrescar.disabled=true;clearTimeout(S.sondeo);
+      try{
+        const r=await api('estado',{desde:S.ultimoLocal});
+        if(!r.ok)throw Error('No se pudo actualizar');
+        for(const m of r.mensajes_local||[]){if(!Number.isSafeInteger(m.id)||m.id<=S.ultimoLocal)continue;S.ultimoLocal=m.id;burbuja('local',m.texto);}
+        S.soportePendiente=r.soporte_pendiente===true;
+        if(r.cerrada)mostrarCierre();else if(r.pedidos?.[0])mostrarPedido(r.pedidos[0]);
+        aviso.textContent='Mensajes actualizados.';
+      }catch{aviso.textContent='No se pudo actualizar. Intentá otra vez.';}finally{refrescar.disabled=false;programarSondeo();}
+    }});
+    $('app').append(el('div',{class:'pie'},el('label',{},permiso,' Quiero recibir promociones en esta conversación. '),refrescar,aviso));
+  }
+  if(!DEMO&&S.sucursal?.modo_pedido!=='enlace'&&window.GestLokChatPush){
     window.GestLokChatPush.setup(SLUG,TOKEN);
     $('btn-notificaciones').hidden = false;
   }
-  restaurarDatos(); restaurarBorrador();
+  restaurarDatos(); if(S.sucursal?.modo_pedido!=='enlace')restaurarBorrador();
   S.soportePendiente = r.soporte_pendiente === true;
   S.ultimoLocal = Math.max(0, ...(r.mensajes || []).filter(m => m.rol === 'local')
     .map(m => Number.isSafeInteger(m.id) ? m.id : 0));
@@ -1464,7 +1508,7 @@ async function iniciar() {
   let saludoMostrado = false;
   for (const [indice, m] of (r.mensajes || []).entries()) {
     if (indice === 0 && m.rol === 'asistente' && esSaludoInicial(m)) {
-      bienvenidaVisual(); saludoMostrado = true; continue;
+      bienvenidaVisual(); if(S.sucursal?.modo_pedido==='enlace')burbuja('asistente',m.texto); saludoMostrado = true; continue;
     }
     if (m.rol === 'cliente' && urlsFotos.has(Number(m.id))) {
       burbujaFoto('cliente',urlsFotos.get(Number(m.id)),'Foto enviada al gerente');continue;
@@ -1473,7 +1517,7 @@ async function iniciar() {
   }
   for (const [indice, m] of (r.nuevos || []).entries()) {
     if (!saludoMostrado && indice === 0 && !(r.mensajes || []).length && esSaludoInicial(m)) {
-      bienvenidaVisual(); chips(m.botones); saludoMostrado = true; continue;
+      bienvenidaVisual(); if(S.sucursal?.modo_pedido==='enlace')burbuja('asistente',m.texto); chips(m.botones); saludoMostrado = true; continue;
     }
     mensajeAsistente(m, {abrir: false});
   }
@@ -1481,7 +1525,7 @@ async function iniciar() {
   const pedidoEnCurso=!!(r.pedidos?.[0] && ['pendiente','confirmado','terminado'].includes(r.pedidos[0].estado));
   if (!r.cerrada && !pedidoEnCurso) {
     if (!(r.nuevos || []).length) chips(BOTONES_BASE());
-    else if (!S.carrito.length && recuperarUltimoPedido().length)
+    else if (S.sucursal?.modo_pedido!=='enlace'&&!S.carrito.length && recuperarUltimoPedido().length)
       chips([{id:'repetir',texto:'Repetir mi último pedido'}]);
   }
   if (r.pedidos?.[0]) mostrarPedido(r.pedidos[0]);

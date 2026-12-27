@@ -15,7 +15,7 @@
  */
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
 import { carteleraDelDia, cierrePedido, clasificarSoporte, consultaAjena, describirLinea, formalizar, reclamoConDetalle, reclamoEnEspera,
-  responder, sinReclamoEnEspera, textoEstadoPedido, textoPedirDetalle, totalCarrito, TEXTO_FOTO_FALTANTE } from "./motor.js";
+  respuestaWeb, responder, sinReclamoEnEspera, textoEstadoPedido, textoPedirDetalle, totalCarrito, TEXTO_FOTO_FALTANTE } from "./motor.js";
 import { bienvenidaIA, responderIA } from "./ia.js";
 
 type Json = Record<string, unknown>;
@@ -32,7 +32,7 @@ const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const BOTON_TEXTO: Record<string, string> = {
-  carta: "Hacer un pedido", promociones: "Ver promociones", horario: "Horario y envío", pago: "Medios de pago", finalizar: "Finalizar pedido",
+  carta: "Hacer un pedido", pedido_externo:"Hacer un pedido", resena_web:"Dejar una reseña", canal_web:"Unirme al canal", promociones: "Ver promociones", horario: "Horario y envío", pago: "Medios de pago", finalizar: "Finalizar pedido",
   carrito: "Ver mi pedido", estado: "¿Cómo va mi pedido?", cancelar: "Cancelar pedido",
   soporte: "Ayuda con mi pedido", demora: "Consultar demora", reclamo_demora: "Avisar demora al gerente",
   reclamo_faltante: "Faltante en mi pedido", reclamo_otro: "Otro reclamo",
@@ -200,6 +200,11 @@ Deno.serve(async (req) => {
     }
     const cierre = await rpc("gestlok_chat_srv_cierre", {p_conversacion:convId,p_token_hash:hash});
     const cerrada = cierre.cerrada === true;
+    if (accion === "promos_web") {
+      if(cerrada || sucursal.modo_pedido !== "enlace" || typeof body.permitido !== "boolean") return json({ok:false,error:"Opción no disponible."},409,origen);
+      const permitido=await rpc("gestlok_chat_srv_web_consentimiento",{p_conversacion:convId,p_token_hash:hash,p_permitido:body.permitido});
+      return json({ok:true,publicidad_permitida:(permitido as unknown)===true},200,origen);
+    }
     if (accion === "recordar") {
       if (cerrada) return json({ok:false,error:"Iniciá una conversación nueva para pedir."},409,origen);
       const tel = String(body.telefono ?? "").replace(/\D/g,"");
@@ -256,7 +261,7 @@ Deno.serve(async (req) => {
         estado = { ...r.estado, cartelera: cartelera.clave }; extra = r.mensajes;
         // La bienvenida la escribe la IA (si está activa y con clave). Botones, carrito, carta y avisos siguen
         // siendo del sistema. Si la IA tarda, falla o responde algo dudoso, queda la bienvenida guiada.
-        if (privado.ia_activa !== false && IA.clave && extra.length) {
+        if (sucursal.modo_pedido !== "enlace" && privado.ia_activa !== false && IA.clave && extra.length) {
           try {
             const saludo = await bienvenidaIA({ sucursal, privado, config: IA });
             const at = (sucursal.atencion as Json) || {};
@@ -281,6 +286,7 @@ Deno.serve(async (req) => {
         return {mensaje_id:f.mensaje_id,url:data?.signedUrl||null};
       }));
       return json({ ok: true, sucursal, catalogo, expirada:conv.expirada === true,
+        publicidad_permitida:sucursal.modo_pedido === "enlace"&&!cerrada ? (await rpc("gestlok_chat_srv_web_consentimiento",{p_conversacion:convId,p_token_hash:hash}) as unknown) === true : false,
         mensajes: mensajes.map(m=>({...m,texto:sinCodigo(String(m.texto||''))})),
         nuevos:extra.map(m=>({...m,texto:sinCodigo(String(m.texto||''))})),
         carrito: (estado as Json).carrito ?? [],
@@ -396,7 +402,7 @@ Deno.serve(async (req) => {
     const noEntiende = (t: Turno) => t.mensajes.length === 1 && !t.accion &&
       /^(No (le|te) entendí bien|No (puedo|sabemos) responder)/i.test(String(t.mensajes[0].texto || ''));
     let r = responder({ sucursal, catalogo, estado: conv.estado, entrada, mensajes: mensajesLocal }) as Turno;
-    if (textoOriginal && noEntiende(r) && privado.ia_activa !== false && IA.clave) {
+    if (sucursal.modo_pedido !== "enlace" && textoOriginal && noEntiende(r) && privado.ia_activa !== false && IA.clave) {
       try {
         r = await responderIA({ sucursal, privado, catalogo, estado: conv.estado, historial: conv.mensajes,
           texto: textoOriginal, config: IA }) as Turno;
@@ -412,7 +418,7 @@ Deno.serve(async (req) => {
       const t=await rpc("gestlok_chat_srv_reclamo",{
         p_conversacion:convId,p_token_hash:hash,p_ip_hash:ipHash,
         p_tipo:'consulta',p_detalle:textoOriginal});
-      return json({ok:true,mensajes:[{texto:sinCodigo(String(t.texto))}],
+      return json({ok:true,mensajes:[{texto:sinCodigo(sucursal.modo_pedido==="enlace"?respuestaWeb(sucursal,"consulta",String(t.texto)):String(t.texto))}],
         carrito:(conv.estado as Json)?.carrito || [],soporte_pendiente:true,motor:'guiado'},200,origen);
     }
     if (r.accion?.tipo === 'derivar') {

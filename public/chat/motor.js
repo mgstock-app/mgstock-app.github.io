@@ -868,12 +868,49 @@ function intencion(t) {
   return 'texto';
 }
 
+// WAI Web: validated public configuration, sourced from the same local as WAI.
+// A configured external-order store never falls back to the old ordering flow.
+export function enlacePedidoExterno(s) {
+  if(s?.modo_pedido!=='enlace')return '';
+  const u=String(s.pedido_externo?.url||'').trim();
+  if(!u||u.length>900||/[\s<>"'\\]/.test(u))return '';
+  try{const x=new URL(u);return x.protocol==='https:'&&!x.username&&!x.password&&!x.port?x.href:'';}catch{return '';}
+}
+function pideEnlacePedido(t){
+  const n=normalizar(t);
+  return /^(?:quiero|quisiera|queria) pedir$/.test(n)||/^(?:(?:hola|buenas|buen dia|buenas tardes|buenas noches)[, ]+)?(?:y )?(?:el )?(?:pedido|pedidos)$/.test(n)||
+    /\b(?:hacer|realizar|armar|queria hacer|quiero hacer|quiero realizar|quiero pedir|quisiera pedir) (?:un |mi |el )?pedido\b/.test(n)||
+    /\b(?:link|enlace|aplicacion|app)\b.*\b(?:pedir|pedido|pedidos)\b/.test(n)||
+    /\b(?:como|donde) (?:hago|puedo|se hace|realizo) (?:un |el |mi )?(?:pedido|pedir)\b/.test(n);
+}
+export function respuestaWeb(s,k,fallback=''){
+  const r=s?.respuestas_web?.[k];
+  if(r?.habilitado===false)return '';
+  const apertura=s?.atencion?.proximo_texto||'cuando vuelva a estar disponible';
+  const datos={empresa:s?.empresa||s?.nombre||'el local',apertura,proxima:s?.atencion?.proximo_texto?' Volvemos a abrir '+apertura+'.':'',fecha:apertura};
+  return String(r?.texto||fallback).replace(/\{\{(empresa|apertura|proxima|fecha)\}\}/g,(_,key)=>datos[key]);
+}
+function fotosWeb(s){return (Array.isArray(s?.fotos_web)?s.fotos_web:[]).filter(p=>/^carta_[a-z0-9_]+$/.test(p?.id||'')&&typeof p.label==='string'&&(/^https:\/\/gestlok[.]com[.]ar\/chat\/carta-wai\/[a-z0-9_-]+[.](jpg|jpeg|png|webp)$/i.test(p.url||'')||/^https:\/\/[a-z0-9]+[.]supabase[.]co\/storage\/v1\/object\/public\/gestlok-chat-cartas\/[0-9a-f-]{36}\/[0-9a-f-]{36}[.](jpg|jpeg|png|webp)$/i.test(p.url||'')));}
 const BOTONES_INICIO = [
   {id: 'carta', texto: 'Hacer un pedido'}, {id: 'horario', texto: 'Horario y envío'},
   {id: 'pago', texto: 'Medios de pago'}, {id: 'soporte', texto: 'Ayuda con mi pedido'},
 ];
 /** Botones del saludo: «Hacer un pedido» primero y, con menú interactivo y promos vigentes, «Ver promociones». */
 export function botonesBienvenida(sucursal, catalogo) {
+  if(sucursal?.modo_pedido==='enlace'){
+    const mapa={pedido:'pedido_externo',catalogo:'web_carta',horario:'horario',humano:'hablar_gerente',pago:'pago',promos:'promociones',direccion:'direccion'};
+    const opts=Array.isArray(sucursal.inicio_web?.opciones)?sucursal.inicio_web.opciones:[{id:'catalogo',label:'Ver carta con fotos'},{id:'horario',label:'Horarios y ubicación'},{id:'pedido',label:'Hacer un pedido'},{id:'humano',label:'Hablar con una persona'}];
+    const botones=opts.flatMap(o=>{
+      const id=mapa[o.id]||(fotosWeb(sucursal).some(p=>p.id===o.id)?'web_foto:'+o.id:/^resp_[a-f0-9]{32}$/.test(o.id||'')&&typeof o.respuesta==='string'?'web_respuesta:'+o.id:'');
+      if(!id||id==='pedido_externo'&&!enlacePedidoExterno(sucursal))return [];
+      return [{id,texto:String(o.label||'').slice(0,80)}];
+    });
+    // Conservar opciones básicas incluso si el modelo tiene un menú parcial.
+    for(const b of [{id:'promociones',texto:'Ver promociones'},{id:'pago',texto:'Medios de pago'},{id:'soporte',texto:'Ayuda con mi pedido'}])if(!botones.some(x=>x.id===b.id))botones.push(b);
+    if(urlResena(sucursal.resena_url))botones.push({id:'resena_web',texto:'Dejar una reseña'});
+    if(/^https:\/\/whatsapp[.]com\/channel\/[a-zA-Z0-9_-]+$/.test(sucursal.canal_url||''))botones.push({id:'canal_web',texto:'Unirme al canal'});
+    return botones;
+  }
   return usaMenuInteractivo(sucursal) && promocionesVigentes(catalogo).length
     ? [BOTONES_INICIO[0], {id: 'promociones', texto: 'Ver promociones'}, ...BOTONES_INICIO.slice(1)]
     : BOTONES_INICIO;
@@ -889,7 +926,7 @@ export function momentoDelDia(ahora = new Date()) {
 export function guiaBotones(botones) {
   const lista = (botones || []).filter(b => b && b.texto);
   const nombre = b => '«' + b.texto + '»';
-  const pedir = lista.find(b => b.id === 'carta');
+  const pedir = lista.find(b => b.id === 'pedido_externo') || lista.find(b => b.id === 'carta' && b.texto==='Hacer un pedido');
   const otros = lista.filter(b => b !== pedir).map(nombre);
   const unir = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' o ' + xs[xs.length - 1] : xs[0];
   return [pedir ? 'Para hacer su pedido, toque ' + nombre(pedir) + ' aquí abajo.' : '',
@@ -934,6 +971,11 @@ export function pagosDe(s, entrega) {
   return Array.isArray(personalizados) && personalizados.length ? personalizados : (s.medios_pago || ['efectivo']);
 }
 export function textoPago(s) {
+  if(s.modo_pedido==='enlace'&&s.wai_medios_pago){
+    const names=k=>Array.isArray(s.wai_medios_pago[k])?s.wai_medios_pago[k].filter(m=>m?.activo===true).map(m=>m.nombre).filter(Boolean).join(', '):'';
+    const r=names('retiro'),d=names('delivery');
+    if(r||d)return [s.acepta_retiro&&r?'Retiro en el local: '+r+'.':'',s.acepta_envio&&d?'Delivery: '+d+'.':''].filter(Boolean).join('\n')||'Consultá los medios de pago con el local.';
+  }
   const retiro = s.acepta_retiro ? 'Retiro en el local: ' + pagosDe(s, 'retiro').map(m => PAGOS[m] || m).join(', ') + '.' : '';
   const envio = s.acepta_envio ? 'Delivery: ' + pagosDe(s, 'envio').map(m => PAGOS[m] || m).join(', ') + '.' : '';
   return [retiro, envio].filter(Boolean).join('\n') || 'Consultá los medios de pago con el local.';
@@ -984,7 +1026,12 @@ export function responder({sucursal, catalogo, estado, entrada, mensajes, ahora}
   const s = sucursal || {};
   const e = limpiarEstado(estado, catalogo);
   const out = [];
-  const decir = (texto, extra = {}) => out.push({texto:formalizar(texto), ...extra});
+  const decir = (texto, extra = {}) => {
+    if(s.modo_pedido==='enlace'&&!e.carrito.length&&extra.botones?.some(b=>b.id==='carta'&&b.texto==='Hacer un pedido')){
+      extra={...extra,botones:botonesBienvenida(s,catalogo)};
+    }
+    out.push({texto:formalizar(texto), ...extra});
+  };
   const fin = (accion) => ({estado: e, mensajes: out, ...(accion ? {accion} : {})});
   entrada = entrada || {};
   const menuInteractivo = usaMenuInteractivo(s);
@@ -994,6 +1041,46 @@ export function responder({sucursal, catalogo, estado, entrada, mensajes, ahora}
     decir(s.especial ? 'Ahora rige ' + s.especial.nombre + ': quitamos de su pedido lo que no forma parte de la promo.'
       : quitados === 1 ? 'Un producto de su pedido ya no está disponible y lo quitamos.'
       : 'Algunos productos de su pedido ya no están disponibles y los quitamos.');
+  }
+
+  if(s.modo_pedido==='enlace' && !e.carrito.length){
+    const url=enlacePedidoExterno(s);
+    const personalizada=String(entrada.boton||'').startsWith('web_respuesta:')&&Array.isArray(s.inicio_web?.opciones)?s.inicio_web.opciones.find(o=>'web_respuesta:'+o.id===entrada.boton&&/^resp_[a-f0-9]{32}$/.test(o.id||'')):null;
+    if(personalizada&&typeof personalizada.respuesta==='string'){out.push({texto:personalizada.respuesta,botones:botonesBienvenida(s,catalogo)});return fin();}
+    const webFoto=String(entrada.boton||'').startsWith('web_foto:')?fotosWeb(s).find(p=>p.id===String(entrada.boton).slice(9)):null;
+    if(webFoto){out.push({texto:webFoto.label+'\n'+webFoto.url,tipo:'foto_web',foto:webFoto.url,botones:[{id:'web_carta',texto:'Ver otras categorías'},...(url?[{id:'pedido_externo',texto:'Hacer un pedido'}]:[])]});return fin();}
+    if(entrada.boton==='web_carta'||(!entrada.boton&&/^(?:hola[ ,]+)?(?:ver )?(?:la )?(?:carta|menu|carta con fotos)$/.test(normalizar(entrada.texto)))){
+      const fotos=fotosWeb(s);
+      if(fotos.length){decir('Elegí la categoría que querés consultar.',{botones:[...fotos.map(p=>({id:'web_foto:'+p.id,texto:p.label})),...(url?[{id:'pedido_externo',texto:'Hacer un pedido'}]:[])]});return fin();}
+      decir('Esta es nuestra carta.',{tipo:'carta'});return fin();
+    }
+    const pedido=entrada.boton==='pedido_externo'||entrada.boton==='programar_si'||/^(elegir:|promo:)/.test(String(entrada.boton||''))||(!entrada.boton&&(pideEnlacePedido(entrada.texto)||(/\b(?:quiero|quisiera|mandame|dame|pedir|pedido)\b/.test(normalizar(entrada.texto))&&interpretarPedido(catalogo,entrada.texto).lineas.length>0)));
+    if(pedido){
+      if(!url){decir('Este local no tiene un enlace de pedidos disponible. Puede hablar con el gerente.',{botones:botonesBienvenida(s,catalogo)});return fin();}
+      const texto=String(s.pedido_externo?.texto||'').trim();
+      out.push({texto:texto.includes(url)?texto:'Realizá tu pedido acá:\n'+url,tipo:'enlace_pedido',enlace_pedido:url});
+      return fin();
+    }
+    if(entrada.boton==='resena_web'||entrada.boton==='canal_web'){
+      const enlace=entrada.boton==='resena_web'?urlResena(s.resena_url):(/^https:\/\/whatsapp[.]com\/channel\/[a-zA-Z0-9_-]+$/.test(s.canal_url||'')?s.canal_url:'');
+      decir(enlace?(entrada.boton==='resena_web'?'Nos encantaría conocer su experiencia:':'Te invitamos a sumarte al canal:')+'\n'+enlace:'Esta opción no está disponible.',{botones:botonesBienvenida(s,catalogo)});
+      return fin();
+    }
+    if(entrada.inicio){
+      const cerrado=s.atencion?.habilitado&&s.atencion.abierto===false;
+      const texto=cerrado?respuestaWeb(s,'local_cerrado','Gracias por comunicarse. Por el momento nuestro local está cerrado. Abriremos nuevamente {{apertura}}.'):(s.inicio_web?.pregunta||bienvenidaGuiada(s,botonesBienvenida(s,catalogo),ahora));
+      out.push({texto,botones:botonesBienvenida(s,catalogo)});return fin();
+    }
+    if(!entrada.boton){
+      const t=normalizar(entrada.texto);
+      if(/\b(?:excelente|riquisim[oa]s?|muy rico|muy rica|felicitaciones|buenisimas?|muy buena atencion|un lujo|10 puntos)\b/.test(t)&&!/\b(?:quiero|pedido|precio|cuanto|necesito|comprar|pedir|promo)\b/.test(t)){
+        out.push({texto:respuestaWeb(s,'elogio','¡Muchas gracias por tus lindas palabras! ❤️')});return fin();
+      }
+      if(/\b(?:estan (?:abiertos|atendiendo|trabajando)|esta abierto|abren ahora|atienden ahora)\b/.test(t)){
+        const k=!s.atencion?.habilitado?'consulta_sin_horario':s.atencion.abierto?'consulta_abierto':'consulta_cerrado';
+        out.push({texto:respuestaWeb(s,k,s.atencion?.abierto?'Estamos atendiendo en este momento.':'Por el momento estamos cerrados.'),botones:botonesBienvenida(s,catalogo)});return fin();
+      }
+    }
   }
 
   if (entrada.inicio) {
@@ -1033,6 +1120,11 @@ export function responder({sucursal, catalogo, estado, entrada, mensajes, ahora}
   if (entrada.boton === 'programar_no') {
     e.programado=false;
     decir('Entendido. Cuando lo desee, puede volver a comunicarse. Muchas gracias.',{botones:BOTONES_INICIO});
+    return fin();
+  }
+  if(s.modo_pedido==='enlace'&&!e.carrito.length&&(entrada.agregar||entrada.agregar_varios||entrada.datos)){
+    const url=enlacePedidoExterno(s);
+    decir(url?'Para hacer su pedido, ingrese a la tienda: '+url:'El enlace de pedidos no está disponible.',{botones:botonesBienvenida(s,catalogo)});
     return fin();
   }
   // La carta interactiva envía todas las selecciones juntas. Se validan ANTES de guardar nada.
@@ -1233,7 +1325,7 @@ export function responder({sucursal, catalogo, estado, entrada, mensajes, ahora}
     case 'programar_si': return responder({sucursal:s,catalogo,estado:e,entrada:{boton:'programar_si'},mensajes});
     case 'programar_no': return responder({sucursal:s,catalogo,estado:e,entrada:{boton:'programar_no'},mensajes});
     case 'vacio': decir('Escribime qué necesitás.', {botones: botonesCarrito(e.carrito)}); return fin();
-    case 'saludo': decir('¡Hola! ¿Qué te gustaría pedir hoy?', {botones: botonesCarrito(e.carrito)}); return fin();
+    case 'saludo': decir(s.modo_pedido==='enlace'&&!e.carrito.length?bienvenidaGuiada(s,botonesBienvenida(s,catalogo),ahora):'¡Hola! ¿Qué te gustaría pedir hoy?', {botones: s.modo_pedido==='enlace'&&!e.carrito.length?botonesBienvenida(s,catalogo):botonesCarrito(e.carrito)}); return fin();
     case 'gracias': decir(mensajeDe(mensajes, 'despedida'), {botones: botonesCarrito(e.carrito)}); return fin();
     case 'horario': decir(textoHorario(s) + '\n' + textoEnvio(s), {botones: botonesCarrito(e.carrito)}); return fin();
     case 'soporte':
@@ -1319,6 +1411,12 @@ export function responder({sucursal, catalogo, estado, entrada, mensajes, ahora}
 
   // Texto libre: intentar armar el pedido.
   const {lineas, dudas, sinCoincidencia} = interpretarPedido(catalogo, texto);
+  if(s.modo_pedido==='enlace'&&!e.carrito.length&&(lineas.length||dudas.length)){
+    const url=enlacePedidoExterno(s);
+    if(url){const mensaje=String(s.pedido_externo?.texto||'');out.push({texto:mensaje.includes(url)?mensaje:'Realizá tu pedido acá:\n'+url,tipo:'enlace_pedido',enlace_pedido:url});}
+    else decir('Este local no tiene un enlace de pedidos disponible.',{botones:botonesBienvenida(s,catalogo)});
+    return fin();
+  }
   // Nombró un producto con su nombre completo («agua sin gas») y hoy no hay: se avisa en vez de abrir la carta.
   const nombrados = [...new Set([...lineas.map(l => productoPorId(catalogo, l.producto_id)), ...dudas.flatMap(d => d.opciones)]
     .filter(p => p && (' ' + normalizar(texto) + ' ').includes(' ' + normalizar(p.nombre) + ' ')))];
