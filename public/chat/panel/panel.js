@@ -39,12 +39,14 @@
   const DEMO = !!op.demo;
   const SHOWROOM = DEMO && window.GestLokChatShowroom?.enabled ? window.GestLokChatShowroom : null;
   const EMBED = !!op.embebido;
+  const WEB = !DEMO&&!EMBED&&op.web===true;
   const LOCAL = String(op.local || '').toLowerCase();
   const WAI_SLUG = !DEMO && EMBED && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(op.waiSlug||'') ? op.waiSlug : '';
   const WAI_SECTION = WAI_SLUG && ['ajustes','mensajes','carta'].includes(op.waiSection) ? op.waiSection : '';
   const ADMIN_CONFIG = !DEMO && !EMBED && /^[0-9a-f-]{36}$/i.test(new URLSearchParams(location.search).get('configurar')||'') ? new URLSearchParams(location.search).get('configurar') : '';
   const raiz = EMBED ? (destino.shadowRoot || destino.attachShadow({mode: 'open'})) : destino;
   const GRUPOS_PANEL = [
+    ...(WEB?[{id:'charlas',titulo:'Conversaciones',items:[['charlas','Conversaciones']]}]:[]),
     {id:'pedidos', titulo:'Pedidos', items:[['pedidos','Tarjetas de pedidos'],['whatsapp','WAI (WhatsApp)'],['reporte','Historial diario'],['stock','Stock'],['clientes','Clientes']]},
     {id:'ajustes', titulo:'Configuración', items:[['ajustes','Datos del local'],['carta','Carta y precios'],['mensajes','Bot y mensajes'],['excluidos','Números excluidos'],['cuenta','Mi cuenta']]},
     {id:'soporte', titulo:'Reclamos', items:[['soporte','Reclamos']]}
@@ -75,7 +77,7 @@
     el('div', {class: 'aviso', id: 'aviso', role: 'status', 'aria-live': 'polite', hidden: true}));
   raiz.replaceChildren(...[EMBED ? el('link', {rel: 'stylesheet', href: '/chat/panel/panel.css?v=' + (WAI_SLUG?WAI_VERSION_CSS:VERSION_CSS)}) : null, marco].filter(Boolean));
   const $ = id => raiz.querySelector('#' + id);
-  const S = {sucursales: [], suc: null, pestana: 'pedidos', filtro: 'pendiente', sondeo: 0,
+  const S = {sucursales: [], suc: null, pestana: WEB?'charlas':'pedidos', filtro: 'pendiente', sondeo: 0,
     pendientesVistos: null, reclamosVistos: null, reporteDias:30, ocupado: false};
   let timerComandas=0, ultimoAvisoComandas=0, avisablesAnteriores=null;
   let audioStandalone=null, sonidoStandalone=false;
@@ -120,7 +122,7 @@
     S.suc.pendientes=pend;S.suc.en_preparacion=prep;
   }
   async function revisarComandas() {
-    if(ADMIN_CONFIG||EMBED||DEMO||document.hidden||!marco.isConnected||!S.suc)return;
+    if(ADMIN_CONFIG||EMBED||DEMO||WEB||document.hidden||!marco.isConnected||!S.suc)return;
     const sucursal=S.suc.id;
     try{
       const data=await rpc('panel_inicio');
@@ -233,8 +235,8 @@
     const sucursalPref = DEMO ? 'gestlok-chat-panel:sucursal-demo' : 'gestlok-chat-panel:sucursal';
     let guardada = null; try { guardada = localStorage.getItem(sucursalPref); } catch { /* sin almacenamiento */ }
     S.suc = (LOCAL && r.sucursales.find(s => s.local_id === LOCAL)) || r.sucursales.find(s => s.id === guardada) || r.sucursales[0];
-    if (EMBED && LOCAL && S.suc.local_id !== LOCAL) return fijo('Sin acceso a esta sucursal', 'Tu usuario no tiene la Central de mensajes de este local.');
-    sel.value = S.suc.id; sel.hidden = r.sucursales.length < 2 || (EMBED && !!LOCAL);
+    if (!DEMO&&LOCAL && S.suc.local_id !== LOCAL) return fijo('Sin acceso a esta sucursal', 'Tu usuario no tiene la Central de mensajes de este local.');
+    sel.value = S.suc.id; sel.hidden = r.sucursales.length < 2 || ((EMBED||WEB) && !!LOCAL);
     sel.onchange = () => {
       S.suc = S.sucursales.find(s => s.id === sel.value); S.pendientesVistos = null;
       avisablesAnteriores=null;ultimoAvisoComandas=0;
@@ -244,7 +246,7 @@
     $('navegacion-panel').hidden = false;
     $('panel').setAttribute('aria-busy', 'false');
     mostrar();pintarComandas(S.suc);
-    if(!EMBED&&!DEMO){
+    if(!EMBED&&!DEMO&&!WEB){
       clearInterval(timerComandas);
       timerComandas=setInterval(revisarComandas,15000);
     }
@@ -255,7 +257,7 @@
     if (ADMIN_CONFIG) return ['ajustes','carta','mensajes','excluidos'].includes(pestana)&&puede('configurar');
     if (pestana==='excluidos') return puede('configurar')&&!DEMO;
     if (pestana==='cuenta') return !DEMO&&puede('gestionar')&&!!window.GestlokLocalAccess;
-    if (pestana==='whatsapp') return puede('gestionar')&&!DEMO;
+    if (pestana==='whatsapp') return !WEB&&puede('gestionar')&&!DEMO;
     if (['charlas','soporte','clientes'].includes(pestana)) return puede('gestionar');
     if (['ajustes','mensajes'].includes(pestana)) return puede('ver');
     return !!grupoDe(pestana);
@@ -270,7 +272,7 @@
     S.pestana=b.dataset.p;mostrar();
   });
   function mostrar() {
-    if(!seccionPermitida(S.pestana)) S.pestana=ADMIN_CONFIG||WAI_SLUG?'ajustes':'pedidos';
+    if(!seccionPermitida(S.pestana)) S.pestana=ADMIN_CONFIG||WAI_SLUG?'ajustes':WEB&&puede('gestionar')?'charlas':'pedidos';
     const grupo=grupoDe(S.pestana);
     for(const b of $('pestanas').querySelectorAll('[data-grupo]')){
       b.hidden=!seccionPermitida(b.dataset.grupo);
@@ -1828,10 +1830,12 @@
 
   // ------------------------------------------------------------------------------------------- conversaciones
   async function verCharlas() {
+    const id=S.suc.id;
     contenido.replaceChildren(el('p', {class: 'nota', text: 'Cargando…'}));
     let r;
-    try { r = await rpc('panel_conversaciones', {p_sucursal: S.suc.id, p_limite: 40}); } catch (e) { return contenido.replaceChildren(el('p', {class: 'error', text: e.message})); }
-    contenido.replaceChildren(el('p', {class: 'nota', text: 'Mensajes y comprobantes por sucursal. El gerente puede responder y cerrar manualmente la conversación.'}),
+    try { r = await rpc('panel_conversaciones', {p_sucursal: id, p_limite: 40}); } catch (e) { if(S.suc?.id===id&&S.pestana==='charlas') return contenido.replaceChildren(el('p', {class: 'error', text: e.message}));return; }
+    if(S.suc?.id!==id||S.pestana!=='charlas')return;
+    contenido.replaceChildren(el('div',{class:'fila-botones'},el('h2',{text:'Conversaciones'}),el('button',{type:'button',class:'boton',text:'Actualizar',onclick:()=>verCharlas()})),el('p', {class: 'nota', text: 'Mensajes y comprobantes por sucursal. El gerente puede responder y cerrar manualmente la conversación.'}),
       r.length ? el('div', {class: 'tarjetas'}, r.map(c => el('button', {type: 'button', class: 'charla', onclick: () => abrirCharla(c)},
         el('span', {class: 'charla-cab'}, el('strong', {text: hora(c.ultima_at)}),
           c.cerrada_at ? el('span',{class:'estado',text:'Cerrada'}) : null,
@@ -1919,6 +1923,7 @@
       c.historial_expirado ? el('p',{class:'nota',text:'El historial anterior ya se limpió a las 24 horas. Se conserva el reclamo.'}) : null,
       deshabilitado ? el('p',{class:'nota',text:'Conversación finalizada por el gerente.'}) : null,
       hilo,
+      WEB?el('button',{type:'button',class:'boton',text:'Actualizar mensajes',onclick:async()=>{try{await pintarMensajes(await rpc('panel_conversacion',{p_conversacion:c.id}));if(accionesWeb?.habilitado){accionesWeb=await rpc('panel_web_acciones',{p_conversacion:c.id});pintarWebAcciones();}}catch(e){aviso(e.message,true);}}}):null,
       puede('gestionar') && !deshabilitado ? campo('Responder por este chat',respuesta) : null,
       puede('gestionar') ? el('div',{class:'acciones'},botonTransferencia,botonCerrar) : null,
       accionesWeb?.habilitado?webAcciones:null
@@ -1987,7 +1992,7 @@
     return d;
   }
   const alVolver = () => { if (!marco.isConnected || document.hidden || !S.suc) return;
-    if(S.pestana === 'pedidos') verPedidos(); else if(S.pestana === 'soporte') verSoporte();
+    if(S.pestana === 'pedidos') verPedidos(); else if(S.pestana === 'soporte') verSoporte(); else if(WEB&&S.pestana==='charlas')verCharlas();
     if(!EMBED)void revisarComandas(); };
   document.addEventListener('visibilitychange', alVolver);
   // Los dos iframes del showroom comparten sessionStorage en la misma pestaña.
@@ -2164,7 +2169,7 @@
   const script = document.currentScript;
   if (script && script.dataset.montar) {
     const Q = new URLSearchParams(location.search);
-    montar(document.getElementById(script.dataset.montar), {demo: Q.get('demo') === '1', local: Q.get('local') || ''});
+    montar(document.getElementById(script.dataset.montar), {demo: Q.get('demo') === '1', local: Q.get('local') || '',web:Q.get('web')==='1'});
   }
 })();
 
