@@ -216,7 +216,9 @@ test('lightweight intake uses verified server clock, logs filtered causes and re
  assert.deepEqual(calls,['gestlok_chat_wai_admitir_entrada','received']);
  await m.receive({type:'notify',messages:[msg('old',server-120000),msg('wrong',server,jids[1])]});
  assert.equal(calls.filter(c=>c==='gestlok_chat_wai_admitir_entrada').length,1);
- assert.ok(stages.some(([s])=>s==='intake_stale'));assert.ok(stages.some(([s])=>s==='identity_conflict'));
+ assert.ok(stages.some(([s])=>s==='intake_stale'));assert.ok(stages.some(([s])=>s==='intake_timestamp_old'));assert.ok(stages.some(([s])=>s==='identity_conflict'));
+ await m.receive({type:'notify',messages:[msg('future',server+30000),{...msg('invalid'),messageTimestamp:'invalid'}]});
+ assert.ok(stages.some(([s])=>s==='intake_timestamp_future'));assert.ok(stages.some(([s])=>s==='intake_timestamp_invalid'));assert.equal(calls.filter(c=>c==='gestlok_chat_wai_admitir_entrada').length,1);
  // Excessive offset is fail-closed, not a larger replay window.
  assert.equal(await m.tick('r',{ensayos:[],recepcion_entrante:true,hora_servidor:new Date(server-1000000).toISOString()}),false);
 });
