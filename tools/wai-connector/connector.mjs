@@ -130,7 +130,7 @@ function transportFor(s){
   const initial=config.enableTestMessages===true&&revision?await rpc(s,'gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:false}).catch(()=>null):null;
   const initialGrants=initial?.ensayos||[];
   // Preparar el almacenamiento ANTES de abrir el socket: no perder QR, creds.update ni open mientras se espera una RPC.
-  const pollStore=createPollStore(privateDir,{kv:remoteStore?.kv('poll')});await pollStore.prune();
+  const pollStore=productionCentral?null:createPollStore(privateDir,{kv:remoteStore?.kv('poll')});if(pollStore)await pollStore.prune();
   // Saved sessions also need the current Web protocol when reopening a socket.
   requestedVersion=await pairingVersion()??requestedVersion;
   const version=requestedVersion;
@@ -139,7 +139,7 @@ function transportFor(s){
     shouldIgnoreJid:jid=>typeof jid==='string'&&(jid.endsWith('@g.us')||jid.endsWith('@broadcast')||jid.endsWith('@newsletter')),
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
   let updating=false,ended=false,verified=false,save=Promise.resolve(),closing=null;
-  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:loadCachedMenuImage,receiveImage:receiveAuthorizedImage,immediate:true,decryptVote:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
+  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:loadCachedMenuImage,receiveImage:productionCentral?null:receiveAuthorizedImage,lightweight:productionCentral,immediate:true,decryptVote:productionCentral?null:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   let receptionReady=false,drainingUpserts=false;
   const receiveUpsert=event=>{
    if(ended||!['notify','append'].includes(event?.type))return;
@@ -164,9 +164,9 @@ function transportFor(s){
     }
    }finally{drainingUpserts=false;}
   };
-  if(pilot){sock.ev.on('messages.upsert',receiveUpsert);sock.ev.on('messages.update',pilot.receipt);sock.ev.on('contacts.upsert',pilot.contacts);sock.ev.on('contacts.update',pilot.contacts);}
+  if(pilot){sock.ev.on('messages.upsert',receiveUpsert);sock.ev.on('messages.update',pilot.receipt);if(!productionCentral){sock.ev.on('contacts.upsert',pilot.contacts);sock.ev.on('contacts.update',pilot.contacts);}}
   // Manual outbox wake is separate from verified connection/lease heartbeats.
-  const pendingTimer=pilot?setInterval(()=>void pilot.checkPending(),1250):null;
+  const pendingTimer=pilot&&!productionCentral?setInterval(()=>void pilot.checkPending(),1250):null;
   pendingTimer?.unref?.();
   const close=()=>{
    if(closing)return closing;
@@ -263,7 +263,7 @@ const tick=async()=>{if(productionDeadline&&Date.now()>=productionDeadline){void
 let stopping=false,updateRequested=false;
 // Keep the 45-second ownership lease well inside its expiry while cutting
 // idle inventory and session checks. Incoming messages wake independently.
-const timer=setInterval(()=>void tick(),8000);
+const timer=setInterval(()=>void tick(),productionCentral?15000:8000);
 async function stop(code=0){
  if(stopping)return;stopping=true;clearInterval(timer);clearInterval(updateTimer);
  if(central)await central.close();else await Promise.allSettled(sessions.map(s=>s.close()));

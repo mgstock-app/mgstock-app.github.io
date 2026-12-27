@@ -339,3 +339,20 @@ test('el recibo exacto sobrevive si WhatsApp entrega pero la llamada de envío f
  await engine.tick('rev');assert.equal(calls.find(a=>a.p_accion==='resultado').p_estado,'incierto');
  await engine.tick('rev');assert.ok(calls.some(a=>a.p_accion==='entrega'&&a.p_evento==='WA-RECEIPT-FIRST'));
 });
+
+test('WAI ligero no descarga adjuntos, no registra encuestas y conserva aviso humano',async()=>{
+ const t=Date.now(),calls=[],inputs=[];let downloads=0;
+ const p=pilotTransport({lightweight:true,active:()=>true,now:()=>t,socket:{},receiveImage:async()=>{downloads++;throw Error('No debe descargar');},rpc:async(name,a)=>{
+   calls.push(name+':'+a.p_accion);
+   if(a.p_accion==='control')return {id:'lite',tester:'+5491100000003',creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+60000).toISOString()};
+   if(a.p_accion==='recibir'){inputs.push(a.p_texto);return {ok:true};}
+   return null;
+ }});
+ await p.tick('rev');
+ const m=(id,message)=>({key:{remoteJid:jid,id,fromMe:false},message,messageTimestamp:Math.floor(t/1000)});
+ await p.receive({type:'notify',messages:[m('l-img',{imageMessage:{caption:'Comprobante'}}),m('l-audio',{audioMessage:{}}),m('l-text',{conversation:'Hola'})]});
+ await p.tick('rev');
+ assert.equal(downloads,0);
+ assert.deepEqual(inputs,['[Adjunto recibido en WhatsApp] Comprobante','[Adjunto recibido en WhatsApp]','Hola']);
+ assert.ok(!calls.some(c=>c.includes('recibir_imagen')||c.endsWith(':voto')||c.endsWith(':agenda')));
+});
