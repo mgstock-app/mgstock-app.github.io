@@ -62,10 +62,12 @@ test('WAI Web SQL: scope, shared links, opt-in, authorization and manual dedup i
  await assert.rejects(status(ca,'publicidad','30000000-0000-0000-0000-000000000002'),/configuración/);
  assert.equal((await status(ca,'publicidad',version)).publicidad_enviada,true);
  await status(ca,'publicidad',version);
+ await assert.rejects(db.query('select public.gestlok_chat_panel_web_retira_config($1,$2)',[b,'Texto ajeno']),/denegado/);
+ await db.query('select public.gestlok_chat_panel_web_retira_config($1,$2)',[a,'Tu pedido está listo. {{resena}}']);
  assert.equal((await status(ca,'retira')).retira_enviado,true);
  await status(ca,'retira');
  const mensajes=(await db.query('select conversacion_id,texto from gestlok_chat_private.mensajes order by id')).rows;
- assert.equal(mensajes.length,3);assert.ok(mensajes.every(m=>m.conversacion_id===ca));assert.match(mensajes[2].texto,/Munro\/review/);
+ assert.equal(mensajes.length,3);assert.ok(mensajes.every(m=>m.conversacion_id===ca));assert.match(mensajes[2].texto,/Munro\/review/);assert.match(mensajes[2].texto,/Tu pedido está listo/);
  await db.exec(`update gestlok_chat_private.conversaciones set ciclo=2 where id='${ca}'`);
  assert.equal((await status(ca)).puede_publicidad,false);
  assert.equal((await status(ca)).publicidad_enviada,false);

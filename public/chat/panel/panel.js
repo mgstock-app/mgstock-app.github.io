@@ -1218,6 +1218,24 @@
     return host;
   }
 
+  function bloqueRetiraWeb(a,id,editable){
+    if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace'||!editable)return null;
+    const host=el('section',{class:'bloque'},el('h3',{text:'Aviso Retira'}));
+    const estado=el('p',{class:'nota',role:'status',text:'Editá el mensaje manual de esta sucursal.'});
+    const vigente=()=>S.suc?.id===id&&S.pestana==='ajustes'&&host.isConnected;
+    const cargar=el('button',{type:'button',class:'boton',text:'Editar Aviso Retira',onclick:async()=>{
+      cargar.disabled=true;
+      try{const d=await rpc('panel_web_retira_config',{p_sucursal:id});if(!vigente()||d.sucursal_id!==id)return;
+        const texto=el('textarea',{rows:5,maxlength:750});texto.value=d.plantilla||'';
+        const guardar=el('button',{type:'button',class:'boton principal',text:'Guardar aviso',onclick:async()=>{
+          guardar.disabled=true;try{const r=await rpc('panel_web_retira_config',{p_sucursal:id,p_texto:texto.value.trim()});if(vigente()&&r.sucursal_id===id){texto.value=r.plantilla;estado.textContent='Guardado para este local.';}}catch(e){estado.textContent=e.message;}finally{guardar.disabled=false;}
+        }});
+        host.replaceChildren(el('h3',{text:'Aviso Retira'}),campo('Mensaje manual',texto),el('p',{class:'nota',text:'Usá {{resena}} si querés incluir el enlace de reseñas de este local. Se omite si no existe.'}),guardar,estado);
+      }catch(e){estado.textContent=e.message;}finally{cargar.disabled=false;}
+    }});
+    host.append(estado,cargar);return host;
+  }
+
   function bloqueRespuestasWeb(a,id,editable){
     if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace'||!editable)return null;
     const host=el('section',{class:'bloque'},el('h3',{text:'Respuestas automáticas y fotos'}));
@@ -1597,7 +1615,7 @@
     for(const t of turnos){t.inicio.addEventListener('input',syncHorario);t.fin.addEventListener('input',syncHorario);}
     for(const l of dias)l.querySelector('input').addEventListener('change',syncHorario);
     syncHorario();
-    contenido.replaceChildren(...[suscripcion, form, bloquePedidoWeb(a,sucAjustes,editable), bloquePublicidadWeb(a,sucAjustes,editable), bloqueRespuestasWeb(a,sucAjustes,editable), WAI_SLUG?null:bloqueCartaVisual(a,editable), gerentes, resenaForm, WAI_SLUG?null:llevar, WAI_SLUG?null:contactoWhatsApp, ADMIN_CONFIG||WAI_SLUG||webEnlace?null:canalWhatsApp, ADMIN_CONFIG||WAI_SLUG||webEnlace?null:pushCampanas].filter(Boolean));
+    contenido.replaceChildren(...[suscripcion, form, bloquePedidoWeb(a,sucAjustes,editable), bloquePublicidadWeb(a,sucAjustes,editable), bloqueRetiraWeb(a,sucAjustes,editable), bloqueRespuestasWeb(a,sucAjustes,editable), WAI_SLUG?null:bloqueCartaVisual(a,editable), gerentes, resenaForm, WAI_SLUG?null:llevar, WAI_SLUG?null:contactoWhatsApp, ADMIN_CONFIG||WAI_SLUG||webEnlace?null:canalWhatsApp, ADMIN_CONFIG||WAI_SLUG||webEnlace?null:pushCampanas].filter(Boolean));
     if(ADMIN_CONFIG||WAI_SLUG||webEnlace)return;
     try{
       const p=await rpc('panel_push_promociones',{p_sucursal:S.suc.id});
