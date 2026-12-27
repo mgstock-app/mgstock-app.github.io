@@ -41,8 +41,7 @@ test('production pilot has a hard 24-hour UTC window and waits without polling',
  const {PRODUCTION_PILOT,pilotDeadline,pilotScheduledStart}=await import('./config.mjs');
  const start=Date.parse('2026-12-27T02:00:00Z'),end=start+86400000;
  const permit={desde:new Date(start).toISOString(),hasta:new Date(end).toISOString()};
- assert.equal(Date.parse(PRODUCTION_PILOT.hasta)-Date.parse(PRODUCTION_PILOT.desde),300000);
- assert.deepEqual(PRODUCTION_PILOT.locales,['mi-gusto-munro']);
+ assert.equal(PRODUCTION_PILOT,null);
  assert.equal(pilotScheduledStart(permit,start-1000),start);
  assert.equal(pilotScheduledStart(permit,start),0);
  assert.equal(pilotScheduledStart(permit,start-86400001),0);
