@@ -27,7 +27,7 @@ test('WhatsApp ligero: enlaces separados, deduplicación, casos humanos y filtro
  create function wai_normalizar(text) returns text language sql as $$select lower($1)$$;
  create function wai_regreso_problema(text) returns boolean language sql as $$select lower($1) like '%no me llegó%'$$;
  create function wai_migusto_intencion(text,boolean) returns boolean language sql as $$select lower($1) in ('hacer pedido','quiero 6 empanadas','6 carne, 6 jamón y queso','hola, quiero hacer un pedido','hola 2 pizzas')$$;
- create function wai_migusto_enlace(uuid) returns text language sql as $$select case slug when 'mi-gusto-munro' then 'https://tepido.com.ar/pedir?a=Mi-Gusto-Munro&qr=X' when 'mi-gusto-torcuato' then 'https://tepido.com.ar/pedir?a=Mi-Gusto-Don-Torcuato&qr=X' end from sucursales where id=$1$$;
+ create function wai_migusto_enlace(uuid) returns text language sql as $$select case slug when 'mi-gusto-munro' then 'https://tepido.com.ar/pedir?a=Mi-Gusto-Munro&qr=X' when 'mi-gusto-torcuato' then 'https://tepido.com.ar/pedir?a=Mi-Gusto-Don-Torcuato&qr=X' end from gestlok_chat_private.sucursales where id=$1$$;
  create function wai_atencion_ajustes(uuid) returns jsonb language sql as $$select '{"agente_activo":true}'::jsonb$$;
  create function wai_pedido_encolar(id uuid,ev text,t text) returns boolean language plpgsql set search_path=gestlok_chat_private,public as $$
  begin insert into wai_mensajes(piloto_id,direccion,evento,texto,ciclo_id) select id,'salida',ev,t,h.ciclo_id from wai_atencion_hilos h where h.hilo_id=id;return true;end$$;
