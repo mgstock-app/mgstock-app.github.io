@@ -206,7 +206,9 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    tocar('[data-gcm-suelta-plus="emp-8"][data-idx="1"]');
    cy.get(otro).should('have.value','1').and('be.focused');
    cy.get(campo).should('have.value','5');
-   cy.window().then(win=>{
+   // Esperar confirmación del guardado asíncrono de la nueva casilla, no solo su valor optimista.
+   cy.get(otro).closest('td').find('.gcm-cell-save').should('contain.text','Guardado');
+   cy.window().should(win=>{
     expect(win.scrollY).to.be.closeTo(lastScrollY,3);
     expect(win.qaCalls.filter(x=>x==='gestlok_'+local+'_conteo_set_cell')).to.have.length(4);
    });
