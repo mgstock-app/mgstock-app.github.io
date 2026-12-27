@@ -486,3 +486,48 @@ for(const local of ['munro','torcuato']){
   }
  });
 }
+
+for(const local of ['munro','torcuato']){
+ test(local+': toque de cantidad con teclado activo funciona sin click nativo y no duplica si llega',async()=>{
+  const events=new Map(),writes=[],renders=[],window={};
+  const total={textContent:''},status={textContent:'',className:''},minus={disabled:false};
+  const field={value:'5',isConnected:true,matches:()=>true,focus:()=>{document.activeElement=field;}};
+  const root={contains:el=>el===field};
+  const td={dataset:{},querySelector:s=>({'.gcm-qty':field,'.gcm-qty-minus':minus,'.gcm-cell-save':status}[s]||null),closest:s=>s==='tr'?{querySelector:s=>s==='.gcm-total'?total:null}:null};
+  const button={disabled:false,isConnected:true,dataset:{gcmQtyPlus:'agua',idx:'1'},hasAttribute:s=>s==='data-gcm-qty-plus',
+   closest:s=>s==='td'?td:s==='.gcm-page'?root:s==='button'||s.startsWith('button.gcm-mark-button')?button:null,
+   click:()=>events.get('click')({target:button,isTrusted:false,detail:0})};
+  const document={activeElement:field,body:{},addEventListener:(name,fn)=>events.set(name,fn),querySelector:()=>null,elementFromPoint:()=>button};
+  vm.runInNewContext(source,{window,document,navigator:{onLine:true},Intl,Date,Promise,Set,Map,Object,JSON,Number,String,Math,console});
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const get=k=>parts.find(x=>x.type===k).value,day=get('year')+'-'+get('month')+'-'+get('day');
+  window.GestLokSupabase={rpc:async(name,args)=>{
+   if(name==='gestlok_'+local+'_conteo_set_cell'){writes.push(args);return {error:null,data:{}};}
+   return {error:null,data:{products:[{id:'agua',name:'Agua',section:'AGUAS',active:true,units_per_chapa:0}],counts:[{day,shift:'manana_entrada',data:{agua:{v1:{qty:5,chapas:0,sueltas:0}}},status:'borrador'}],history:[]}};
+  }};
+  const mod=window.GestLokMunroConteo;
+  mod.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670'},local,view:'conteo-munro',ro:false,offline:false},miRol:()=>local==='torcuato'?'creadora':'gerente',misLocales:()=>[local],render:()=>renders.push('render'),toast:()=>{}});
+  mod.view();await new Promise(r=>setImmediate(r));
+  const before=renders.length;
+  const pointer=(type,extra={})=>{const e={type,target:button,button:0,isPrimary:true,pointerType:'touch',pointerId:1,clientX:100,clientY:100,preventDefault(){this.defaultPrevented=true;},...extra};events.get(type)(e);return e;};
+  assert.equal(pointer('pointerdown').defaultPrevented,true);
+  pointer('pointerup');await new Promise(r=>setImmediate(r));
+  assert.equal(field.value,'6');assert.equal(document.activeElement,field);assert.equal(writes.length,1);
+  const duplicate={target:button,isTrusted:true,detail:1,pointerType:'touch',pointerId:1,preventDefault(){this.defaultPrevented=true;}};
+  await events.get('click')(duplicate);
+  assert.equal(duplicate.defaultPrevented,true);assert.equal(field.value,'6');assert.equal(writes.length,1);
+  button.dataset={gcmQtyMinus:'agua',idx:'1'};button.hasAttribute=s=>s==='data-gcm-qty-minus';
+  pointer('pointerdown');pointer('pointerup');await new Promise(r=>setImmediate(r));
+  assert.equal(field.value,'5');assert.equal(writes.length,2);assert.equal(writes.at(-1).p_qty,5);
+  pointer('pointerdown');pointer('pointermove',{clientY:123});pointer('pointerup',{clientY:123});
+  pointer('pointerdown');pointer('pointercancel');pointer('pointerup');
+  button.disabled=true;pointer('pointerdown');pointer('pointerup');
+  assert.equal(writes.length,2);assert.equal(renders.length,before);
+  // Teclado/ratón: sigue funcionando el click habitual, sin duplicar el guardado.
+  button.disabled=false;
+  pointer('pointerdown',{pointerType:'mouse'});
+  await events.get('click')({target:button,isTrusted:true,detail:1,pointerType:'mouse'});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(field.value,'4');assert.equal(writes.length,3);
+ });
+}
