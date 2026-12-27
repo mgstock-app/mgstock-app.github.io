@@ -14,7 +14,7 @@ const lidJid=jid=>{
 };
 const phone=jid=>{const pn=pnJid(jid);return pn?phoneKey('+'+pn.split('@')[0]):null;};
 
-export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},monitor=()=>{},newMessageId=()=>null,initialGrant=null,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout,sendTimeoutMs=20000}){
+export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},monitor=()=>{},newMessageId=()=>null,initialGrant=null,lightweight=false,pollStore=null,decryptVote=null,ownJids=()=>[],menuImage=loadMenuImage,receiveImage=null,immediate=false,setTimer=setTimeout,clearTimer=clearTimeout,sendTimeoutMs=20000}){
  let pilot=null,inbox=[],working=false,epoch=0,replyRoute=null,lookup=null,lookupAt=0,serverOffset=0,lastLog=new Map(),pendingName=null,lastName=null,readyLogged=false,syncRequested=false;
  const known=new Map(),delivered=new Set(),alerts=new Set(),pendingDelivery=new Map(),invitationKeys=new Set(),pendingConfirmations=new Map();
  let lastRevision=null,rerun=false,scheduled=false,waitTimer=null;
@@ -79,7 +79,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
  // The linked session may share saved contact names in authenticated app-state changes.
  // Never import the phone's entire contact book, profile names, or unrelated contacts.
  async function contacts(entries){
-  if(!active()||!valid()||!Array.isArray(entries))return;
+  if(lightweight||!active()||!valid()||!Array.isArray(entries))return;
   const mine=epoch,p=pilot,wanted=phoneKey(p.tester);
   for(const c of entries){
    if(!active()||mine!==epoch||!valid())return;
@@ -114,7 +114,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    const startedAt=Date.parse(p.creado_at);
    // An append can be a genuine offline-delivered new message. Never import
    // messages sent before consent, and never accept append without a server start.
-   if(!Number.isFinite(timestamp)||timestamp>serverNow()+10000||(!Number.isFinite(startedAt)&&timestamp<serverNow()-60000)||
+   if(!Number.isFinite(timestamp)||(lightweight&&timestamp<serverNow()-60000)||timestamp>serverNow()+10000||(!Number.isFinite(startedAt)&&timestamp<serverNow()-60000)||
      (Number.isFinite(startedAt)?timestamp<Math.ceil(startedAt/1000)*1000:event.type==='append')){note('time','Evento descartado por antigüedad o fuera del período autorizado.');continue;}
    const sender=await resolveSender(m.key,p.tester).catch(()=>null);
    if(!active()||mine!==epoch||pilot?.id!==p.id||!valid())return;
@@ -123,6 +123,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    // rc14 exposes the authenticated encrypted poll update through upsert.
    // Only decrypt our own saved poll, from the same consenting contact.
    if(content?.pollUpdateMessage){
+    if(lightweight)continue;
     const v=content.pollUpdateMessage,creation=v.pollCreationMessageKey,id=keyId(creation?.id);
     if(!fromPhone&&pollStore&&decryptVote&&id&&inbox.length<40){
      const r=await pollStore.get(id,p,sender.route,sender.pn,serverNow(),true);
@@ -150,6 +151,12 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
      }else if(active()&&mine===epoch&&valid()&&known.has(id)){note('vote-record','No se encontró la encuesta de este ensayo. Se avisará al gerente.');report('voto_no_descifrado');}
     }else if(!fromPhone&&inbox.length>=40){report('cola_llena');}
     continue;
+   }
+   if(!fromPhone&&lightweight&&(content?.imageMessage||content?.audioMessage||content?.videoMessage||content?.documentMessage||content?.stickerMessage)){
+    if(inbox.length>=40){report('cola_llena');continue;}
+    const caption=String(content.imageMessage?.caption||content.videoMessage?.caption||'').slice(0,500);
+    inbox.push({queuedAt:now(),action:'recibir',args:{p_piloto:p.id,p_jid:sender.pn,p_evento:m.key.id,p_texto:'[Adjunto recibido en WhatsApp]'+(caption?' '+caption:'')}});
+    added=true;replyRoute={phone:phone(sender.pn),jid:sender.route};continue;
    }
    if(!fromPhone&&content?.imageMessage&&receiveImage){
     // Do not unwrap view-once content. Only ordinary received images, from
@@ -234,7 +241,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
   lastRevision=revision;working=true;rerun=false;cancelWait();
   try{
    const call=(action,args={})=>rpc('gestlok_chat_wai_piloto_motor',{p_revision:revision,p_accion:action,...args});
-   const capabilities=pollStore&&decryptVote?{p_estado:'opciones_imagen_v2'}:{};
+   const capabilities=lightweight?{p_estado:'opciones_imagen_v1'}:pollStore&&decryptVote?{p_estado:'opciones_imagen_v2'}:{};
    const next=await call('control',capabilities);
    if(!active())return;
    const remoteTime=Date.parse(next?.hora_servidor);if(Number.isFinite(remoteTime))serverOffset=remoteTime-now();
@@ -245,7 +252,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    if(!readyLogged){readyLogged=true;logger('Ensayo autorizado. Listo para recibir mensajes del contacto.');}
    // Request incremental app-state contact changes only; no history or full reset.
    // A previously synced/suppressed name may not be exposed by WhatsApp again.
-   if(!syncRequested&&typeof socket.resyncAppState==='function'){syncRequested=true;void Promise.resolve().then(()=>socket.resyncAppState(['critical_unblock_low'],false)).catch(()=>{});}
+   if(!lightweight&&!syncRequested&&typeof socket.resyncAppState==='function'){syncRequested=true;void Promise.resolve().then(()=>socket.resyncAppState(['critical_unblock_low'],false)).catch(()=>{});}
    if(pendingName?.pilot===pilot.id){
     const current=pendingName,result=await call('agenda',{p_piloto:pilot.id,p_jid:current.jid,p_texto:current.name});
     if(result?.ok){lastName=current.name;if(pendingName===current)pendingName=null;}
@@ -343,7 +350,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    if(!reported?.ok)monitor('outgoing_result_unconfirmed');
    logger(id?'Respuesta enviada al transporte de WhatsApp.':'Resultado de envío incierto. No se reintenta.');
    // An uncertain photo is not retried; the server may have queued navigation.
-   if(id||job.imagen_url&&reported?.ok)wake();
+   if(!lightweight&&(id||job.imagen_url&&reported?.ok)||lightweight&&inbox.length)wake();
   }catch{note('error','No se pudo consultar o entregar el ensayo al servidor. Se volverá a comprobar.');if(pilot&&valid()&&inbox.length){monitor('sincronizacion_pendiente');alerts.add('sincronizacion_pendiente');}/* Preserve unsynced authorized input until the next heartbeat; server deduplicates. */}finally{working=false;if(rerun){rerun=false;wake();}}
  }
  return {receive,receipt,contacts,tick,reset,knowsMessage:id=>known.has(id),wakeIfIdle:()=>{if(!working&&!scheduled)wake();},idle:()=>!working&&!inbox.length&&!pendingImages.size&&!scheduled&&!rerun&&!delivered.size&&!pendingName&&!alerts.size};

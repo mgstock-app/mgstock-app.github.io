@@ -6,7 +6,7 @@ const pn=jid=>{const m=/^([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|hosted)$/.
 const phoneJid=jid=>pn(jid)?phoneKey('+'+pn(jid).split('@')[0]):null;
 const isLid=jid=>/^\d{1,20}(?::\d+)?@(?:lid|hosted\.lid)$/.test(jid||'');
 const usable=g=>g&&typeof g.id==='string'&&phoneKey(g.tester)&&Number.isFinite(Date.parse(g.vence_at))&&Number.isFinite(Date.parse(g.creado_at));
-export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
+export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,lightweight=false,logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
  const children=new Map(),admissions=new Map(),humanNotices=new Map(),recentAdmissions=new Map(),identityFlights=new Map();
  // Preserve immediate event-driven work; reduce redundant polling when verified and idle.
  const idleSweepMs=30000,idlePendingMs=5000;
@@ -15,15 +15,19 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
  let inFlight=0,epoch=0,working=false,checkingPending=false,pendingRetryAt=0,open=initialOpen===true,lastRevision=initialRevision,sequence=0;
  function add(g,admitted=false){
   if(!usable(g))return null;
+  if(lightweight&&children.size>=200&&!children.has(g.id)){
+   const evict=[...children].find(([,c])=>c.worker.idle?.()===true);
+   if(!evict)return null;children.delete(evict[0]);evict[1].worker.reset();
+  }
   const old=children.get(g.id);
   if(old){if(phoneKey(old.grant.tester)!==phoneKey(g.tester)){children.delete(g.id);old.worker.reset();}else{old.grant=g;return old;}}
-  const entry={grant:g,worker:null,lastTick:null,added:admitted?++sequence:0};
+  const entry={grant:g,worker:null,lastTick:null,lastSeen:now(),added:admitted?++sequence:0};
   const localRpc=(name,args)=>{
    if(args.p_piloto&&args.p_piloto!==g.id)return Promise.resolve(null);
    if(name!=='gestlok_chat_wai_piloto_motor'&&name!=='gestlok_chat_wai_recibir_imagen')return Promise.resolve(null);
    return rpc(name,{...args,p_piloto:g.id});
   };
-  entry.worker=workerFactory({...opts,now,rpc:localRpc,active:()=>active()&&children.get(g.id)===entry,initialGrant:g,logger});
+  entry.worker=workerFactory({...opts,lightweight,now,rpc:localRpc,active:()=>active()&&children.get(g.id)===entry,initialGrant:g,logger});
   children.set(g.id,entry);return entry;
  }
  function reconcile(grants,snapshot=sequence){
@@ -31,7 +35,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   // This is NOT a concurrency limit: the worker pool remains capped at eight.
   if(!Array.isArray(grants)||grants.length>(open?200:5)||grants.some(g=>!usable(g))||new Set(grants.map(g=>g.id)).size!==grants.length||new Set(grants.map(g=>phoneKey(g.tester))).size!==grants.length)grants=[];
   const ids=new Set(grants.map(g=>g.id));
-  for(const [id,c] of children)if(!ids.has(id)&&c.added<=snapshot){children.delete(id);c.worker.reset();}
+  for(const [id,c] of children)if(!ids.has(id)&&c.added<=snapshot&&(!lightweight||!open||Date.parse(c.grant.vence_at)<=now()||(c.worker.idle?.()===true&&now()-(c.lastSeen??c.lastTick??0)>300000))){children.delete(id);c.worker.reset();}
   for(const g of grants)add(g);
  }
  reconcile(initialGrants);
@@ -81,7 +85,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   if(!Number.isSafeInteger(ts)||ts<current-60||ts>current+10||!/^[A-Za-z0-9_-]{1,200}$/.test(id||''))return false;
   const content=message.message?.ephemeralMessage?.message??message.message;
   const text=content?.conversation??content?.extendedTextMessage?.text;
-  return !!((typeof text==='string'&&text.trim()&&text.length<=1000)||content?.imageMessage);
+  return !!((typeof text==='string'&&text.trim()&&text.length<=1000)||content?.imageMessage||(lightweight&&(content?.audioMessage||content?.videoMessage||content?.documentMessage||content?.stickerMessage)));
  }
  async function admit(message,mine,jid){
   if(!open||!lastRevision||!active()||mine!==epoch||!freshIntake(message)||!jid)return null;
@@ -133,7 +137,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
     const child=await admit(m,mine,direct);
     if(!child||!active()||mine!==epoch)continue;
     await child.worker.receive({...event,messages:[m]});
-    if(lastRevision)await child.worker.tick(lastRevision);
+    if(lastRevision){await child.worker.tick(lastRevision);child.lastTick=now();child.lastSeen=now();}
    }}));
   })():Promise.resolve();
   const existingWork=Promise.allSettled(existing.map(async c=>{
@@ -148,6 +152,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
     return !alt||alt===phone;
    });
    if(matching.length){
+    c.lastSeen=now();
     await Promise.all(matching.map(m=>waitHuman(m.key,phone)));
     if(active()&&mine===epoch)await c.worker.receive({...event,messages:matching});
    }
@@ -162,13 +167,15 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   if(revisionChanged)lastPendingOk=null;
   try{
    const result=await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:true});
-   if(!active()||mine!==epoch||!Array.isArray(result?.ensayos))return false;
+   if(!active()||mine!==epoch)return false;
+   if(!Array.isArray(result?.ensayos)){if(lightweight)reset();return false;}
    open=result.recepcion_entrante===true;
    reconcile(result.ensayos,snapshot);
    // A fresh, valid outbox signal permits skipping idle workers only. New or busy
    // workers, changed revisions and legacy/failed signals keep the normal cadence.
    const canSkipIdle=opts.immediate===true&&lastPendingOk!==null&&now()-lastPendingOk<pendingFreshMs&&!revisionChanged;
-   const batch=[...children.values()].filter(c=>!canSkipIdle||c.lastTick===null||c.worker.idle?.()!==true||now()-c.lastTick>=idleSweepMs);let i=0;
+   const pendingIds=new Set(result.ensayos.map(g=>g.id));
+   const batch=[...children.values()].filter(c=>lightweight?(pendingIds.has(c.grant.id)||c.worker.idle?.()!==true):(!canSkipIdle||c.lastTick===null||c.worker.idle?.()!==true||now()-c.lastTick>=idleSweepMs));let i=0;
    await Promise.allSettled(Array.from({length:Math.min(batch.length,8)},async()=>{while(i<batch.length&&active()&&mine===epoch){const c=batch[i++];await c.worker.tick(revision);c.lastTick=now();}}));
    return active()&&mine===epoch;
   }catch{/* Workers revalidate every control call; never send on unverified control. */
@@ -179,6 +186,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
  // One bounded, inexpensive poll per connected line. Only wake workers with
  // manual work, rather than running every customer's full control/take RPCs.
  async function checkPending(){
+  if(lightweight)return;
   if(!active()||!lastRevision||!children.size||checkingPending||now()<pendingRetryAt)return;
   const mine=epoch,rev=lastRevision;checkingPending=true;
   try{

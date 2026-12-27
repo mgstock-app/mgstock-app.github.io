@@ -164,3 +164,15 @@ test('no consulta autenticación ni admisión de eventos antiguos; deduplica rec
  await m.receive({type:'notify',messages:[msg('fresh',t)]});assert.deepEqual(calls,['denied','fresh']);assert.equal(delivered,1);
  assert.ok(identities<=5,'resolve LID in bounded flight, not for each duplicate');
 });
+
+test('WAI ligero no consulta por cliente inactivo; solo trabaja la bandeja autorizada',async()=>{
+ let t=Date.now(),ticks=[],inventory=0,extra=0,open=true,pending=[];
+ const grants=numbers.map((tester,i)=>({id:'lite'+i,tester,creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+600000).toISOString()}));
+ const engine=multiPilotTransport({active:()=>true,lightweight:true,initialOpen:true,initialRevision:'r',initialGrants:grants,now:()=>t,socket:{},
+   rpc:async(name)=>{if(name==='gestlok_chat_wai_ensayos_autorizados'){inventory++;return {ensayos:pending,recepcion_entrante:open};}extra++;return null;},
+   workerFactory:({initialGrant})=>({tick:async()=>ticks.push(initialGrant.id),reset(){},idle:()=>true,receive:async()=>{}})});
+ for(let i=0;i<4;i++){await engine.tick('r');await engine.checkPending();t+=15000;}
+ assert.equal(inventory,4);assert.equal(extra,0);assert.deepEqual(ticks,[]);
+ pending=[grants[1]];await engine.tick('r');assert.deepEqual(ticks,['lite1']);
+ open=false;pending=[];await engine.tick('r');assert.equal(engine.idle(),true);
+});
