@@ -1722,7 +1722,7 @@ V.stock = () => {
   const head = `${banners()}<div class="bar"><p class="lead">${listaCtx() ? 'Cantidades en unidades enteras o medias. Corregí con − y +' : 'Cantidades en unidades enteras o con <b>¼ ½ ¾</b>. Corregí con − y +, elegí la fracción con ¼ ½ ¾'}, tildá <b>Sin stock</b> cuando se termine algo y confirmá con Guardar conteo. ${txt}${listaCtx() ? ' Los productos de esta hoja son solo de esta hoja.' : ''}</p>${acts ? `<div class="bar-a">${acts}</div>` : ''}</div>`;
   if (!S.loaded.p) return head + loadingList();
   if (!S.prods.length) return head + noProducts();
-  const base = sorted().filter(p => catOK(p) && (miGustoStockLateralActivo() ? norm(p.nombre).startsWith(norm(S.q)) : qOK(p)));
+  const base = sorted().filter(p => catOK(p) && (miGustoStockLateralActivo() ? (norm(p.nombre).includes(norm(S.q)) || norm(catOf(p)).includes(norm(S.q))) : qOK(p)));
   const btn = (c, fil) => (k, l, kc) => `<button data-act="filtro" data-f="${k}" aria-pressed="${fil === k}" style="--kc:${kc}"><span class="l"><i></i>${l}</span><span class="v">${c[k]}</span></button>`;
   const vacio = noMatch('Nada para mostrar', 'Probá con otra búsqueda, categoría o filtro.');
   if (!sg){
@@ -2035,7 +2035,7 @@ function applyStockLocalSearch(root,raw){
  const q=norm(raw),active=!!q,counts=new Map();let hits=0;
  table.classList.toggle('gl-stock-search-active',active);
  for(const row of table.querySelectorAll('[data-gl-stock-search-name]')){
-  const match=norm(row.dataset.glStockSearchName).startsWith(q);
+  const match=norm(row.dataset.glStockSearchName).includes(q)||norm(row.dataset.glStockSearchCategory).includes(q);
   row.classList.toggle('gl-product-search-hidden',!match);
   if(match){hits++;const block=row.dataset.glStockSearchBlock;counts.set(block,(counts.get(block)||0)+1);}
  }
@@ -2045,10 +2045,10 @@ function applyStockLocalSearch(root,raw){
   const badge=heading.querySelector('.gl-bq-count');if(badge)badge.textContent=count+' '+(count===1?'producto':'productos');
  }
  const status=root.querySelector('[data-gl-stock-search-status]');
- if(status)status.textContent=active?(hits?hits+' '+(hits===1?'producto encontrado':'productos encontrados'):'No encontramos productos con ese comienzo.') : '';
+ if(status)status.textContent=active?(hits?hits+' '+(hits===1?'producto encontrado':'productos encontrados'):'No encontramos productos o categorías con esa búsqueda.') : '';
 }
 function stockLocalSearchBar(){
- return `<div class="gl-product-search"><label class="gl-product-search-field" for="q-stock-local">${ic('search')}<input id="q-stock-local" type="search" inputmode="search" value="${esc(S.q)}" placeholder="Buscar por inicio del nombre…" autocomplete="off" aria-label="Buscar en Stock Local por inicio del nombre"></label><button class="btn sm" type="button" data-act="stock-local-clear-search">Limpiar</button><p data-gl-stock-search-status role="status" aria-live="polite"></p></div>`;
+ return `<div class="gl-product-search"><label class="gl-product-search-field" for="q-stock-local">${ic('search')}<input id="q-stock-local" type="search" inputmode="search" value="${esc(S.q)}" placeholder="Buscar producto o categoría…" autocomplete="off" aria-label="Buscar producto o categoría en Stock Local"></label><button class="btn sm" type="button" data-act="stock-local-clear-search">Limpiar</button><p data-gl-stock-search-status role="status" aria-live="polite"></p></div>`;
 }
 V.fabrica = () => {
   const its = fItems(), d = new Date(), nom = nombreHoja(fabCtx());
@@ -2078,7 +2078,7 @@ V.fabrica = () => {
 function rowFab(it, n){
   const id = esc(it.id), l = fVal(it, 'l'), f = fVal(it, 'f'), d = stockLocalDuenaServidor() ? {} : (S.fdraft[it.id] || {}), dis = canW() && !stockLocalDuenaServidor() ? '' : 'disabled';
   const chgL = has(d, 'l') && d.l !== num(it.local), chgF = has(d, 'f') && d.f !== num(it.fabrica);
-  return `<div class="xl-r ${fSin(it) ? 'sin' : ''} ${fabIsFolded(bloqueOf(it)) ? 'gl-folded-row' : ''}" id="fr-${id}" role="row" data-gl-stock-search-name="${esc(it.nombre)}" data-gl-stock-search-block="${bloqueOf(it)}">
+  return `<div class="xl-r ${fSin(it) ? 'sin' : ''} ${fabIsFolded(bloqueOf(it)) ? 'gl-folded-row' : ''}" id="fr-${id}" role="row" data-gl-stock-search-name="${esc(it.nombre)}" data-gl-stock-search-block="${bloqueOf(it)}" data-gl-stock-search-category="${esc(bloqueNombre(bloqueOf(it)))}">
     <span class="xn">${n}</span>
     <span class="xp ${it.resaltar ? 'hl' : ''}"><label class="ss"><input type="checkbox" data-fss="${id}" ${fSin(it) ? 'checked' : ''} ${dis} aria-label="Sin stock: ${esc(it.nombre)}"><span>Sin stock</span></label><span class="xpn">${canW() ? `<button class="xpb" data-act="f-item" data-id="${id}" title="Modificar o eliminar"><b>${esc(it.nombre)}</b></button>` : `<b>${esc(it.nombre)}</b>`}${notaCell(it, 'f')}</span></span>
     <span class="xt"><small class="xl-mob-label">Total</small><strong id="ft-${id}">${fTotVisible(it)}</strong></span>

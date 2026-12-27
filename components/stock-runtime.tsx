@@ -25,7 +25,7 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113-wai-duena-20261215",
     "/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101",
     "/stock/gestlok-back.js?rev=atras-20261227",
-    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro",
+    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro-coincidencias",
   ];
   const privateScripts = [
     "/chat/access.js?v=20261128waivincular1",
@@ -132,7 +132,7 @@ export function StockRuntime() {
       await load("/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101");
       await load("/stock/gestlok-back.js?rev=atras-20261227");
       // Versioned URLs prevent installed PWAs from reusing older registration controllers.
-      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro");
+      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro-coincidencias");
       await load("/stock/gestlok-sidebar-polish.js?rev=white-20261028-v2");
       await load("/stock/gestlok-mobile-dock.js?rev=torcuato-conteo-atajos-20261130");
       if (!visitor) await load("/stock/gestlok-navigation-editor.js?rev=wai-atajo-local-20261214");
