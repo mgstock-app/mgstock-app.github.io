@@ -1355,13 +1355,21 @@ document.addEventListener('toggle',e=>{
   queueActiveCategoryUpdate();
  }
 },true);
-// Con el teclado numérico abierto, conservar el input activo. En pantallas
+// Con el teclado numérico abierto, mantenerlo en la casilla que se está contando. En pantallas
 // táctiles no depender del click de compatibilidad después de cancelar pointerdown:
 // confirmar el toque al levantar el dedo, y descartar el click duplicado si llega.
 // Un desplazamiento, una cancelación o un toque fuera del botón nunca modifica datos.
 const COUNT_STEPPER='button.gcm-mark-button,button.gcm-mark-undo,button.gcm-unit-minus,button.gcm-unit-plus,button.gcm-qty-minus,button.gcm-qty-plus';
 const COUNT_INPUT='input[data-gcm-qty],input[data-gcm-decomp-qty],input[data-gcm-suelta],input[data-gcm-decomp-suelta]';
 let countTap=null,countTapClick=null;
+function focusCountCell(button){
+ // Si el gerente cambió de producto o vencimiento, el foco anterior queda
+ // fuera de pantalla y Android intenta volver allí. Moverlo a la casilla
+ // del botón, sin scroll ni nuevo render, mantiene el teclado en el lugar correcto.
+ const field=button.closest('td')?.querySelector(COUNT_INPUT);
+ if(!field||field.disabled||!field.isConnected)return;
+ if(document.activeElement!==field)field.focus({preventScroll:true});
+}
 function preserveCountKeyboard(e){
  if(e.type==='pointerdown'){
   countTap=null;
@@ -1390,10 +1398,8 @@ function finishCountTap(e){
  if(tap.button.disabled||!tap.button.isConnected||!tap.active.isConnected||
     Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10||
     document.elementFromPoint(e.clientX,e.clientY)?.closest?.(COUNT_STEPPER)!==tap.button)return;
- if(document.activeElement!==tap.active){
-  if(document.activeElement!==document.body&&document.activeElement!==tap.button)return;
-  tap.active.focus({preventScroll:true});
- }
+ if(document.activeElement!==tap.active&&document.activeElement!==document.body&&document.activeElement!==tap.button)return;
+ focusCountCell(tap.button);
  // Una sola activación usa el click delegado existente (permisos, límites y
  // guardado); el click nativo posterior de este mismo toque se ignora.
  countTapClick={button:tap.button,id:tap.id,until:Date.now()+700};
@@ -1421,6 +1427,10 @@ document.addEventListener('click',async e=>{
   if(dialog?.open)dialog.close();
   return;
  }
+ // También para clicks de ratón/lápiz: no volver al producto anterior.
+ // No abrir el teclado si no había un campo activo, ni cambiar foco al usar Tab/Enter.
+ if(e.detail>0&&el.matches?.(COUNT_STEPPER)&&!el.disabled&&
+    document.activeElement?.matches?.(COUNT_INPUT)&&root.contains(document.activeElement))focusCountCell(el);
  if(el.hasAttribute('data-gcm-clear-product-search')){
   const field=root.querySelector('#gcm-product-search');if(field){field.value='';applySearch(root);field.focus({preventScroll:true});}return;
  }
