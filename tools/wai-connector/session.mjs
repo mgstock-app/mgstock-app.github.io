@@ -14,8 +14,8 @@ const monitorCodes=new Set([
 // counters from this fixed vocabulary; no JIDs, message IDs/text, QR, keys,
 // error objects or extra network calls. Never run while production is paused.
 const qaStages=new Set([
- 'socket_open','pending_notifications','upsert','upsert_buffered','upsert_dispatched','snapshot_ready','snapshot_denied',
- 'snapshot_reception_off','intake_candidate','intake_filtered','intake_wrong_direction','intake_route','intake_stale','intake_shape','clock_invalid','identity_missing','identity_conflict','admission_attempt','admission_rejected','admission_ok',
+ 'socket_open','pending_notifications','wire_message','wire_offline_message','wire_offline_preview','wire_offline_done','startup_buffer_flush','startup_buffer_empty','startup_buffer_error','upsert','upsert_buffered','upsert_dispatched','upsert_notify','upsert_append','snapshot_ready','snapshot_denied',
+ 'snapshot_reception_off','intake_candidate','intake_filtered','intake_wrong_direction','intake_route','intake_stale','intake_timestamp_old','intake_timestamp_future','intake_timestamp_invalid','intake_shape','clock_invalid','identity_missing','identity_conflict','admission_attempt','admission_rejected','admission_ok',
  'baileys_decrypt_error','baileys_receive_error','baileys_buffer_timeout','baileys_start_error',
  'auth_read_lid-mapping','auth_read_device-list','auth_read_identity-key','auth_read_tctoken','auth_read_other','auth_write','auth_other'
 ]);
@@ -42,6 +42,40 @@ export function createWaiReceiveDiagnostics({enabled=false,log=()=>{},now=Date.n
   else if(/failed to send initial passive iq|failed to run digest after login|init queries/i.test(msg))mark('baileys_start_error');
  }
  return {mark,flush,library};
+}
+
+// Baileys starts buffering on a saved-device connection until the offline
+// notification marker arrives. With history sync disabled its 30s fallback
+// can delay otherwise live events. Release only the initial buffer, once,
+// after a valid server snapshot AND an open verified socket; don't change the
+// message freshness, direction, identity, lease, or deduplication gates.
+export function createWaiStartupBufferGuard({enabled=false,events,wire,active=()=>false,diagnostic=()=>{},delay=8000,schedule=setTimeout,cancel=clearTimeout}={}){
+ let opened=false,ready=false,offlineDone=false,used=false,stopped=false,timer=null;
+ // Observe only event kinds/counts; do not retain or forward raw stanzas.
+ const message=node=>{diagnostic('wire_message');if(node?.attrs&&Object.hasOwn(node.attrs,'offline'))diagnostic('wire_offline_message');};
+ const preview=()=>diagnostic('wire_offline_preview');
+ const done=()=>{diagnostic('wire_offline_done');completed();};
+ const listeners=[['CB:message',message],['CB:ib,,offline_preview',preview],['CB:ib,,offline',done]];
+ if(enabled&&typeof wire?.on==='function')for(const [name,handler] of listeners)wire.on(name,handler);
+ function clear(){if(timer!==null){cancel(timer);timer=null;}}
+ function completed(){offlineDone=true;clear();}
+ function arm(){
+  if(!enabled||stopped||!opened||!ready||offlineDone||used||timer!==null)return;
+  timer=schedule(()=>{
+   timer=null;
+   if(stopped||offlineDone||used||!opened||!ready||!active())return;
+   used=true;
+   try{
+    if(typeof events?.isBuffering!=='function'||typeof events?.flush!=='function')return;
+    if(events.isBuffering()){events.flush();diagnostic('startup_buffer_flush');}
+    else diagnostic('startup_buffer_empty');
+   }catch{diagnostic('startup_buffer_error');}
+  },delay);
+  timer?.unref?.();
+ }
+ return {open(){opened=true;arm();},ready(value=true){ready=value;if(!value)clear();else arm();},completed,
+  stop(){stopped=true;clear();if(enabled&&typeof wire?.off==='function')for(const [name,handler] of listeners)wire.off(name,handler);}
+ };
 }
 
 const DSN='https://872775421f951f6552777748792a304d@o4512520586919936.ingest.us.sentry.io/4512520611692544';
