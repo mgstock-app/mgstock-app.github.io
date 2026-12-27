@@ -60,7 +60,8 @@ describe('WAI Web · adjunto identificado sin IA',()=>{
    else if(req.body.accion==='adjuntar'){
     expect(req.body.tipo_adjunto).to.eq('comprobante');
     expect(req.body.mime).to.eq('image/jpeg');
-    expect(req.body.imagen).to.be.a('string').and.not.be.empty;
+    expect(req.body.imagen).to.be.a('string');
+    expect(req.body.imagen.length).to.be.greaterThan(0);
     req.reply({ok:true,texto:'Comprobante enviado · pago pendiente de verificación',mensajes:[{texto:'Recibimos tu comprobante'}],soporte_pendiente:true});
    }else if(req.body.accion==='estado')req.reply({ok:true,soporte_pendiente:true,mensajes_local:[],pedidos:[]});
    else throw Error('Consulta inesperada: '+req.body.accion);
