@@ -9,7 +9,7 @@ import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
 import {createMenuImageCache} from './menu-media.mjs';
-import {loadConfig,defaultConfig,protectDirectory,privateRoot} from './config.mjs';
+import {loadConfig,defaultConfig,protectDirectory,privateRoot,PRODUCTION_PILOT,pilotDeadline} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
 import {loadLocalConfig,localRoot,startLocalStatus} from './local-config.mjs';
 import {provisionLocalBackups,decodeLocalInventory,decodeCentralInventory} from './local-backup.mjs';
@@ -28,7 +28,8 @@ const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(conf
 // Pausa de producción solicitada: no iniciar sockets, telemetría, inventario ni RPC.
 // Mantener el worker listo para recibir futuras actualizaciones del supervisor.
 // La configuración y los directorios de credenciales quedan intactos.
-if(config.entorno==='produccion'){
+const productionDeadline=config.entorno==='produccion'&&config.central&&!config.local?pilotDeadline(PRODUCTION_PILOT):0;
+if(config.entorno==='produccion'&&!productionDeadline){
  console.log('GESTLOK WAI · producción en pausa. Datos y vinculación conservados.');
  const idleTimer=setInterval(()=>{},60000);
  const stopPaused=code=>{clearInterval(idleTimer);process.exit(code);};
@@ -207,14 +208,17 @@ function transportFor(s){
 const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg);
 const create=s=>createSession({monitor,id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
-let provisionAt=0;
+let provisionAt=0,productionStopped=false;
 const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action==='sincronizar'?'sincronizar_v2':action}),config.privateKey);
 const centralInventory=async action=>{
  const call=p_accion=>remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion});
+ if(productionDeadline&&productionStopped)return null;
  if(action!=='sincronizar')return call(action);
- const result=await call('sincronizar_v2')??await call('sincronizar');
+ const result=productionDeadline?await call('sincronizar_v3'):(await call('sincronizar_v2')??await call('sincronizar'));
+ // A definitive server-side revocation parks the worker until a reviewed update.
+ if(productionDeadline&&result===null)productionStopped=true;
  // Provisioning must not block the five-second heartbeat or the existing commercial lines.
- if(action==='sincronizar'&&result?.ok&&Date.now()>=provisionAt){provisionAt=Date.now()+30000;void provisionLocalBackups(remote,config.centralKey,instance).catch(()=>{});}
+ if(!productionDeadline&&action==='sincronizar'&&result?.ok&&Date.now()>=provisionAt){provisionAt=Date.now()+30000;void provisionLocalBackups(remote,config.centralKey,instance).catch(()=>{});}
  return decodeCentralInventory(result);
 };
 const central=(config.central||config.local)?createCentral({monitor,inventory:config.local?localInventory:centralInventory,cede:config.local?undefined:id=>centralInventory('ceder:'+id),create,log}):null;
@@ -228,7 +232,7 @@ if(config.local){
  console.log('GESTLOK WAI · PRUEBA · '+(central?'servidor central de ensayo · altas automáticas':sessions.length+' sesiones de ensayo')+'. Mensajes de prueba: '+(config.enableTestMessages===true?'según autorización':'desactivados'));
  console.log('La conexión no oficial puede ocasionar restricciones. Usá solo líneas de ensayo autorizadas.');
 }
-const tick=async()=>{try{if(central){await central.tick();if(!stopping)telemetry.heartbeat();}else await Promise.allSettled(sessions.map(s=>s.tick()));}catch{monitor('inventory_unavailable');}};
+const tick=async()=>{if(productionDeadline&&Date.now()>=productionDeadline){void stop(75);return;}if(productionStopped)return;try{if(central){await central.tick();if(!stopping&&!productionStopped)telemetry.heartbeat();}else await Promise.allSettled(sessions.map(s=>s.tick()));}catch{monitor('inventory_unavailable');}};
 let stopping=false,updateRequested=false;
 // Keep the 45-second ownership lease well inside its expiry while cutting
 // idle inventory and session checks. Incoming messages wake independently.

@@ -57,12 +57,12 @@ test("pausa productiva: no inicia cliente WAI ni solicita permisos o APIs push",
 
 test("motor WAI: en producción espera sin iniciar sincronización ni perder la actualización",()=>{
  const code=read("tools/wai-connector/connector.mjs");
- const start=code.indexOf("if(config.entorno==='produccion'){");
+ const start=code.indexOf("if(config.entorno==='produccion'&&!productionDeadline){");
  const end=code.indexOf("if(localMode&&process.platform",start);
  assert.ok(start>0&&end>start);
  const events={},sent=[],exits=[];
  const process={on:(name,cb)=>{events[name]=cb},send:x=>sent.push(x),exit:x=>exits.push(x)};
- const sandbox={config:{entorno:"produccion"},process,console:{log(){}},setInterval:()=>1,clearInterval(){}};
+ const sandbox={config:{entorno:"produccion"},productionDeadline:0,process,console:{log(){}},setInterval:()=>1,clearInterval(){}};
  // The promise remains pending: no code after the pause may run.
  void vm.runInNewContext("(async()=>{"+code.slice(start,end)+";throw Error('Siguió ejecutando el motor')})()",sandbox);
  assert.equal(sent[0].type,"wai-ready");

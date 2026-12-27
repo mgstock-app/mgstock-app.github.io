@@ -4,13 +4,13 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const src=readFileSync(new URL('../public/chat/wai/wai.js',import.meta.url),'utf8');
 const code=src.slice(src.indexOf('function refreshConnection(fresh=false)'),src.indexOf('// Volver desde WhatsApp o reabrir la pestaña'));
-function mount(){
- const calls=[],timers=[];
- const context={AbortController,console,Promise,Date,rows:[],connectionKnown:false,connectionReadError:false,connectionFeedback:'',connectionPoll:null,connectionEpoch:0,sessionLocal:{id:'sucursal-ficticia'},generation:1,destroyed:false,connectionBusy:false,drawerKind:'conexion',boardOpen:true,boardError:false,selected:null,
+function mount(globalPause=false){
+ const calls=[],timers=[],stops=[],notices=[];
+ const context={globalPause,pilotClosed:false,navigatorTimer:1,sb:{auth:{stopAutoRefresh(){stops.push("auth");}}},clearInterval(){stops.push("timer");},access(title){notices.push(title);},node(){return {};},AbortController,console,Promise,Date,rows:[],connectionKnown:false,connectionReadError:false,connectionFeedback:'',connectionPoll:null,connectionEpoch:0,sessionLocal:{id:'sucursal-ficticia'},generation:1,destroyed:false,connectionBusy:false,drawerKind:'conexion',boardOpen:true,boardError:false,selected:null,
   rpc(name,args,signal){let resolve;const promise=new Promise(r=>{resolve=r;});calls.push({name,args,signal,resolve});return promise;},
   setTimeout(fn){timers.push(fn);return fn;},clearTimeout(){},renderConnection(){},showNotice(){},paintConnectionRefresh(){},renderOrderBoard(){},renderThread(){},updateComposer(){}};
  runInNewContext(code+';this.read=refreshConnection;',context);
- return {context,calls,timers};
+ return {context,calls,timers,stops,notices};
 }
 const row=estado=>[{id:'linea-ficticia',habilitada:true,estado}];
 test('actualización explícita sustituye la lectura colgada del QR y no solicita una revinculación',async()=>{
@@ -36,4 +36,12 @@ test('la lectura de otro local no se aplica después de salir del actual',async(
  const {context,calls}=mount();
  const first=context.read();context.generation++;
  calls[0].resolve(row('conectado'));assert.equal(await first,false);assert.equal(context.connectionKnown,false);
+});
+
+test('la pausa del piloto detiene los sondeos y la renovación de sesión del panel',async()=>{
+ const {context,calls,stops,notices}=mount(true);
+ const pending=context.read();calls[0].resolve([{piloto_pausado:true}]);
+ assert.equal(await pending,false);assert.equal(context.pilotClosed,true);assert.equal(context.destroyed,true);
+ assert.deepEqual(stops,['timer','auth']);assert.deepEqual(notices,['GESTLOK WAI en pausa']);
+ await context.read();assert.equal(calls.length,1);
 });
