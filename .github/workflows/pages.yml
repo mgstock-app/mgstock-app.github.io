@@ -29,6 +29,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             modules/empleados/package-lock.json
+            tools/wai-connector/package-lock.json
       - run: npm ci
       - name: Lectores de PDF y fotos (librerías gratuitas desde npm)
         run: node scripts/vendor-ocr.mjs
@@ -43,6 +44,8 @@ jobs:
           npm --prefix modules/empleados run build
           rm -rf out/empleados && cp -r modules/empleados/out out/empleados
           test -f out/empleados/index.html
+      - name: Instalar dependencias fijadas del motor WAI
+        run: npm --prefix tools/wai-connector ci --no-audit --no-fund
       - name: Verificar motor WAI antes de cada publicación
         run: node --test tools/wai-connector/*.test.mjs tools/wai-connector/windows/*.test.mjs
       - name: Publicar motor WAI compatible para actualización automática

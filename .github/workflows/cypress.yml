@@ -26,11 +26,17 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             modules/empleados/package-lock.json
+            tools/wai-connector/package-lock.json
       - run: npm ci
       - name: Lectores de PDF y fotos (librerías gratuitas desde npm)
         run: node scripts/vendor-ocr.mjs
       - run: npm run lint
       - run: npm test
+      - name: Verificar motor WAI completo (incluye Baileys real)
+        if: matrix.shard == 0
+        run: |
+          npm --prefix tools/wai-connector ci --no-audit --no-fund
+          node --test tools/wai-connector/*.test.mjs tools/wai-connector/windows/*.test.mjs
       - run: npm run build
       - name: Módulo «Administrar a los empleados» (cliente de ReciboNet integrado)
         run: |

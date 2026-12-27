@@ -108,6 +108,9 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
  const cache=new Map(),inFlight=new Map(),ck=(t,i)=>t+'\u0000'+i;
  let savedCreds=credsText||null;
  const remember=(k,v)=>cache.set(k,v);
+ // Seed only the credential already read under this lease. In batched mode
+ // credential writes share the same durable queue as Signal key updates.
+ if(batchKeys)remember(ck('creds','creds'),credsText??null);
  const startupAt=now(),demand=Object.create(null);
  // Warm only prior *demanded* low-volume metadata keys. Each value is freshly
  // read under the current remote lease. No auth values are kept on disk;
@@ -213,7 +216,7 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
    for(const c of changes)remember(ck(c.tipo,c.clave),c.texto);
   }
  };
- return {state:{creds,keys},flush:async()=>{if(batchKeys)try{await flushWrites();}finally{await persistDemand();}},saveCreds:async()=>{if(batchKeys&&(pendingWrites.length||writeFlight||writeFailure))await flushWrites();const texto=enc(creds);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
+ return {state:{creds,keys},flush:async()=>{if(batchKeys)try{await flushWrites();}finally{await persistDemand();}},saveCreds:async()=>{const texto=enc(creds);if(batchKeys)return queueWrites([{tipo:'creds',clave:'creds',texto}]);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
 }
 
 // Pasa una sesión guardada en archivos (versión anterior) a la base, una sola vez.
