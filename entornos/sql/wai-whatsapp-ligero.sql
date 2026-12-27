@@ -17,7 +17,7 @@ $f$;
 create or replace function gestlok_chat_private.wai_web_ligero_entrada(p gestlok_chat_private.wai_pilotos,entrada uuid)
 returns void language plpgsql set search_path='' as $f$
 declare h uuid;c uuid;a gestlok_chat_private.wai_atencion_hilos;m gestlok_chat_private.wai_mensajes;
- s gestlok_chat_private.sucursales;ultimo timestamptz;ev text;texto text;
+ s gestlok_chat_private.sucursales;ultimo timestamptz;ev text;texto text;n text;pedido boolean;url text;
 begin
  if not gestlok_chat_private.wai_web_ligero(p.sucursal_id) then return;end if;
  select * into m from gestlok_chat_private.wai_mensajes where id=entrada and piloto_id=p.id and direccion='entrada' and agente_procesado_at is null for update;
@@ -45,21 +45,37 @@ begin
  if a.manual and (a.pendiente or a.manual_explicito) and a.actualizado_at>now()-interval '4 hours' then
   if not gestlok_chat_private.wai_acuse_simple(m.texto) then update gestlok_chat_private.wai_atencion_hilos set pendiente=true,actualizado_at=clock_timestamp() where hilo_id=h;end if;return;
  end if;
- if m.texto like '[Adjunto recibido en WhatsApp]%' or gestlok_chat_private.wai_migusto_pide_ayuda(m.texto) then
+ if m.texto like '[Adjunto recibido en WhatsApp]%' or gestlok_chat_private.wai_migusto_pide_ayuda(m.texto) or gestlok_chat_private.wai_regreso_problema(m.texto) then
   update gestlok_chat_private.wai_atencion_hilos set manual=true,pendiente=true,actualizado_at=clock_timestamp() where hilo_id=h;return;
  end if;
  if gestlok_chat_private.wai_acuse_simple(m.texto) then return;end if;
  if not coalesce((gestlok_chat_private.wai_atencion_ajustes(p.sucursal_id)->>'agente_activo')::boolean,false) then
   update gestlok_chat_private.wai_atencion_hilos set manual=true,pendiente=true,actualizado_at=clock_timestamp() where hilo_id=h;return;
  end if;
- select max(x.creado_at) into ultimo from gestlok_chat_private.wai_mensajes x where x.ciclo_id=c and x.direccion='salida' and x.evento like 'ligero:web:%' and x.cancelada_at is null;
+ -- Reuse the existing deterministic intent recognizer; no catalog scan, AI or legacy order flow.
+ n:=gestlok_chat_private.wai_normalizar(m.texto);
+ pedido:=coalesce(gestlok_chat_private.wai_migusto_intencion(m.texto,false),false)
+   or n ~ '^(hola|buenas|buen dia|buenas tardes|buenas noches)( y)? (el |un )?(pedido|pedir)$'
+   or n ~ '^(hola |buenas |buen dia |buenas tardes |buenas noches )?(quiero|quisiera|necesito|queria) (hacer |realizar )?(un |otro )?pedido$';
+ -- An initial invitation must not block a subsequent explicit order. Repeated order fragments should not spam.
+ select max(x.creado_at) into ultimo from gestlok_chat_private.wai_mensajes x where x.ciclo_id=c and x.direccion='salida' and x.evento like 'ligero:web:%' and x.cancelada_at is null
+   and (not pedido or x.evento like 'ligero:web:pedido:%');
  if ultimo is not null and ultimo>clock_timestamp()-interval '5 minutes' then
-  if ultimo>clock_timestamp()-interval '30 seconds' or gestlok_chat_private.wai_normalizar(m.texto) !~ '\m(link|enlace|pedir|pedido|carta|menu)\M' then return;end if;
+  if ultimo>clock_timestamp()-interval '30 seconds' or n !~ '\m(link|enlace)\M' then return;end if;
  end if;
  select * into s from gestlok_chat_private.sucursales where id=p.sucursal_id and activa;
  if s.id is null then return;end if;
- texto:='¡Hola! 👋 Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a WAI Web:'||chr(10)||'https://gestlok.com.ar/chat/?s='||s.slug||chr(10)||chr(10)||'Si necesitás atención de una persona, escribinos por acá.';
- ev:='ligero:web:'||m.id::text;
+ if pedido then
+  url:=gestlok_chat_private.wai_migusto_enlace(s.id);
+  if url is null or url !~* '^https://[^[:space:]]+$' then
+   update gestlok_chat_private.wai_atencion_hilos set manual=true,pendiente=true,actualizado_at=clock_timestamp() where hilo_id=h;return;
+  end if;
+  texto:='¡Hola! Para realizar tu pedido, ingresá a nuestra tienda online.'||chr(10)||'*'||url||'*';
+  ev:='ligero:web:pedido:'||m.id::text;
+ else
+  texto:='¡Hola!  Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a:'||chr(10)||'https://gestlok.com.ar/chat/?s='||s.slug||chr(10)||chr(10)||'Si necesitás atención de una persona, escribinos por acá.';
+  ev:='ligero:web:'||m.id::text;
+ end if;
  if gestlok_chat_private.wai_pedido_encolar(p.id,ev,texto) then
   update gestlok_chat_private.wai_atencion_hilos set manual=false,manual_explicito=false,pendiente=false,actualizado_at=clock_timestamp() where hilo_id=h;
  end if;
