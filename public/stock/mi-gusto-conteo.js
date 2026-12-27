@@ -1355,20 +1355,63 @@ document.addEventListener('toggle',e=>{
   queueActiveCategoryUpdate();
  }
 },true);
-// Mientras se escribe una cantidad, +/- no debe tomar el foco del input.
-// Se cancela solamente el cambio de foco previo al click; el click conserva
-// su guardado normal. Sin un input activo, el botón no abre el teclado.
+// Con el teclado numérico abierto, conservar el input activo. En pantallas
+// táctiles no depender del click de compatibilidad después de cancelar pointerdown:
+// confirmar el toque al levantar el dedo, y descartar el click duplicado si llega.
+// Un desplazamiento, una cancelación o un toque fuera del botón nunca modifica datos.
+const COUNT_STEPPER='button.gcm-mark-button,button.gcm-mark-undo,button.gcm-unit-minus,button.gcm-unit-plus,button.gcm-qty-minus,button.gcm-qty-plus';
+const COUNT_INPUT='input[data-gcm-qty],input[data-gcm-decomp-qty],input[data-gcm-suelta],input[data-gcm-decomp-suelta]';
+let countTap=null,countTapClick=null;
 function preserveCountKeyboard(e){
+ if(e.type==='pointerdown'){
+  countTap=null;
+  countTapClick=null;
+ }
  if(e.button!==0||e.isPrimary===false)return;
- const button=e.target?.closest?.('button.gcm-mark-button,button.gcm-mark-undo,button.gcm-unit-minus,button.gcm-unit-plus,button.gcm-qty-minus,button.gcm-qty-plus');
- const active=document.activeElement;
- const root=button?.closest?.('.gcm-page');
- if(!root||button.disabled||!active?.matches?.('input[data-gcm-qty],input[data-gcm-decomp-qty],input[data-gcm-suelta],input[data-gcm-decomp-suelta]')||!root.contains(active))return;
+ const button=e.target?.closest?.(COUNT_STEPPER);
+ const active=document.activeElement,root=button?.closest?.('.gcm-page');
+ if(!root||button.disabled||!active?.matches?.(COUNT_INPUT)||!root.contains(active))return;
  e.preventDefault();
+ if(e.type==='pointerdown'&&e.pointerType==='touch'){
+  countTap={id:e.pointerId,button,active,x:e.clientX,y:e.clientY};
+ }
+}
+function clearCountTap(e){
+ if(e.pointerId===countTap?.id)countTap=null;
+}
+function moveCountTap(e){
+ const tap=countTap;
+ if(tap&&e.pointerId===tap.id&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10)countTap=null;
+}
+function finishCountTap(e){
+ const tap=countTap;
+ if(!tap||e.pointerId!==tap.id)return;
+ countTap=null;
+ if(tap.button.disabled||!tap.button.isConnected||!tap.active.isConnected||
+    Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10||
+    document.elementFromPoint(e.clientX,e.clientY)?.closest?.(COUNT_STEPPER)!==tap.button)return;
+ if(document.activeElement!==tap.active){
+  if(document.activeElement!==document.body&&document.activeElement!==tap.button)return;
+  tap.active.focus({preventScroll:true});
+ }
+ // Una sola activación usa el click delegado existente (permisos, límites y
+ // guardado); el click nativo posterior de este mismo toque se ignora.
+ countTapClick={button:tap.button,id:tap.id,until:Date.now()+700};
+ tap.button.click();
+}
+function suppressCountTapClick(e){
+ const tap=countTapClick,button=e.target?.closest?.(COUNT_STEPPER);
+ if(!tap||Date.now()>tap.until||button!==tap.button||!e.isTrusted||e.detail===0||
+    (e.pointerType&&e.pointerType!=='touch'))return;
+ countTapClick=null;e.preventDefault();return true;
 }
 document.addEventListener('pointerdown',preserveCountKeyboard,{capture:true,passive:false});
 document.addEventListener('mousedown',preserveCountKeyboard,{capture:true,passive:false});
+document.addEventListener('pointermove',moveCountTap,{capture:true,passive:true});
+document.addEventListener('pointercancel',clearCountTap,true);
+document.addEventListener('pointerup',finishCountTap,true);
 document.addEventListener('click',async e=>{
+ if(suppressCountTapClick(e))return;
  const root=e.target.closest('.gcm-page');
  if(!root||!allowed())return;
  const el=e.target.closest('button');
