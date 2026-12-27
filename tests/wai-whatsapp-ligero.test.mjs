@@ -43,8 +43,9 @@ test('WhatsApp ligero: enlaces separados, deduplicación, casos humanos y filtro
  };
  const outgoing=async p=>await q("select texto from wai_mensajes where piloto_id=$1 and direccion='salida'",[id(p)]);
  await input(12,'Hola');await input(13,'Hacer pedido');
- assert.match((await outgoing(12))[0].texto,/chat\/\?s=mi-gusto-munro/);
- assert.match((await outgoing(13))[0].texto,/chat\/\?s=mi-gusto-torcuato/);
+ const invitacion=slug=>`¡Hola!  Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a:\nhttps://gestlok.com.ar/chat/?s=${slug}\n\nSi necesitás atención de una persona, escribinos por acá.`;
+ assert.equal((await outgoing(12))[0].texto,invitacion('mi-gusto-munro'));
+ assert.equal((await outgoing(13))[0].texto,invitacion('mi-gusto-torcuato'));
  await input(12,'Quiero pedido');await input(12,'Gracias');
  assert.equal((await outgoing(12)).length,1);
  await input(14,'Hola');assert.equal((await outgoing(14)).length,0);
