@@ -173,6 +173,33 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    cy.get(campo).closest('td').find('.gcm-cell-save').should('contain.text','Guardado');
    cy.window().then(win=>expect(win.qaCalls.filter(x=>x==='gestlok_'+local+'_conteo_set_cell')).to.have.length(5));
   });
+  it(local+': toque sin click de compatibilidad completa el + y − con teclado abierto',()=>{
+   entrar(local,390);
+   const campo='[data-gcm-suelta="emp-0"][data-idx="1"]';
+   const mas='[data-gcm-suelta-plus="emp-0"][data-idx="1"]';
+   const menos='[data-gcm-suelta-minus="emp-0"][data-idx="1"]';
+   cy.get(campo).focus().type('5');
+   // Aproximar el alto visible con el teclado y usar coordenadas reales del botón.
+   cy.viewport(390,530);
+   function tocar(selector,drag=false){
+    cy.get(selector).then($button=>{
+     const button=$button[0],doc=button.ownerDocument,win=doc.defaultView;
+     button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+     const rect=button.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+     expect(doc.elementFromPoint(x,y).closest('button')).to.eq(button);
+     const send=(type,dy=0)=>button.dispatchEvent(new win.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:42,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:y+dy}));
+     expect(send('pointerdown')).to.equal(false);
+     if(drag)send('pointermove',30);
+     send('pointerup',drag?30:0);
+     // Intencional: ningún .click() artificial de Cypress después del gesto.
+    });
+   }
+   tocar(mas);cy.get(campo).should('have.value','6').and('be.focused');
+   tocar(menos);cy.get(campo).should('have.value','5').and('be.focused');
+   tocar(mas,true);cy.get(campo).should('have.value','5').and('be.focused');
+   cy.get(campo).closest('td').find('.gcm-cell-save').should('contain.text','Guardado');
+   cy.window().then(win=>expect(win.qaCalls.filter(x=>x==='gestlok_'+local+'_conteo_set_cell')).to.have.length(3));
+  });
  }
 
 });
