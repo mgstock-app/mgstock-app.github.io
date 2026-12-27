@@ -84,6 +84,7 @@ test('la ventana publicada para el panel y motor es idéntica, sin activar push'
  const {PRODUCTION_PILOT}=await import('../tools/wai-connector/config.mjs');
  const window={};vm.runInNewContext(read('public/chat/config.js'),{window});
  assert.equal(window.GESTLOK_CHAT_CONFIG.serviciosPausados,true);
- assert.equal(window.GESTLOK_CHAT_CONFIG.waiPiloto,PRODUCTION_PILOT);
- assert.equal(PRODUCTION_PILOT,null);
+ assert.equal(JSON.stringify(window.GESTLOK_CHAT_CONFIG.waiPiloto),JSON.stringify(PRODUCTION_PILOT));
+ assert.deepEqual(PRODUCTION_PILOT.locales,['mi-gusto-munro']);
+ assert.equal(Date.parse(PRODUCTION_PILOT.hasta)-Date.parse(PRODUCTION_PILOT.desde),300000);
 });
