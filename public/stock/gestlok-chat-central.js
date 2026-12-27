@@ -107,6 +107,9 @@ function waiContext(){
  if(!uid||!rolOk()||!exclusivaWai(t,l))return null;
  return {local:l,slug:waiSlugs[l],key:JSON.stringify([uid,t,l,api.miRol()])};
 }
+function waiWebShortcut(){
+ const c=waiContext();return c?'/chat/panel/?local='+encodeURIComponent(c.local)+'&web=1':'';
+}
 function waiShortcut(){
  if(serviciosPausados()){waiAccess=null;return '';}
  const c=waiContext();
@@ -179,13 +182,14 @@ function actualizarInsignia(){
 }
 
 function quickAccess(){
- const chat=allowed();
+ const chat=allowed(),web=waiWebShortcut();
  // Mantener el atajo de Pagos Online al retirar la Central de las dos sucursales.
  if(!chat&&!(rolOk()&&exclusivaWai(tenant(),local())))return '';
  // «Pagos Online» solo donde esa micro app existe (hoy Mi Gusto).
  const pagos=window.GestLokMiGustoOnline?.permitido?.()?'<button type="button" data-go="cierre-online" class="mgp-shift-button"><span class="mgp-shift-symbol" aria-hidden="true">▤</span><span><strong>Pagos Online</strong><small>Movimientos y cierre</small></span></button>':'';
- if(!chat&&!pagos)return '';
+ if(!chat&&!pagos&&!web)return '';
  return '<nav class="mgp-shift-quick" aria-label="Atajos del turno">'+pagos+
+  (web?'<a href="'+esc(web)+'" target="_blank" rel="noopener noreferrer" class="mgp-shift-button">'+chatIcon+'<span><strong>WAI Web</strong><small>Conversaciones del local</small></span></a>':'')+
   (chat?'<button type="button" data-go="pedidos-clientes" class="mgp-shift-button">'+chatIcon+'<span><strong>Central de mensajes</strong><small><span data-gcc-quick-count>'+(pendientes+enPreparacion+reclamos)+'</span> comandas activas y reclamos</small></span></button>':'')+
  '</nav>';
 }
@@ -385,6 +389,6 @@ function reset(){
 }
 function attach(h){if(!api)api=h;}
 
-window.GestLokMiGustoOrders=Object.freeze({attach,subscribe,reset,view,permitido:allowed,pendingCount,navBadge,quickAccess,waiShortcut,
+window.GestLokMiGustoOrders=Object.freeze({attach,subscribe,reset,view,permitido:allowed,pendingCount,navBadge,quickAccess,waiShortcut,waiWebShortcut,
  _test:{actualizar,consultar,colocar,descubrir,recordarPedido,estado:()=>({pendientes,pendientesAvisables,enPreparacion,reclamos,vistos,soundReady,montado:!!panel,locales:[...servidor.locales.keys()]})}});
 })();

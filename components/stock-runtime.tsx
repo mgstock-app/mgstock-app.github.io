@@ -44,7 +44,7 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/gestlok-push.js?rev=hq-push-20261125-pausa-ahorro-20261222",
     "/stock/munro-daily.js",
     "/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213",
-    "/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche-visual-pausa-ahorro-20261222-wai-web",
+    "/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-wai-web-medianoche-visual-pausa-ahorro-20261222-wai-web-acceso",
     "/stock/gestlok-caja-diaria.js?rev=caja-integrada-20261104",
     "/stock/gestlok-creator-support.js?rev=creadora-permisos-20261108",
     "/stock/gestlok-contacto-web.js?rev=contacto-web-20261122",
@@ -91,7 +91,7 @@ export function StockRuntime() {
       if (!visitor) await load("/stock/mi-gusto-cierre-online.js?rev=pya-simbolico-20261123-editar-cierre-20261127-comandas-20261213");
       if (!visitor) await load("/stock/mi-gusto-conteo-morning.js?rev=recuperar-noche-20261117-pendientes-20261214");
       if (!visitor) await load("/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222-buscar-20261227-debajo-decomiso");
-      if (!visitor) await load("/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-medianoche-visual-pausa-ahorro-20261222-wai-web");
+      if (!visitor) await load("/stock/gestlok-chat-central.js?rev=chat-wai-accesos-20261128b-sin-central-mi-gusto-20261130-wai-atajo-local-20261214-wai-web-medianoche-visual-pausa-ahorro-20261222-wai-web-acceso");
       await load("/stock/munro-motos.js?rev=motos-autoguardado-20261113");
       await load("/stock/gestlok-commerce.js");
       if (!visitor) await load("/stock/gestlok-pilot.js?rev=zayro-creadora-operativa-20261108");
@@ -134,8 +134,8 @@ export function StockRuntime() {
       // Versioned URLs prevent installed PWAs from reusing older registration controllers.
       await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro-coincidencias");
       await load("/stock/gestlok-sidebar-polish.js?rev=white-20261028-v2");
-      await load("/stock/gestlok-mobile-dock.js?rev=torcuato-conteo-atajos-20261130");
-      if (!visitor) await load("/stock/gestlok-navigation-editor.js?rev=wai-atajo-local-20261214");
+      await load("/stock/gestlok-mobile-dock.js?rev=torcuato-conteo-atajos-20261130-wai-web");
+      if (!visitor) await load("/stock/gestlok-navigation-editor.js?rev=wai-atajo-local-20261214-wai-web");
       if (visitor) await load("/stock/gestlok-demo-pagos.js?rev=pagos-online-20261029");
       if (visitor) await load("/stock/gestlok-demo-tour.js?rev=pagos-online-20261029");
     })();

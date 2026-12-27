@@ -181,6 +181,8 @@
     dock.querySelector('[data-dock="more"]')?.setAttribute('aria-expanded','false');
   }
   function act(k){
+    if(k==='wai-web'){const href=visible()?window.GestLokMiGustoOrders?.waiWebShortcut?.():'';if(href)window.open(href,'_blank','noopener,noreferrer');return;}
+
     if(k==='more'){open?closeSheet():openSheet();return;}
     closeSheet();
     if(window.GestLokPilot?.scanner?.()){
@@ -232,9 +234,10 @@
       [esMunro()?'colaboradores':'staff','Colaboradores'],
       ...(esTorcuatoMiGusto()&&conteo()?[['conteo','Conteo']]:[]),
       ...(esMunro()?[['pedidos','Central de mensajes']]:[]),
+      ['wai-web','WAI Web'],
       ['avisos','Avisos'],
       ['vencimientos','Vencimientos']
-    ].filter(([k])=>k==='home'||(k==='business'&&business())||(['staff','colaboradores'].includes(k)&&staff())||(k==='pedidos'&&pedidos())||(k==='conteo'&&conteo())||(k==='avisos'&&bell())||(k==='vencimientos'&&localNav(k)));
+    ].filter(([k])=>k==='home'||(k==='business'&&business())||(['staff','colaboradores'].includes(k)&&staff())||(k==='pedidos'&&pedidos())||(k==='conteo'&&conteo())||(k==='wai-web'&&visible()&&window.GestLokMiGustoOrders?.waiWebShortcut?.())||(k==='avisos'&&bell())||(k==='vencimientos'&&localNav(k)));
     const molinoExtra=visible()?[...app.querySelectorAll('#snav button[data-mol-nav]')].filter(b=>!dock.querySelector('[data-dock="mol-'+b.dataset.molNav+'"]')):[];
     const extra=visible()?[...app.querySelectorAll('#snav button[data-go]')].filter(b=>!['inicio','stock','cierre-online','conteo-munro','pedidos-clientes','avisos','vencimientos'].includes(b.dataset.go)).slice(0,16):[];
     sheet.innerHTML='<button type="button" class="gl-mobile-sheet__scrim" data-close-sheet aria-label="Cerrar más opciones"></button><section class="gl-mobile-sheet__panel" role="dialog" aria-modal="true" aria-label="Más opciones de GESTLOK"><header><strong>Más opciones</strong><button type="button" data-close-sheet aria-label="Cerrar">×</button></header><div class="gl-mobile-sheet__links">'+entries.map(([k,t])=>'<button type="button" data-sheet-action="'+k+'">'+t+'</button>').join('')+molinoExtra.map(b=>'<button type="button" data-sheet-action="mol-'+String(b.dataset.molNav).replace(/[^a-z]/g,'')+'">'+(b.querySelector('.nl')?.textContent||'Opción').trim().replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>').join('')+extra.map(b=>'<button type="button" data-sheet-go="'+String(b.dataset.go).replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">'+(b.querySelector('.nl')?.textContent||b.textContent||'Opción').trim().replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</button>').join('')+'</div></section>';
