@@ -66,7 +66,7 @@ export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=15
 
 // Misma interfaz que useMultiFileAuthState de Baileys, guardada en la base cifrada.
 // deps = {initAuthCreds,BufferJSON,proto} (se inyectan para poder probar sin la librería).
-export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{}}){
+export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{},batchKeys=false}){
  const {initAuthCreds,BufferJSON,proto}=deps;
  const enc=v=>JSON.stringify(v,BufferJSON.replacer),dec=t=>JSON.parse(t,BufferJSON.reviver);
  let credsText=(await store.get('creds',['creds'])).creds;
@@ -79,12 +79,65 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
  const cache=new Map(),inFlight=new Map(),ck=(t,i)=>t+'\u0000'+i;
  let savedCreds=credsText||null;
  const remember=(k,v)=>cache.set(k,v);
+ // Baileys writes many small Signal-key updates during the initial handshake.
+ // Coalesce only concurrent work for this socket, acknowledge AFTER persistence
+ // and skip only values already known to be durable. No disk/plaintext cache.
+ const readBatches=new Map();
+ let pendingWrites=[],writeTimer=null,writeFlight=null,writeFailure=null;
+ const readKeys=(type,ids)=>{
+  if(!batchKeys)return store.get(type,ids);
+  let batch=readBatches.get(type);
+  if(!batch){
+   batch={ids:new Set(),waiters:[]};readBatches.set(type,batch);
+   setTimeout(async()=>{
+    if(readBatches.get(type)===batch)readBatches.delete(type);
+    try{const result=await store.get(type,[...batch.ids]);for(const w of batch.waiters)w.resolve(result);}
+    catch(error){for(const w of batch.waiters)w.reject(error);}
+   },8);
+  }
+  for(const id of ids)batch.ids.add(id);
+  return new Promise((resolve,reject)=>batch.waiters.push({resolve,reject}));
+ };
+ function scheduleWrites(){
+  if(writeTimer!==null||writeFlight||!pendingWrites.length)return;
+  writeTimer=setTimeout(()=>{writeTimer=null;void flushWrites().catch(()=>{});},12);
+ }
+ async function flushWrites(){
+  if(writeTimer!==null){clearTimeout(writeTimer);writeTimer=null;}
+  if(writeFailure)throw writeFailure;
+  if(writeFlight){await writeFlight;return flushWrites();}
+  if(!pendingWrites.length)return;
+  const batch=pendingWrites;pendingWrites=[];
+  const latest=new Map();
+  for(const item of batch)for(const c of item.changes)latest.set(ck(c.tipo,c.clave),c);
+  const durable=[...latest].filter(([k,c])=>!cache.has(k)||cache.get(k)!==c.texto);
+  const work=Promise.resolve().then(async()=>{
+   if(durable.length)await store.set(durable.map(([,c])=>c));
+   for(const [key,c] of latest)remember(key,c.texto);
+  });
+  writeFlight=work;
+  try{await work;for(const item of batch)item.resolve();}
+  catch(error){
+   // Do not report a failed batch as saved or let later callers overwrite a
+   // potentially partial durable transaction. Shut this socket down as usual.
+   writeFailure=error;for(const item of [...batch,...pendingWrites])item.reject(error);pendingWrites=[];throw error;
+  }finally{if(writeFlight===work)writeFlight=null;scheduleWrites();}
+  if(pendingWrites.length)await flushWrites();
+ }
+ function queueWrites(changes){
+  if(writeFailure)return Promise.reject(writeFailure);
+  return new Promise((resolve,reject)=>{
+   pendingWrites.push({changes,resolve,reject});
+   if(pendingWrites.length>=32)void flushWrites().catch(()=>{});else scheduleWrites();
+  });
+ }
  const keys={
   get:async(type,ids)=>{
+   if(batchKeys&&(pendingWrites.length||writeFlight||writeFailure))await flushWrites();
    const unique=[...new Set(ids)];
    const missing=unique.filter(id=>!cache.has(ck(type,id))&&!inFlight.has(ck(type,id)));
    if(missing.length){
-    const task=Promise.resolve().then(()=>store.get(type,missing)).then(r=>{
+    const task=Promise.resolve().then(()=>readKeys(type,missing)).then(r=>{
      // A newer confirmed write wins over an older read that completed late.
      for(const id of missing){const key=ck(type,id);if(!cache.has(key))remember(key,r[id]??null);}
     }).finally(()=>{for(const id of missing){const key=ck(type,id);if(inFlight.get(key)===task)inFlight.delete(key);}});
@@ -105,11 +158,12 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
     const v=data[type][id],texto=v?enc(v):null;
     changes.push({tipo:type,clave:id,texto});
    }
+   if(batchKeys)return queueWrites(changes);
    await store.set(changes);
    for(const c of changes)remember(ck(c.tipo,c.clave),c.texto);
   }
  };
- return {state:{creds,keys},saveCreds:async()=>{const texto=enc(creds);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
+ return {state:{creds,keys},flush:async()=>{if(batchKeys)await flushWrites();},saveCreds:async()=>{if(batchKeys&&(pendingWrites.length||writeFlight||writeFailure))await flushWrites();const texto=enc(creds);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
 }
 
 // Pasa una sesión guardada en archivos (versión anterior) a la base, una sola vez.
