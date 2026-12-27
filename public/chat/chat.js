@@ -2,7 +2,7 @@
  * Habla solo con la función segura «gestlok-chat». Nunca usa innerHTML con datos: todo va por textContent.
  * Modo demostración sin red: ?demo=1 (usa el mismo motor con una carta de ejemplo).
  */
-import {botonesBienvenida, carteleraDelDia, descuentoEfectivoAplica, describirLinea, detallesLinea, enlacePedidoExterno, esCantidad, faltantes, pesos, promocionesVigentes, responder, soloEfectivo, textoEstadoPedido, totalCarrito, totalSinDescuento, unidades, urlResena, usaMenuInteractivo, validarLinea, valoresDisponibles, PAGOS} from './motor.js?v=20261227-wai-web';
+import {botonesBienvenida, carteleraDelDia, descuentoEfectivoAplica, describirLinea, detallesLinea, enlacePedidoExterno, fotoWebPermitida, esCantidad, faltantes, pesos, promocionesVigentes, responder, soloEfectivo, textoEstadoPedido, totalCarrito, totalSinDescuento, unidades, urlResena, usaMenuInteractivo, validarLinea, valoresDisponibles, PAGOS} from './motor.js?v=20261227-wai-web-menu';
 
 import {cartaVisualHabilitada, productosVisuales, pasoVisual, cartaMiGustoHabilitada} from './carta-visual.mjs?v=20261127prueba1';
 import {cartaMarcaHabilitada, consultaCartaMarca, hojasCartaMarca} from './carta-marca.mjs?v=20261219visual';
@@ -188,7 +188,7 @@ function burbuja(rol, texto) {
   const permitido=[enlacePedidoExterno(S.sucursal),urlResena(S.sucursal?.resena_url),
     /^https:\/\/whatsapp[.]com\/channel\/[A-Za-z0-9_-]+$/.test(S.sucursal?.canal_url||'')?S.sucursal.canal_url:''].filter(Boolean);
   const mensaje=String(texto||''),url=(rol==='asistente'||rol==='local')?permitido.find(v=>mensaje.includes(v)):'';
-  const fotoCarta=rol==='asistente'&&S.sucursal?.modo_pedido==='enlace'&&S.sucursal.fotos_web?.find(p=>p.url&&mensaje.endsWith('\n'+p.url));
+  const fotoCarta=rol==='asistente'&&S.sucursal?.modo_pedido==='enlace'&&[...(S.sucursal.fotos_web||[]),...(S.sucursal.inicio_web?.opciones||[]).map(p=>({url:p.imagen_url,label:p.label}))].find(p=>fotoWebPermitida(p.url)&&mensaje.endsWith('\n'+p.url));
   const foto=rol==='local'&&typeof CFG.url==='string'&&mensaje.startsWith(CFG.url.replace(/\/$/,'')+'/storage/')&&/^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/gestlok-chat-cartas\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(mensaje);
   if(fotoCarta)n.append(document.createTextNode(mensaje.slice(0,-fotoCarta.url.length-1)),el('a',{href:fotoCarta.url,target:'_blank',rel:'noopener noreferrer'},el('img',{src:fotoCarta.url,alt:fotoCarta.label,loading:'lazy',style:'max-width:100%;height:auto'})));
   else if(foto)n.append(el('a',{href:mensaje,target:'_blank',rel:'noopener noreferrer'},el('img',{src:mensaje,alt:'Publicidad del local',loading:'lazy',style:'max-width:100%;height:auto'})));
@@ -1429,14 +1429,14 @@ async function imagenComprimida(archivo) {
   });
   return {mime:'image/jpeg',imagen:data.split(',')[1]};
 }
-async function enviarFoto(archivo) {
+async function enviarFoto(archivo,tipoAdjunto=null) {
   if (S.enviando || S.cerrada) return;
   S.enviando=true;$('btn-galeria').disabled=true;$('btn-camara').disabled=true;
   try {
     const imagen=await imagenComprimida(archivo);
-    const r=await api('adjuntar',imagen);
+    const r=await api('adjuntar',{...imagen,...(tipoAdjunto?{tipo_adjunto:tipoAdjunto}:{})});
     if (!r.ok) throw Error(r.error||'No se pudo enviar la foto.');
-    burbujaFoto('cliente',r.imagen_url,'Foto enviada al gerente');
+    burbujaFoto('cliente',r.imagen_url,r.texto||'Foto enviada al gerente');
     // Si el asistente todavía espera la descripción del reclamo, la pide debajo de la foto.
     for (const m of r.mensajes || []) mensajeAsistente(m, {abrir: false});
     S.soportePendiente=true;programarSondeo();
@@ -1448,7 +1448,13 @@ $('btn-camara').onclick=()=>$('foto-camara').click();
 for (const input of [$('foto-galeria'),$('foto-camara')]) {
   input.addEventListener('change',()=>{
     const archivo=input.files?.[0];input.value='';
-    if (archivo) enviarFoto(archivo);
+    if (!archivo||S.enviando||S.cerrada) return;
+    if(S.sucursal?.modo_pedido==='enlace'){
+      const opciones=el('div',{class:'mg-carta-lista'},el('p',{text:'Elegí qué querés enviar. El equipo revisará la imagen; no se verifica ningún pago automáticamente.'}));
+      for(const [tipo,titulo] of [['comprobante','Comprobante de pago'],['reclamo','Reclamo con foto'],['otro','Otra imagen']]) opciones.append(el('button',{type:'button',class:'chip',text:titulo,onclick:()=>{cerrarHoja();void enviarFoto(archivo,tipo);}}));
+      if(!fotoVisorAbierta){try{history.pushState({...history.state,waiWebFoto:true},'',location.href);fotoVisorAbierta=true;}catch{}}
+      abrirHoja('¿Qué tipo de imagen es?',opciones);
+    }else enviarFoto(archivo);
   });
 }
 
@@ -1536,7 +1542,7 @@ async function iniciar() {
       bienvenidaVisual(); if(S.sucursal?.modo_pedido==='enlace')burbuja('asistente',m.texto); saludoMostrado = true; continue;
     }
     if (m.rol === 'cliente' && urlsFotos.has(Number(m.id))) {
-      burbujaFoto('cliente',urlsFotos.get(Number(m.id)),'Foto enviada al gerente');continue;
+      burbujaFoto('cliente',urlsFotos.get(Number(m.id)),m.texto||'Foto enviada al gerente');continue;
     }
     burbuja(m.rol === 'cliente' ? 'cliente' : m.rol === 'local' ? 'local' : 'asistente', m.texto);
   }

@@ -218,6 +218,8 @@ Deno.serve(async (req) => {
     if (accion === "adjuntar") {
       if (cerrada) return json({ok:false,error:"La conversación ya fue finalizada. Iniciá una nueva."},409,origen);
       const mime = String(body.mime || "");
+      const tipoWeb = sucursal.modo_pedido === "enlace" ? String(body.tipo_adjunto || "otro") : "";
+      if (tipoWeb && !["comprobante","reclamo","otro"].includes(tipoWeb)) return json({ok:false,error:"Elegí el tipo de imagen."},400,origen);
       const imagen = body.imagen;
       if (!["image/jpeg","image/png","image/webp"].includes(mime) || typeof imagen !== "string" ||
           imagen.length < 16 || imagen.length > 2700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(imagen)) {
@@ -238,17 +240,19 @@ Deno.serve(async (req) => {
       const bucket=db.storage.from("gestlok-chat-adjuntos");
       const {error:subError}=await bucket.upload(path,bytes,{contentType:mime,upsert:false,cacheControl:"0"});
       if (subError) throw subError;
+      let adjunto: Json = {};
       try {
-        await rpc("gestlok_chat_srv_adjunto", {p_conversacion:convId,p_token_hash:hash,p_ip_hash:ipHash,
-          p_path:path,p_mime:mime,p_bytes:bytes.length});
+        adjunto=await rpc(tipoWeb ? "gestlok_chat_srv_adjunto_web" : "gestlok_chat_srv_adjunto", {p_conversacion:convId,p_token_hash:hash,p_ip_hash:ipHash,
+          p_path:path,p_mime:mime,p_bytes:bytes.length,...(tipoWeb ? {p_tipo:tipoWeb} : {})});
       } catch (e) { await bucket.remove([path]); throw e; }
       const {data:firmada}=await bucket.createSignedUrl(path,600);
       // Si el cliente tocó «Faltante» y todavía no escribió qué pasó, se lo recordamos.
       const espera = reclamoEnEspera(conv.estado);
-      return json({ok:true,imagen_url:firmada?.signedUrl||null,texto:"Foto enviada al gerente.",
-        ...(espera ? {mensajes:[{texto: espera === "faltante"
+      return json({ok:true,imagen_url:firmada?.signedUrl||null,texto:adjunto.etiqueta||"Foto enviada al gerente.",
+        mensajes:[...(adjunto.respuesta ? [{texto: adjunto.respuesta}] : []),
+          ...(espera && tipoWeb !== "comprobante" ? [{texto: espera === "faltante"
           ? "Foto recibida. Ahora escriba qué producto le faltó para que el gerente lo revise."
-          : "Foto recibida. Ahora escriba qué sucedió para que el gerente lo revise."}]} : {}),
+          : "Foto recibida. Ahora escriba qué sucedió para que el gerente lo revise."}] : [])],
         soporte_pendiente:true},200,origen);
     }
 
