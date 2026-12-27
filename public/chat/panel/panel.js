@@ -28,7 +28,7 @@
   const PAGOS = {efectivo: 'Efectivo', transferencia: 'Transferencia', mercado_pago: 'Mercado Pago', debito: 'Débito', credito: 'Crédito'};
   const ESTADOS = {pendiente: 'Pendiente de confirmación', confirmado: 'En preparación', terminado: 'Terminado', rechazado: 'Rechazado', cancelado: 'Cancelado por el cliente'};
   let motor = null; // plantillas de mensajes compartidas con el chat
-  import('/chat/motor.js?v=20261227-wai-web').then(m => { motor = m; }).catch(() => {});
+  import('/chat/motor.js?v=20261227-wai-web-menu').then(m => { motor = m; }).catch(() => {});
 
   /**
    * Monta el panel en «destino».
@@ -900,9 +900,16 @@
     const sucMensajes=S.suc.id;
     const vigente=()=>S.suc?.id===sucMensajes&&S.pestana==='mensajes';
     contenido.replaceChildren(el('p', {class: 'nota', text: 'Cargando…'}));
-    if (!motor) motor = await import('/chat/motor.js?v=20261227-wai-web').catch(() => null);
+    if (!motor) motor = await import('/chat/motor.js?v=20261227-wai-web-menu').catch(() => null);
     let a, cat = {categorias: []};
     try { a = await rpc('panel_config', {p_sucursal: sucMensajes}); } catch (e) { if(vigente())contenido.replaceChildren(el('p', {class: 'error', text: e.message})); return; }
+    if(!vigente())return;
+    if(WEB&&a.modo_pedido==='enlace'){
+      contenido.replaceChildren(el('h2',{text:'Bot y mensajes de WAI Web'}),
+        el('p',{class:'nota',text:'Las respuestas guiadas no necesitan IA paga. La bienvenida y los botones de la franquicia se comparten; las respuestas y fotos del local se editan por separado.'}),
+        bloqueMenuWeb(a,sucMensajes),...([bloqueRespuestasWeb(a,sucMensajes,puede('gestionar'))].filter(Boolean)));
+      return;
+    }
     try { cat = await rpc('panel_catalogo', {p_sucursal: sucMensajes}); } catch { /* sin categorías: venta sugerida automática */ }
     if(!vigente())return;
     // Mensajes del asistente: dueño, administradora y gerente del local (lo valida la base).
@@ -1238,12 +1245,70 @@
     host.append(estado,cargar);return host;
   }
 
+  // One explicit read on opening this editor; no WAI runtime or periodic polling.
+  function bloqueMenuWeb(a,id){
+    const host=el('section',{class:'bloque'},el('h3',{text:'Bienvenida y botones'}));
+    const status=el('p',{class:'nota',role:'status',text:'Consultá la configuración compartida de tu local.'});
+    const vigente=()=>S.suc?.id===id&&S.pestana==='mensajes'&&host.isConnected;
+    const abrir=el('button',{type:'button',class:'boton',text:'Ver bienvenida y botones'});
+    host.append(status,abrir);
+    const call=(args={})=>rpc('panel_web_menu',{p_sucursal:id,...args});
+    function pintar(d){
+      if(!vigente()||d.sucursal_id!==id)return;
+      const editable=d.editable===true,base=editable?(d.inicio&&typeof d.inicio==='object'?d.inicio:d.inicio_default||d.inicio_actual):d.inicio_actual;
+      const menu=structuredClone(base||{pregunta:'',opciones:[]}),lista=el('div'),preview=el('div',{class:'vista-previa'});
+      const pregunta=el('input',{type:'text',maxlength:120,disabled:!editable});pregunta.value=menu.pregunta||'';
+      const acciones=[['catalogo','Ver carta'],['horario','Horarios y ubicación'],['pedido','Enlace para realizar un pedido'],['humano','Hablar con una persona'],
+        ...(d.paginas||[]).map(x=>[x.id,'Foto: '+(x.label||x.titulo||x.id)]),['personalizada','Respuesta personalizada']];
+      const custom=()=> 'resp_'+crypto.randomUUID().replaceAll('-','');
+      const pintarPreview=()=>preview.replaceChildren(el('strong',{text:pregunta.value||'Bienvenida'}),...(menu.opciones||[]).map(o=>el('span',{class:'estado',text:o.label||'Sin nombre'})));
+      pregunta.oninput=()=>pintarPreview();
+      function dibujar(){
+        lista.replaceChildren(...menu.opciones.map((o,i)=>{
+          const label=el('input',{type:'text',maxlength:60,disabled:!editable});label.value=o.label||'';
+          label.oninput=()=>{o.label=label.value;pintarPreview();};
+          const sel=el('select',{disabled:!editable},...acciones.map(([k,v])=>el('option',{value:k,text:v})));
+          const selected=/^resp_[a-f0-9]{32}$/.test(o.id)?'personalizada':o.id;
+          if(!acciones.some(([k])=>k===selected))sel.append(el('option',{value:selected,text:'Acción actual: '+selected}));
+          sel.value=selected;
+          sel.onchange=()=>{o.id=sel.value==='personalizada'?custom():sel.value;delete o.respuesta;delete o.imagen_url;dibujar();};
+          const respuesta=el('textarea',{rows:3,maxlength:1000,disabled:!editable});respuesta.value=o.respuesta||'';respuesta.oninput=()=>{o.respuesta=respuesta.value;};
+          const foto=el('input',{type:'url',maxlength:900,disabled:!editable});foto.value=o.imagen_url||'';foto.oninput=()=>{if(foto.value.trim())o.imagen_url=foto.value.trim();else delete o.imagen_url;};
+          const mover=(delta)=>{[menu.opciones[i],menu.opciones[i+delta]]=[menu.opciones[i+delta],menu.opciones[i]];dibujar();};
+          return el('div',{class:'bloque'},campo('Nombre del botón',label),campo('Acción del botón',sel),
+            selected==='personalizada'?el('div',{},campo('Respuesta',respuesta),campo('Foto alojada en GESTLOK (URL opcional)',foto)):null,
+            editable?el('div',{class:'fila-botones'},
+             el('button',{type:'button',class:'boton',text:'Subir',disabled:i===0,onclick:()=>mover(-1)}),
+             el('button',{type:'button',class:'boton',text:'Bajar',disabled:i===menu.opciones.length-1,onclick:()=>mover(1)}),
+             el('button',{type:'button',class:'boton',text:'Quitar',disabled:menu.opciones.length<=2,onclick:()=>{menu.opciones.splice(i,1);dibujar();}})):null);
+        }),...(editable?[el('button',{type:'button',class:'boton',text:'+ Agregar botón',disabled:menu.opciones.length>=6,onclick:()=>{menu.opciones.push({id:custom(),label:'',respuesta:''});dibujar();}})]:[]));
+        pintarPreview();
+      }
+      dibujar();let busy=false;
+      const guardar=el('button',{type:'button',class:'boton principal',text:'Guardar bienvenida y botones',disabled:!editable,onclick:async()=>{
+        if(!vigente()||busy||!editable)return;
+        const opciones=menu.opciones.map(o=>({...o,label:String(o.label||'').trim()}));
+        if(!pregunta.value.trim()||opciones.length<2||opciones.length>6||opciones.some(o=>!o.label||(/^resp_/.test(o.id)&&!String(o.respuesta||'').trim()&&!o.imagen_url))||new Set(opciones.map(o=>o.id)).size!==opciones.length||new Set(opciones.map(o=>o.label.toLowerCase())).size!==opciones.length){status.textContent='Completá entre 2 y 6 botones diferentes y sus respuestas.';return;}
+        if(!opciones.some(o=>o.id==='pedido')){status.textContent='Conservá el botón para realizar un pedido.';return;}
+        if(!confirm(d.franquicia?.modelo?'¿Guardar este menú para todas las sucursales de la franquicia? Mantienen sus enlaces y respuestas locales.':'¿Guardar el menú de este local?'))return;
+        busy=true;guardar.disabled=true;lista.inert=true;pregunta.disabled=true;
+        try{const r=await call({p_inicio:{pregunta:pregunta.value.trim(),opciones},p_version:d.version});if(vigente()&&r.sucursal_id===id){pintar(r);status.textContent='Menú guardado correctamente.';}}
+        catch(e){if(vigente())status.textContent=e.message||'No se pudo guardar.';}
+        finally{busy=false;guardar.disabled=false;lista.inert=false;pregunta.disabled=false;}
+      }});
+      host.replaceChildren(el('h3',{text:'Bienvenida y botones de WAI Web'}),el('p',{class:'nota',text:editable?(d.franquicia?.modelo?'Local modelo: guardar afecta a todas las sucursales de la franquicia.':'Administración de este local.'):'Configuración compartida'+(d.franquicia?.nombre?' desde '+d.franquicia.nombre:'')+'. Solo la administradora del modelo puede cambiarla.'}),
+        campo('Mensaje de bienvenida',pregunta),lista,el('h4',{text:'Vista previa (no envía mensajes)'}),preview,editable?guardar:null,status);
+      status.textContent='Versión '+d.version+' · '+(editable?'editable':'solo lectura')+'.';
+    }
+    abrir.onclick=async()=>{abrir.disabled=true;try{pintar(await call());}catch(e){if(vigente())status.textContent=e.message||'No se pudo consultar.';}finally{abrir.disabled=false;}};
+    return host;
+  }
   function bloqueRespuestasWeb(a,id,editable){
     if(WAI_SLUG||DEMO||a.modo_pedido!=='enlace'||!editable)return null;
     const host=el('section',{class:'bloque'},el('h3',{text:'Respuestas automáticas y fotos'}));
     const estado=el('p',{class:'nota',role:'status',text:'Abrí cada editor cuando necesites cambiar algo de este local.'});
     const cont=el('div');
-    const vigente=()=>S.suc?.id===id&&S.pestana==='ajustes'&&host.isConnected;
+    const vigente=()=>S.suc?.id===id&&['ajustes','mensajes'].includes(S.pestana)&&host.isConnected;
     const respuestas=el('button',{type:'button',class:'boton',text:'Editar respuestas automáticas',onclick:async()=>{
       respuestas.disabled=true;cont.replaceChildren();
       try{

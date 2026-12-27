@@ -890,7 +890,8 @@ export function respuestaWeb(s,k,fallback=''){
   const datos={empresa:s?.empresa||s?.nombre||'el local',apertura,proxima:s?.atencion?.proximo_texto?' Volvemos a abrir '+apertura+'.':'',fecha:apertura};
   return String(r?.texto||fallback).replace(/\{\{(empresa|apertura|proxima|fecha)\}\}/g,(_,key)=>datos[key]);
 }
-function fotosWeb(s){return (Array.isArray(s?.fotos_web)?s.fotos_web:[]).filter(p=>/^carta_[a-z0-9_]+$/.test(p?.id||'')&&typeof p.label==='string'&&(/^https:\/\/gestlok[.]com[.]ar\/chat\/carta-wai\/[a-z0-9_-]+[.](jpg|jpeg|png|webp)$/i.test(p.url||'')||/^https:\/\/[a-z0-9]+[.]supabase[.]co\/storage\/v1\/object\/public\/gestlok-chat-cartas\/[0-9a-f-]{36}\/[0-9a-f-]{36}[.](jpg|jpeg|png|webp)$/i.test(p.url||'')));}
+export function fotoWebPermitida(url){return /^https:\/\/gestlok[.]com[.]ar\/chat\/carta-wai\/[a-z0-9_-]+[.](jpg|jpeg|png|webp)$/i.test(url||'')||/^https:\/\/[a-z0-9]+[.]supabase[.]co\/storage\/v1\/object\/public\/gestlok-chat-cartas\/[0-9a-f-]{36}\/[0-9a-f-]{36}[.](jpg|jpeg|png|webp)$/i.test(url||'');}
+function fotosWeb(s){return (Array.isArray(s?.fotos_web)?s.fotos_web:[]).filter(p=>/^carta_[a-z0-9_]+$/.test(p?.id||'')&&typeof p.label==='string'&&fotoWebPermitida(p.url));}
 const BOTONES_INICIO = [
   {id: 'carta', texto: 'Hacer un pedido'}, {id: 'horario', texto: 'Horario y envío'},
   {id: 'pago', texto: 'Medios de pago'}, {id: 'soporte', texto: 'Ayuda con mi pedido'},
@@ -901,7 +902,7 @@ export function botonesBienvenida(sucursal, catalogo) {
     const mapa={pedido:'pedido_externo',catalogo:'web_carta',horario:'horario',humano:'hablar_gerente',pago:'pago',promos:'promociones',direccion:'direccion'};
     const opts=Array.isArray(sucursal.inicio_web?.opciones)?sucursal.inicio_web.opciones:[{id:'catalogo',label:'Ver carta con fotos'},{id:'horario',label:'Horarios y ubicación'},{id:'pedido',label:'Hacer un pedido'},{id:'humano',label:'Hablar con una persona'}];
     const botones=opts.flatMap(o=>{
-      const id=mapa[o.id]||(fotosWeb(sucursal).some(p=>p.id===o.id)?'web_foto:'+o.id:/^resp_[a-f0-9]{32}$/.test(o.id||'')&&typeof o.respuesta==='string'?'web_respuesta:'+o.id:'');
+      const id=mapa[o.id]||(fotosWeb(sucursal).some(p=>p.id===o.id)?'web_foto:'+o.id:/^resp_[a-f0-9]{32}$/.test(o.id||'')&&(typeof o.respuesta==='string'||fotoWebPermitida(o.imagen_url))?'web_respuesta:'+o.id:'');
       if(!id||id==='pedido_externo'&&!enlacePedidoExterno(sucursal))return [];
       return [{id,texto:String(o.label||'').slice(0,80)}];
     });
@@ -1046,7 +1047,9 @@ export function responder({sucursal, catalogo, estado, entrada, mensajes, ahora}
   if(s.modo_pedido==='enlace' && !e.carrito.length){
     const url=enlacePedidoExterno(s);
     const personalizada=String(entrada.boton||'').startsWith('web_respuesta:')&&Array.isArray(s.inicio_web?.opciones)?s.inicio_web.opciones.find(o=>'web_respuesta:'+o.id===entrada.boton&&/^resp_[a-f0-9]{32}$/.test(o.id||'')):null;
-    if(personalizada&&typeof personalizada.respuesta==='string'){out.push({texto:personalizada.respuesta,botones:botonesBienvenida(s,catalogo)});return fin();}
+    if(personalizada&&(typeof personalizada.respuesta==='string'||fotoWebPermitida(personalizada.imagen_url))){
+      const foto=fotoWebPermitida(personalizada.imagen_url)?personalizada.imagen_url:'';
+      out.push({texto:[personalizada.respuesta||personalizada.label,foto].filter(Boolean).join('\n'),...(foto?{tipo:'foto_web',foto}:{}),botones:botonesBienvenida(s,catalogo)});return fin();}
     const webFoto=String(entrada.boton||'').startsWith('web_foto:')?fotosWeb(s).find(p=>p.id===String(entrada.boton).slice(9)):null;
     if(webFoto){out.push({texto:webFoto.label+'\n'+webFoto.url,tipo:'foto_web',foto:webFoto.url,botones:[{id:'web_carta',texto:'Ver otras categorías'},...(url?[{id:'pedido_externo',texto:'Hacer un pedido'}]:[])]});return fin();}
     if(entrada.boton==='web_carta'||(!entrada.boton&&/^(?:hola[ ,]+)?(?:ver )?(?:la )?(?:carta|menu|carta con fotos)$/.test(normalizar(entrada.texto)))){
