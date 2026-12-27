@@ -121,3 +121,28 @@ test('QA: una escritura agrupada no se confirma antes del RPC y una falla no mod
  await assert.rejects(()=>auth.state.keys.get('session',['a']),/fallo/);
  await assert.rejects(()=>auth.state.keys.set({session:{c:'r'}}),/fallo/);
 });
+
+test('demand hints reduce serial startup metadata calls without using stale or plaintext auth',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'wai-demand-')),db=fakeDb();
+ try{
+  const make=()=>createRemoteStore({call:db.call('pc'),lineId:line,centralKey:central,hintDir:dir});
+  let auth=await useRemoteAuthState(make(),{deps,batchKeys:true});
+  auth.state.creds.me={id:'fake@local'};await auth.saveCreds();
+  // Many sequential lookups: previous concurrent batching cannot group these.
+  const ids=Array.from({length:35},(_,i)=>'demand'+i);
+  for(const id of ids)await auth.state.keys.get('lid-mapping',[id]);
+  await auth.state.keys.get('session',['never-prefetch']);
+  await auth.flush();
+  const hints=await make().loadHints();assert.deepEqual(hints['lid-mapping'],ids);assert.equal(hints.session,undefined);
+  // After restart, database values changed. Fresh remote read is required.
+  await make().set([{tipo:'lid-mapping',clave:ids[0],texto:'"NEW"'}]);
+  const before=db.calls;
+  auth=await useRemoteAuthState(make(),{deps,batchKeys:true});
+  for(const id of ids){const result=await auth.state.keys.get('lid-mapping',[id]);assert.equal(result[id],id===ids[0]?'NEW':null);}
+  assert.equal(db.calls-before,2,'creds + one batched demand read instead of 36 RPC');
+  const {readFile}=await import('node:fs/promises');
+  const ciphertext=await readFile(join(dir,'.wai-auth-demand-v1'),'utf8');
+  assert.doesNotMatch(ciphertext,/demand0|NEW|fake@local/);
+  db.turno='other';await assert.rejects(()=>useRemoteAuthState(make(),{deps,batchKeys:true}),/turno/);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

@@ -10,6 +10,40 @@ const monitorCodes=new Set([
  'voto_no_descifrado','cola_llena','voto_no_registrado','entrada_no_registrada','sincronizacion_pendiente',
  'incoming_sync_slow','delivery_confirmation_delayed','outgoing_action_uncertain','outgoing_result_unconfirmed','worker_crash','worker_update_failed'
 ]);
+// Local-only, bounded tracing for receipt QA. A log contains only aggregate
+// counters from this fixed vocabulary; no JIDs, message IDs/text, QR, keys,
+// error objects or extra network calls. Never run while production is paused.
+const qaStages=new Set([
+ 'socket_open','pending_notifications','upsert','upsert_buffered','upsert_dispatched','snapshot_ready','snapshot_denied',
+ 'snapshot_reception_off','intake_candidate','intake_filtered','intake_wrong_direction','intake_route','intake_stale','intake_shape','clock_invalid','identity_missing','identity_conflict','admission_attempt','admission_rejected','admission_ok',
+ 'baileys_decrypt_error','baileys_receive_error','baileys_buffer_timeout','baileys_start_error',
+ 'auth_read_lid-mapping','auth_read_device-list','auth_read_identity-key','auth_read_tctoken','auth_read_other','auth_write','auth_other'
+]);
+export function createWaiReceiveDiagnostics({enabled=false,log=()=>{},now=Date.now}={}){
+ const counts=Object.create(null);let last=now(),printed=0;
+ function flush(force=false){
+  if(!enabled||printed>=12||(!force&&now()-last<15000)||!Object.keys(counts).length)return;
+  const out=Object.fromEntries([...qaStages].filter(k=>counts[k]).map(k=>[k,counts[k]]));
+  try{log('[WAI QA recepción] '+JSON.stringify(out));}catch{}
+  last=now();printed++;
+ }
+ function mark(stage,n=1){
+  if(!enabled||!qaStages.has(stage)||!Number.isSafeInteger(n)||n<1)return;
+  counts[stage]=Math.min(999999,(counts[stage]??0)+n);flush();
+ }
+ // pino's hook sees raw library arguments, but never forwards them or prints
+ // any of their contents: classify only known static warnings.
+ function library(args){
+  const msg=Array.isArray(args)?args.findLast(x=>typeof x==='string'):'';
+  if(typeof msg!=='string')return;
+  if(/failed to decrypt message|message failed to decrypt|missing keys/i.test(msg))mark('baileys_decrypt_error');
+  else if(/error in handling message|failed to ack message/i.test(msg))mark('baileys_receive_error');
+  else if(/buffer timeout|timeout.*flushing buffer/i.test(msg))mark('baileys_buffer_timeout');
+  else if(/failed to send initial passive iq|failed to run digest after login|init queries/i.test(msg))mark('baileys_start_error');
+ }
+ return {mark,flush,library};
+}
+
 const DSN='https://872775421f951f6552777748792a304d@o4512520586919936.ingest.us.sentry.io/4512520611692544';
 const INGEST='https://o4512520586919936.ingest.us.sentry.io/api/4512520611692544/envelope/';
 export function createWaiMonitor({environment,role,send=globalThis.fetch,now=Date.now}={}){

@@ -6,12 +6,13 @@ const pn=jid=>{const m=/^([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|hosted)$/.
 const phoneJid=jid=>pn(jid)?phoneKey('+'+pn(jid).split('@')[0]):null;
 const isLid=jid=>/^\d{1,20}(?::\d+)?@(?:lid|hosted\.lid)$/.test(jid||'');
 const usable=g=>g&&typeof g.id==='string'&&phoneKey(g.tester)&&Number.isFinite(Date.parse(g.vence_at))&&Number.isFinite(Date.parse(g.creado_at));
-export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,lightweight=false,logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
+export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,lightweight=false,diagnostic=()=>{},logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
  const children=new Map(),admissions=new Map(),humanNotices=new Map(),recentAdmissions=new Map(),identityFlights=new Map();
  // Preserve immediate event-driven work; reduce redundant polling when verified and idle.
  const idleSweepMs=30000,idlePendingMs=5000;
  const pendingFreshMs=12000;
- let lastPendingOk=null;
+ let lastPendingOk=null,serverOffset=0;
+ const serverNow=()=>now()+serverOffset;
  let inFlight=0,epoch=0,working=false,checkingPending=false,pendingRetryAt=0,open=initialOpen===true,lastRevision=initialRevision,sequence=0;
  function add(g,admitted=false){
   if(!usable(g))return null;
@@ -35,13 +36,13 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   // This is NOT a concurrency limit: the worker pool remains capped at eight.
   if(!Array.isArray(grants)||grants.length>(open?200:5)||grants.some(g=>!usable(g))||new Set(grants.map(g=>g.id)).size!==grants.length||new Set(grants.map(g=>phoneKey(g.tester))).size!==grants.length)grants=[];
   const ids=new Set(grants.map(g=>g.id));
-  for(const [id,c] of children)if(!ids.has(id)&&c.added<=snapshot&&(!lightweight||!open||Date.parse(c.grant.vence_at)<=now()||(c.worker.idle?.()===true&&now()-(c.lastSeen??c.lastTick??0)>300000))){children.delete(id);c.worker.reset();}
+  for(const [id,c] of children)if(!ids.has(id)&&c.added<=snapshot&&(!lightweight||!open||Date.parse(c.grant.vence_at)<=serverNow()||(c.worker.idle?.()===true&&now()-(c.lastSeen??c.lastTick??0)>300000))){children.delete(id);c.worker.reset();}
   for(const g of grants)add(g);
  }
  reconcile(initialGrants);
  async function identity(key){
   const remote=key?.remoteJid,direct=pn(remote);
-  if(direct)return direct;
+  if(direct){const alt=pn(key?.remoteJidAlt);if(alt&&phoneJid(direct)!==phoneJid(alt)){diagnostic('identity_conflict');return null;}return direct;}
   if(!isLid(remote))return null;
   const alt=pn(key.remoteJidAlt);let task=identityFlights.get(remote);
   if(!task){
@@ -49,14 +50,14 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
    identityFlights.set(remote,task);
   }
   const mapped=await task;
-  if(alt&&mapped&&phoneJid(alt)!==phoneJid(mapped))return null;
+  if(alt&&mapped&&phoneJid(alt)!==phoneJid(mapped)){diagnostic('identity_conflict');return null;}
   return alt||mapped;
  }
  // Only live direct outgoing messages, never status/group/protocol/history.
  const routeKey=key=>phoneJid(key?.remoteJid)||phoneJid(key?.remoteJidAlt)||(isLid(key?.remoteJid)?key.remoteJid.replace(/(?::\d+)?@(?:hosted\.)?lid$/,'@lid'):null);
  function humanEvent(m){
   if(m?.key?.fromMe!==true||m.broadcast||!routeKey(m.key)||!/^[A-Za-z0-9_-]{1,200}$/.test(m.key.id||''))return false;
-  const ts=Number(m.messageTimestamp),current=now()/1000;
+  const ts=Number(m.messageTimestamp),current=serverNow()/1000;
   if(!Number.isSafeInteger(ts)||ts<current-60||ts>current+10)return false;
   const c=m.message?.ephemeralMessage?.message??m.message;
   return !!(c?.conversation||c?.extendedTextMessage?.text||c?.imageMessage||c?.videoMessage||c?.audioMessage||c?.documentMessage||c?.stickerMessage);
@@ -79,14 +80,17 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   const pending=[...new Set([humanNotices.get(routeKey(key)),humanNotices.get(number)].filter(Boolean))];
   if(pending.length)await Promise.allSettled(pending);
  }
- function freshIntake(message){
-  if(message?.key?.fromMe!==false||message.broadcast||!routeKey(message.key))return false;
-  const ts=Number(message.messageTimestamp),id=message.key.id,current=now()/1000;
-  if(!Number.isSafeInteger(ts)||ts<current-60||ts>current+10||!/^[A-Za-z0-9_-]{1,200}$/.test(id||''))return false;
+ function intakeReason(message){
+  if(message?.key?.fromMe!==false||message.broadcast)return 'intake_wrong_direction';
+  if(!routeKey(message.key))return 'intake_route';
+  const ts=Number(message.messageTimestamp),id=message.key.id,current=serverNow()/1000;
+  if(!Number.isSafeInteger(ts)||ts<current-60||ts>current+10)return 'intake_stale';
+  if(!/^[A-Za-z0-9_-]{1,200}$/.test(id||''))return 'intake_shape';
   const content=message.message?.ephemeralMessage?.message??message.message;
   const text=content?.conversation??content?.extendedTextMessage?.text;
-  return !!((typeof text==='string'&&text.trim()&&text.length<=1000)||content?.imageMessage||(lightweight&&(content?.audioMessage||content?.videoMessage||content?.documentMessage||content?.stickerMessage)));
+  return ((typeof text==='string'&&text.trim()&&text.length<=1000)||content?.imageMessage||(lightweight&&(content?.audioMessage||content?.videoMessage||content?.documentMessage||content?.stickerMessage)))?null:'intake_shape';
  }
+ const freshIntake=message=>intakeReason(message)===null;
  async function admit(message,mine,jid){
   if(!open||!lastRevision||!active()||mine!==epoch||!freshIntake(message)||!jid)return null;
   const id=message.key.id,ts=Number(message.messageTimestamp),number=phoneJid(jid);
@@ -101,7 +105,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   if(!pending){
    if(admissions.size>=30)return null;
    pending=(async()=>{
-    const grant=await rpc('gestlok_chat_wai_admitir_entrada',{p_revision:lastRevision,p_jid:jid,p_evento:id,p_fecha:ts});
+    diagnostic('admission_attempt');const grant=await rpc('gestlok_chat_wai_admitir_entrada',{p_revision:lastRevision,p_jid:jid,p_evento:id,p_fecha:ts});
     if(!active()||mine!==epoch||!open||!usable(grant)||phoneKey(grant.tester)!==number)return null;
     return add(grant,true);
    })().catch(()=>null);
@@ -128,11 +132,11 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   // New-contact admission and known-contact dispatch must not block one another.
   // Each worker keeps its own serialized send queue and atomic server claims.
   const admissionsWork=open?(async()=>{
-   const intake=messages.filter(freshIntake);let i=0;
+   const intake=messages.filter(m=>{const rejected=intakeReason(m);if(rejected)diagnostic(rejected);return !rejected;});diagnostic('intake_candidate',intake.length);diagnostic('intake_filtered',messages.length-intake.length);let i=0;
    await Promise.allSettled(Array.from({length:Math.min(8,intake.length)},async()=>{while(i<intake.length&&active()&&mine===epoch){const m=intake[i++];
-    const direct=await identity(m?.key);if(!direct||mine!==epoch||!active())continue;
+    const direct=await identity(m?.key);if(!direct){diagnostic('identity_missing');continue;}if(mine!==epoch||!active())continue;
     const key=phoneJid(direct);
-    const found=existing.find(c=>phoneKey(c.grant.tester)===key&&Date.parse(c.grant.vence_at)>now());
+    const found=existing.find(c=>phoneKey(c.grant.tester)===key&&Date.parse(c.grant.vence_at)>serverNow());
     if(found)continue; // Existing worker receives it in the normal dispatch below.
     const child=await admit(m,mine,direct);
     if(!child||!active()||mine!==epoch)continue;
@@ -140,13 +144,14 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
     if(lastRevision){await child.worker.tick(lastRevision);child.lastTick=now();child.lastSeen=now();}
    }}));
   })():Promise.resolve();
+  if(!open&&messages.length)diagnostic('snapshot_reception_off',messages.length);
   const existingWork=Promise.allSettled(existing.map(async c=>{
    if(!active()||mine!==epoch)return;
    const phone=phoneKey(c.grant.tester);
    const matching=messages.filter(m=>{
     const remote=m?.key?.remoteJid;
     const direct=phoneJid(remote);
-    if(direct)return direct===phone;
+    if(direct){const alt=phoneJid(m?.key?.remoteJidAlt);return direct===phone&&(!alt||alt===direct);}
     if(!isLid(remote))return false;
     const alt=phoneJid(m?.key?.remoteJidAlt);
     return !alt||alt===phone;
@@ -171,7 +176,15 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
    const result=lightweight&&snapshotResult!==undefined?snapshotResult:await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:true});
    if(!active()||mine!==epoch)return false;
    if(!Array.isArray(result?.ensayos)){if(lightweight)reset();return false;}
-   open=result.recepcion_entrante===true;
+   if(lightweight){
+    const server=Date.parse(result.hora_servidor);
+    if(Number.isFinite(server)){
+     const delta=server-now();
+     if(Math.abs(delta)>600000){diagnostic('clock_invalid');reset();return false;}
+     serverOffset=delta;
+    }
+   }
+   open=result.recepcion_entrante===true;if(!open)diagnostic('snapshot_reception_off');
    reconcile(result.ensayos,snapshot);
    // A fresh, valid outbox signal permits skipping idle workers only. New or busy
    // workers, changed revisions and legacy/failed signals keep the normal cadence.
@@ -201,7 +214,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   }catch{lastPendingOk=null;pendingRetryAt=now()+10000;/* Older backend/network: normal verified tick remains. */}
   finally{checkingPending=false;}
  }
- function reset(){epoch++;open=false;lastRevision=null;lastPendingOk=null;pendingRetryAt=0;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();humanNotices.clear();recentAdmissions.clear();identityFlights.clear();}
+ function reset(){epoch++;open=false;serverOffset=0;lastRevision=null;lastPendingOk=null;pendingRetryAt=0;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();humanNotices.clear();recentAdmissions.clear();identityFlights.clear();}
  // Each event handler may await identity or admission before reaching the queue.
  const track=fn=>async event=>{inFlight++;try{await fn(event);}finally{inFlight--;}};
  return {receive:track(receive),receipt:track(receipt),contacts:track(contacts),tick,checkPending,reset,

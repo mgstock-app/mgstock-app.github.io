@@ -205,3 +205,18 @@ test('QA Torcuato: señal combinada no repite inventario ni bloquea un pedido a 
  assert.equal(await engine.tick('r',null),false,'revocación cierra la línea sin consultar por otra ruta');
  const before=calls.length;await engine.receive({type:'notify',messages:[msg('off','Hola')]});assert.equal(calls.length,before);
 });
+
+test('lightweight intake uses verified server clock, logs filtered causes and refuses identity conflicts',async()=>{
+ const server=Date.now(),local=server+90000,stages=[],calls=[];
+ const grant={id:'p',tester:numbers[0],creado_at:new Date(server-500).toISOString(),vence_at:new Date(server+600000).toISOString(),hora_servidor:new Date(server).toISOString()};
+ const m=multiPilotTransport({active:()=>true,lightweight:true,now:()=>local,diagnostic:(stage,n)=>stages.push([stage,n]),socket:{},workerFactory:()=>({receive:async()=>calls.push('received'),tick:async()=>{},reset(){},idle:()=>true}),rpc:async(name)=>{calls.push(name);return grant;}});
+ await m.tick('r',{ensayos:[],recepcion_entrante:true,hora_servidor:new Date(server).toISOString()});
+ const msg=(id,ts=server,alt)=>({key:{remoteJid:jids[0],remoteJidAlt:alt,fromMe:false,id},messageTimestamp:Math.floor(ts/1000),message:{conversation:'Hola'}});
+ await m.receive({type:'notify',messages:[msg('fresh')]});
+ assert.deepEqual(calls,['gestlok_chat_wai_admitir_entrada','received']);
+ await m.receive({type:'notify',messages:[msg('old',server-120000),msg('wrong',server,jids[1])]});
+ assert.equal(calls.filter(c=>c==='gestlok_chat_wai_admitir_entrada').length,1);
+ assert.ok(stages.some(([s])=>s==='intake_stale'));assert.ok(stages.some(([s])=>s==='identity_conflict'));
+ // Excessive offset is fail-closed, not a larger replay window.
+ assert.equal(await m.tick('r',{ensayos:[],recepcion_entrante:true,hora_servidor:new Date(server-1000000).toISOString()}),false);
+});
