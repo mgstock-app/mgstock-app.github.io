@@ -80,7 +80,7 @@ export async function saveConfig(config){
 // Production remains parked until a separate, reviewed release sets a window.
 // It must match the independently enforced database window; never derive it
 // from the device clock or extend it automatically after a restart.
-export const PRODUCTION_PILOT = Object.freeze({desde:'2026-12-27T14:15:00Z',hasta:'2026-12-27T14:20:00Z',locales:Object.freeze(['mi-gusto-torcuato'])});
+export const PRODUCTION_PILOT = Object.freeze({desde:'2026-12-27T16:00:00Z',hasta:'2026-12-27T16:05:00Z',locales:Object.freeze(['mi-gusto-torcuato'])});
 export function pilotDeadline(window, now = Date.now()) {
  if(!window||typeof window.desde!=='string'||typeof window.hasta!=='string')return 0;
  const start=Date.parse(window.desde),end=Date.parse(window.hasta);
