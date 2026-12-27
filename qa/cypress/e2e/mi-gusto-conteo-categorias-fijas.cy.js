@@ -150,5 +150,30 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
   });
  }
 
+ for(const local of ['munro','torcuato']){
+  it(local+': sumar y restar preserva el foco del teclado, y guarda cada cantidad una sola vez',()=>{
+   entrar(local,390);
+   const campo='[data-gcm-suelta="emp-0"][data-idx="1"]';
+   const mas='[data-gcm-suelta-plus="emp-0"][data-idx="1"]';
+   const menos='[data-gcm-suelta-minus="emp-0"][data-idx="1"]';
+   cy.get(campo).focus().type('5');
+   cy.get(mas).then($button=>{
+    const win=$button[0].ownerDocument.defaultView;
+    const down=new win.PointerEvent('pointerdown',{button:0,isPrimary:true,pointerType:'touch',bubbles:true,cancelable:true});
+    expect($button[0].dispatchEvent(down)).to.equal(false);
+    expect(down.defaultPrevented).to.equal(true);
+   }).click({force:true});
+   cy.get(campo).should('have.value','6').and('be.focused');
+   cy.get(menos).click({force:true});
+   cy.get(campo).should('have.value','5').and('be.focused');
+   cy.get('[data-gcm-plus="emp-0"][data-idx="1"]').click({force:true});
+   cy.get(campo).should('have.value','5').and('be.focused');
+   cy.get('[data-gcm-minus="emp-0"][data-idx="1"]').click({force:true});
+   cy.get(campo).should('have.value','5').and('be.focused');
+   cy.get(campo).closest('td').find('.gcm-cell-save').should('contain.text','Guardado');
+   cy.window().then(win=>expect(win.qaCalls.filter(x=>x==='gestlok_'+local+'_conteo_set_cell')).to.have.length(5));
+  });
+ }
+
 });
 
