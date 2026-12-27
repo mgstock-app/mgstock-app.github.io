@@ -30,8 +30,12 @@ const pilot=window.GESTLOK_CHAT_CONFIG?.waiPiloto;
 let pilotClosed=false;
 const pilotSlugs=['mi-gusto-munro','mi-gusto-torcuato'];
 const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
-const pilotActive=()=>globalPause&&!pilotClosed&&!trialPanel&&Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000&&Date.now()>=pilotStart&&Date.now()<pilotEnd;
+const validPilotWindow=Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000;
+const pilotActive=()=>globalPause&&!pilotClosed&&!trialPanel&&validPilotWindow&&Date.now()>=pilotStart&&Date.now()<pilotEnd;
 if(globalPause&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
+ if(!trialPanel&&validPilotWindow&&(!slug||pilotSlugs.includes(slug))&&pilotStart>Date.now()&&pilotStart-Date.now()<=86400000){
+  setTimeout(()=>location.reload(),Math.max(0,pilotStart-Date.now()));
+ }
  access('GESTLOK WAI en pausa','Servicio suspendido temporalmente. Tus datos y vinculaciones se conservan.',node('a',{href:'/'},'Volver a GESTLOK'));return;
 }
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}

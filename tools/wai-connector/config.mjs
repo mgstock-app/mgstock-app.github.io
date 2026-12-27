@@ -80,10 +80,16 @@ export async function saveConfig(config){
 // Production remains parked until a separate, reviewed release sets a window.
 // It must match the independently enforced database window; never derive it
 // from the device clock or extend it automatically after a restart.
-export const PRODUCTION_PILOT = null;
+export const PRODUCTION_PILOT = Object.freeze({desde:'2026-12-27T01:40:00Z',hasta:'2026-12-28T01:40:00Z'});
 export function pilotDeadline(window, now = Date.now()) {
  if(!window||typeof window.desde!=='string'||typeof window.hasta!=='string')return 0;
  const start=Date.parse(window.desde),end=Date.parse(window.hasta);
  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>86400000||now<start||now>=end)return 0;
  return end;
+}
+
+// A published worker can wake at the authorized future start without polling Supabase.
+export function pilotScheduledStart(window, now=Date.now()) {
+ const start=Date.parse(window?.desde);
+ return Number.isFinite(start)&&start>now&&start-now<=86400000&&pilotDeadline(window,start)>0?start:0;
 }

@@ -37,11 +37,15 @@ test('Prueba y Producción usan carpetas privadas distintas y Prueba sigue igual
  assert.throws(()=>validateConfig({...valid(),entorno:'prueba',url:PROD_URL}),/Prueba/);
 });
 
-test('production pilot is disabled by default and has a hard 24-hour UTC window',async()=>{
- const {PRODUCTION_PILOT,pilotDeadline}=await import('./config.mjs');
+test('production pilot has a hard 24-hour UTC window and waits without polling',async()=>{
+ const {PRODUCTION_PILOT,pilotDeadline,pilotScheduledStart}=await import('./config.mjs');
  const start=Date.parse('2026-12-27T02:00:00Z'),end=start+86400000;
  const permit={desde:new Date(start).toISOString(),hasta:new Date(end).toISOString()};
- assert.equal(PRODUCTION_PILOT,null);
+ assert.equal(Date.parse(PRODUCTION_PILOT.hasta)-Date.parse(PRODUCTION_PILOT.desde),86400000);
+ assert.equal(pilotScheduledStart(permit,start-1000),start);
+ assert.equal(pilotScheduledStart(permit,start),0);
+ assert.equal(pilotScheduledStart(permit,start-86400001),0);
+ assert.equal(pilotScheduledStart(null,start),0);
  assert.equal(pilotDeadline(permit,start-1),0);
  assert.equal(pilotDeadline(permit,start),end);
  assert.equal(pilotDeadline(permit,end-1),end);

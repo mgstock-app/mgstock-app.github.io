@@ -62,10 +62,28 @@ test("motor WAI: en producción espera sin iniciar sincronización ni perder la 
  assert.ok(start>0&&end>start);
  const events={},sent=[],exits=[];
  const process={on:(name,cb)=>{events[name]=cb},send:x=>sent.push(x),exit:x=>exits.push(x)};
- const sandbox={config:{entorno:"produccion"},productionDeadline:0,process,console:{log(){}},setInterval:()=>1,clearInterval(){}};
+ const sandbox={config:{entorno:"produccion"},productionDeadline:0,scheduledPilotStart:0,process,console:{log(){}},setInterval:()=>1,clearInterval(){}};
  // The promise remains pending: no code after the pause may run.
  void vm.runInNewContext("(async()=>{"+code.slice(start,end)+";throw Error('Siguió ejecutando el motor')})()",sandbox);
  assert.equal(sent[0].type,"wai-ready");
  events.message({type:"wai-update"});assert.equal(exits[0],75);
  events.SIGTERM();assert.equal(exits[1],0);
+});
+
+test('motor programado despierta en el mismo proceso sin consultas antes de la hora',async()=>{
+ const code=read('tools/wai-connector/connector.mjs');const start=code.indexOf("if(config.entorno==='produccion'&&!productionDeadline){"),end=code.indexOf('if(localMode&&process.platform',start);
+ const events={},sent=[],exits=[],cleared=[];let wake;
+ const process={on:(name,cb)=>{events[name]=cb},off:(name,cb)=>{assert.equal(events[name],cb);delete events[name];},send:x=>sent.push(x),exit:x=>exits.push(x)};
+ const sandbox={config:{entorno:'produccion'},productionDeadline:0,scheduledPilotStart:1000,PRODUCTION_PILOT:{},pilotDeadline:()=>87400000,process,console:{log(){}},Date:{now:()=>500},setInterval:()=>1,clearInterval:id=>cleared.push(id),setTimeout:(fn,delay)=>{assert.equal(delay,500);wake=fn;return 2;},clearTimeout(){}};
+ const waiting=vm.runInNewContext('(async()=>{'+code.slice(start,end)+';return productionDeadline;})()',sandbox);
+ assert.equal(sent[0].type,'wai-ready');assert.equal(sandbox.productionDeadline,0);assert.deepEqual(exits,[]);
+ wake();assert.equal(await waiting,87400000);assert.deepEqual(cleared,[1]);assert.deepEqual(Object.keys(events),[]);
+});
+
+test('la ventana publicada para el panel y motor es idéntica, sin activar push',async()=>{
+ const {PRODUCTION_PILOT}=await import('../tools/wai-connector/config.mjs');
+ const window={};vm.runInNewContext(read('public/chat/config.js'),{window});
+ assert.equal(window.GESTLOK_CHAT_CONFIG.serviciosPausados,true);
+ assert.equal(window.GESTLOK_CHAT_CONFIG.waiPiloto.desde,PRODUCTION_PILOT.desde);
+ assert.equal(window.GESTLOK_CHAT_CONFIG.waiPiloto.hasta,PRODUCTION_PILOT.hasta);
 });
