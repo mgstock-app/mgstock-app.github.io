@@ -4,7 +4,7 @@ import pino from 'pino';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {createSession,phoneKey,createWaiMonitor,createPairingVersion,createWaiReceiveDiagnostics} from './session.mjs';
+import {createSession,phoneKey,createWaiMonitor,createPairingVersion,createWaiReceiveDiagnostics,createWaiStartupBufferGuard} from './session.mjs';
 import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
@@ -142,9 +142,12 @@ function transportFor(s){
   let updating=false,ended=false,verified=false,save=Promise.resolve(),closing=null;
   const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,diagnostic:qa.mark,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:loadCachedMenuImage,receiveImage:productionCentral?null:receiveAuthorizedImage,lightweight:productionCentral,immediate:true,decryptVote:productionCentral?null:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   let receptionReady=false,drainingUpserts=false;
+  const startupBuffer=createWaiStartupBufferGuard({enabled:productionCentral,events:sock.ev,wire:sock.ws,
+   active:()=>!ended&&verified&&!updating&&receptionReady&&sock.ws.isOpen,diagnostic:qa.mark});
+
   const receiveUpsert=event=>{
    if(ended||!['notify','append'].includes(event?.type))return;
-   qa.mark('upsert',event?.messages?.length||0);
+   qa.mark('upsert',event?.messages?.length||0);qa.mark(event.type==='notify'?'upsert_notify':'upsert_append',event?.messages?.length||0);
    if(receptionReady&&verified&&!updating&&!drainingUpserts&&!pendingUpserts.length){qa.mark('upsert_dispatched',event.messages?.length||0);return pilot.receive(event);}
    const cutoff=Date.now()/1000-(productionCentral?690:90);
    const messages=(event.messages??[]).filter(message=>Number.isFinite(Number(message?.messageTimestamp))&&Number(message.messageTimestamp)>=cutoff).slice(-200);
@@ -154,8 +157,8 @@ function transportFor(s){
    pendingMessageCount+=messages.length;
   };
   const pilotTick=async(revision,snapshot)=>{
-   if(!pilot||!await pilot.tick(revision,productionCentral?(snapshot??null):undefined)){receptionReady=false;qa.mark('snapshot_denied');return;}
-   receptionReady=true;qa.mark('snapshot_ready');
+   if(!pilot||!await pilot.tick(revision,productionCentral?(snapshot??null):undefined)){receptionReady=false;startupBuffer.ready(false);qa.mark('snapshot_denied');return;}
+   receptionReady=true;qa.mark('snapshot_ready');startupBuffer.ready();
    drainingUpserts=true;
    try{
     while(!ended&&verified&&!updating&&pendingUpserts.length){
@@ -174,7 +177,7 @@ function transportFor(s){
   pendingTimer?.unref?.();
   const close=()=>{
    if(closing)return closing;
-   ended=true;verified=false;if(pendingTimer)clearInterval(pendingTimer);pilot?.reset();
+   ended=true;verified=false;startupBuffer.stop();if(pendingTimer)clearInterval(pendingTimer);pilot?.reset();
    closing=Promise.resolve().then(async()=>{
     try{sock.end(undefined);}finally{await save.catch(()=>{});await flush?.().catch(()=>{});qa.flush(true);}
    });
@@ -184,13 +187,14 @@ function transportFor(s){
   sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{monitor('credentials_save_failed');onEvent({type:'close',retryable:false});void close().catch(()=>{});});});
   sock.ev.on('connection.update',update=>{
     if(ended)return;
-    if(update.receivedPendingNotifications===true)qa.mark('pending_notifications');
+    if(update.receivedPendingNotifications===true){qa.mark('pending_notifications');startupBuffer.completed();}
     if(update.qr)onEvent({type:'qr',qr:update.qr});
     if(update.connection==='open'){
       qa.mark('socket_open');
       const jid=sock.user?.id||state.creds.me?.id||'';
       const match=/^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(jid);
       verified=!!match&&phoneKey('+'+match[1])===phoneKey(s.number);
+      if(verified)startupBuffer.open();
       onEvent({type:'open',number:match?'+'+match[1]:null});
     }
     if(update.connection==='close'){
@@ -221,7 +225,7 @@ function transportFor(s){
      // The session controller handles repeated failures and closed sockets.
     }
    }
-   receptionReady=false;
+   receptionReady=false;startupBuffer.ready(false);
    return false;
   };
   return {close,verify,pilotTick,idle:()=>!pilot||pilot.idle(),pauseForUpdate:()=>{updating=true;}};
