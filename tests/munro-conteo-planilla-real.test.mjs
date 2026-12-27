@@ -491,10 +491,12 @@ for(const local of ['munro','torcuato']){
  test(local+': toque de cantidad con teclado activo funciona sin click nativo y no duplica si llega',async()=>{
   const events=new Map(),writes=[],renders=[],window={};
   const total={textContent:''},status={textContent:'',className:''},minus={disabled:false};
-  const field={value:'5',isConnected:true,matches:()=>true,focus:()=>{document.activeElement=field;}};
-  const root={contains:el=>el===field};
-  const td={dataset:{},querySelector:s=>({'.gcm-qty':field,'.gcm-qty-minus':minus,'.gcm-cell-save':status}[s]||null),closest:s=>s==='tr'?{querySelector:s=>s==='.gcm-total'?total:null}:null};
-  const button={disabled:false,isConnected:true,dataset:{gcmQtyPlus:'agua',idx:'1'},hasAttribute:s=>s==='data-gcm-qty-plus',
+  const focusCalls=[];
+  const field={value:'5',isConnected:true,matches:()=>true,focus:opts=>{focusCalls.push(opts);document.activeElement=field;}};
+  const previous={value:'12',isConnected:true,matches:()=>true,focus:()=>{throw Error('No debe volver a la casilla anterior');}};
+  const root={contains:el=>el===field||el===previous};
+  const td={dataset:{},querySelector:s=>s.startsWith('input[data-gcm-qty]')?field:({'.gcm-qty':field,'.gcm-qty-minus':minus,'.gcm-cell-save':status}[s]||null),closest:s=>s==='tr'?{querySelector:s=>s==='.gcm-total'?total:null}:null};
+  const button={disabled:false,isConnected:true,dataset:{gcmQtyPlus:'agua',idx:'1'},hasAttribute:s=>s==='data-gcm-qty-plus',matches:s=>s.startsWith('button.gcm-mark-button'),
    closest:s=>s==='td'?td:s==='.gcm-page'?root:s==='button'||s.startsWith('button.gcm-mark-button')?button:null,
    click:()=>events.get('click')({target:button,isTrusted:false,detail:0})};
   const document={activeElement:field,body:{},addEventListener:(name,fn)=>events.set(name,fn),querySelector:()=>null,elementFromPoint:()=>button};
@@ -510,24 +512,31 @@ for(const local of ['munro','torcuato']){
   mod.view();await new Promise(r=>setImmediate(r));
   const before=renders.length;
   const pointer=(type,extra={})=>{const e={type,target:button,button:0,isPrimary:true,pointerType:'touch',pointerId:1,clientX:100,clientY:100,preventDefault(){this.defaultPrevented=true;},...extra};events.get(type)(e);return e;};
+  document.activeElement=previous;
   assert.equal(pointer('pointerdown').defaultPrevented,true);
+  assert.equal(document.activeElement,previous,'El contacto no cambia foco si todavía puede ser scroll');
   pointer('pointerup');await new Promise(r=>setImmediate(r));
   assert.equal(field.value,'6');assert.equal(document.activeElement,field);assert.equal(writes.length,1);
+  assert.equal(previous.value,'12');assert.equal(focusCalls.length,1);assert.equal(focusCalls[0].preventScroll,true);
   const duplicate={target:button,isTrusted:true,detail:1,pointerType:'touch',pointerId:1,preventDefault(){this.defaultPrevented=true;}};
   await events.get('click')(duplicate);
   assert.equal(duplicate.defaultPrevented,true);assert.equal(field.value,'6');assert.equal(writes.length,1);
   button.dataset={gcmQtyMinus:'agua',idx:'1'};button.hasAttribute=s=>s==='data-gcm-qty-minus';
   pointer('pointerdown');pointer('pointerup');await new Promise(r=>setImmediate(r));
   assert.equal(field.value,'5');assert.equal(writes.length,2);assert.equal(writes.at(-1).p_qty,5);
+  assert.equal(focusCalls.length,1,'No reenfocar la misma casilla');
+  document.activeElement=previous;
   pointer('pointerdown');pointer('pointermove',{clientY:123});pointer('pointerup',{clientY:123});
   pointer('pointerdown');pointer('pointercancel');pointer('pointerup');
   button.disabled=true;pointer('pointerdown');pointer('pointerup');
   assert.equal(writes.length,2);assert.equal(renders.length,before);
+  assert.equal(document.activeElement,previous,'Scroll, cancel y disabled no mueven foco');
   // Teclado/ratón: sigue funcionando el click habitual, sin duplicar el guardado.
   button.disabled=false;
   pointer('pointerdown',{pointerType:'mouse'});
   await events.get('click')({target:button,isTrusted:true,detail:1,pointerType:'mouse'});
   await new Promise(r=>setImmediate(r));
   assert.equal(field.value,'4');assert.equal(writes.length,3);
+  assert.equal(document.activeElement,field);assert.equal(focusCalls.length,2);
  });
 }
