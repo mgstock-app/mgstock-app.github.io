@@ -9,7 +9,7 @@ import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
 import {createMenuImageCache} from './menu-media.mjs';
-import {loadConfig,defaultConfig,protectDirectory,privateRoot,PRODUCTION_PILOT,pilotDeadline} from './config.mjs';
+import {loadConfig,defaultConfig,protectDirectory,privateRoot,PRODUCTION_PILOT,pilotDeadline,pilotScheduledStart} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
 import {loadLocalConfig,localRoot,startLocalStatus} from './local-config.mjs';
 import {provisionLocalBackups,decodeLocalInventory,decodeCentralInventory} from './local-backup.mjs';
@@ -28,17 +28,26 @@ const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(conf
 // Pausa de producción solicitada: no iniciar sockets, telemetría, inventario ni RPC.
 // Mantener el worker listo para recibir futuras actualizaciones del supervisor.
 // La configuración y los directorios de credenciales quedan intactos.
-const productionDeadline=config.entorno==='produccion'&&config.central&&!config.local?pilotDeadline(PRODUCTION_PILOT):0;
+const productionCentral=config.entorno==='produccion'&&config.central&&!config.local;
+let productionDeadline=productionCentral?pilotDeadline(PRODUCTION_PILOT):0;
+const scheduledPilotStart=productionCentral?pilotScheduledStart(PRODUCTION_PILOT):0;
 if(config.entorno==='produccion'&&!productionDeadline){
  console.log('GESTLOK WAI · producción en pausa. Datos y vinculación conservados.');
- const idleTimer=setInterval(()=>{},60000);
- const stopPaused=code=>{clearInterval(idleTimer);process.exit(code);};
- process.on('SIGINT',()=>stopPaused(0));process.on('SIGTERM',()=>stopPaused(0));
- if(process.send){
-  process.on('message',msg=>{if(msg?.type==='wai-update')stopPaused(75);});
-  process.send({type:'wai-ready'},()=>{});
- }
- await new Promise(()=>{});
+ const idleTimer=setInterval(()=>{},60000);let startTimer;
+ const stopPaused=code=>{clearInterval(idleTimer);if(startTimer)clearTimeout(startTimer);process.exit(code);};
+ const signalPaused=()=>stopPaused(0),messagePaused=msg=>{if(msg?.type==='wai-update')stopPaused(75);};
+ process.on('SIGINT',signalPaused);process.on('SIGTERM',signalPaused);
+ if(process.send){process.on('message',messagePaused);process.send({type:'wai-ready'},()=>{});}
+ if(scheduledPilotStart){
+  // Keep the same supervised process and private session; do not restart or
+  // issue requests before the exact server-authorized start time.
+  await new Promise(resolve=>{startTimer=setTimeout(resolve,Math.max(0,scheduledPilotStart-Date.now()));});
+  productionDeadline=pilotDeadline(PRODUCTION_PILOT);
+  if(productionDeadline){
+   clearInterval(idleTimer);process.off('SIGINT',signalPaused);process.off('SIGTERM',signalPaused);
+   if(process.send)process.off('message',messagePaused);
+  }else await new Promise(()=>{});
+ }else await new Promise(()=>{});
 }
 if(localMode&&process.platform==='win32')startLocalStatus(config);
 if(arg==='produccion'&&config.entorno!=='produccion')throw Error('La configuración importada no es de producción.');
