@@ -42,3 +42,9 @@ test('Conteo: categoría completa y nombre parcial, conserva filas, cantidades y
   assert.deepEqual(sections.flatMap(x=>x.rows.map(r=>r.qty)),[11,6,3,4,8]);
  }
 });
+
+test('Conteo ubica el buscador inmediatamente debajo de Mostrar Decomiso, antes de la planilla',()=>{
+ const view=conteo.slice(conteo.indexOf('function view(){'),conteo.indexOf('function schedule('));
+ assert.ok(view.indexOf('id="gcm-decomiso-toggle"')<view.indexOf('conteoSearchBar()'));
+ assert.ok(view.indexOf('conteoSearchBar()')<view.indexOf('class="gcm-count-layout"'));
+});
