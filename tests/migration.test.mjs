@@ -58,6 +58,10 @@ test('markup, styles, authentication and business logic match original SHA-256 f
       }
     }
     if (path === 'public/stock/app.js') {
+      // Sólo la mejora de foco del teclado: revertir el bloque aditivo revisado, no el SHA histórico.
+      const keyboardHook="// Los controles +/- de Stock Local conservan el foco de la cantidad activa.\n// No crear un nuevo foco ni ejecutar el guardado hasta el click habitual.\nfunction preserveStockLocalKeyboard(e){\n  if(e.button!==0||e.isPrimary===false||!stockLocalEnVista())return;\n  const button=e.target?.closest?.('button[data-act=\"fstep\"]');\n  const active=document.activeElement, sheet=button?.closest?.('.xl');\n  if(!sheet||button.disabled||!active?.matches?.('input[data-fl],input[data-ff]')||!sheet.contains(active))return;\n  e.preventDefault();\n}\ndocument.addEventListener('pointerdown',preserveStockLocalKeyboard,{capture:true,passive:false});\ndocument.addEventListener('mousedown',preserveStockLocalKeyboard,{capture:true,passive:false});\n";
+      assert.equal(content.split(keyboardHook).length-1,1,'Un único hook de teclado Stock Local');
+      content=content.replace(keyboardHook,'');
     // Cierre a las 02:00: revertir sólo los cambios revisados antes de las reglas históricas.
     for(const {actual,original} of JSON.parse(read('tests/mi-gusto-cierre-0200-hooks.json')).hooks.reverse()){
       assert.equal(content.split(actual).length-1,1,'Hook revisado del cierre a las 02:00');
