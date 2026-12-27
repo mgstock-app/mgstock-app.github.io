@@ -4,7 +4,7 @@ import pino from 'pino';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {createSession,phoneKey,createWaiMonitor,createPairingVersion} from './session.mjs';
+import {createSession,phoneKey,createWaiMonitor,createPairingVersion,createWaiReceiveDiagnostics} from './session.mjs';
 import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
@@ -123,7 +123,8 @@ function transportFor(s){
   // Servidor central: la sesión vive cifrada en GESTLOK, así la PC y el teléfono de respaldo
   // usan la misma vinculación (solo el equipo con el turno puede usarla).
   let closeOnAuthFailure=null;
-  const remoteStore=(config.central||config.local)?createRemoteStore({onUnavailable:()=>{if(closeOnAuthFailure)closeOnAuthFailure();},call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
+  const qa=createWaiReceiveDiagnostics({enabled:productionCentral,log:m=>console.log(m)});
+   const remoteStore=(config.central||config.local)?createRemoteStore({hintDir:productionCentral&&!reset?privateDir:null,diagnostic:qa.mark,onUnavailable:()=>{if(closeOnAuthFailure)closeOnAuthFailure();},call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
   if(reset){pendingUpserts.length=0;pendingMessageCount=0;}
   if(remoteStore&&reset)await remoteStore.clear();
   const {state,saveCreds,flush}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},batchKeys:productionCentral,legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
@@ -134,33 +135,36 @@ function transportFor(s){
   // Saved sessions also need the current Web protocol when reopening a socket.
   requestedVersion=await pairingVersion()??requestedVersion;
   const version=requestedVersion;
-  const sock=makeWASocket({auth:state,logger:pino({level:'silent'}),browser:Browsers.appropriate('Chrome'),...(version?{version:[...version]}:{}),
+  const sock=makeWASocket({auth:state,logger:pino(productionCentral?{level:'warn',hooks:{logMethod:args=>qa.library(args)}}:{level:'silent'}),browser:Browsers.appropriate('Chrome'),...(version?{version:[...version]}:{}),
     markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,
     shouldIgnoreJid:jid=>typeof jid==='string'&&(jid.endsWith('@g.us')||jid.endsWith('@broadcast')||jid.endsWith('@newsletter')),
     connectTimeoutMs:15000,defaultQueryTimeoutMs:15000});
   let updating=false,ended=false,verified=false,save=Promise.resolve(),closing=null;
-  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:loadCachedMenuImage,receiveImage:productionCentral?null:receiveAuthorizedImage,lightweight:productionCentral,immediate:true,decryptVote:productionCentral?null:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
+  const pilot=config.enableTestMessages===true?multiPilotTransport({monitor,diagnostic:qa.mark,rpc:(name,args)=>rpc(s,name,args),socket:sock,active:()=>!updating&&!ended&&verified,initialGrants,initialOpen:(config.central||config.local)&&initial?.recepcion_entrante===true,initialRevision:revision,centralAllowed:config.central===true||config.local===true,pollStore,menuImage:loadCachedMenuImage,receiveImage:productionCentral?null:receiveAuthorizedImage,lightweight:productionCentral,immediate:true,decryptVote:productionCentral?null:decryptPollVote,ownJids:()=>[sock.user?.id,sock.user?.lid,state.creds.me?.id,state.creds.me?.lid],newMessageId:()=>generateMessageIDV2(sock.user?.id),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):null;
   let receptionReady=false,drainingUpserts=false;
   const receiveUpsert=event=>{
    if(ended||!['notify','append'].includes(event?.type))return;
-   if(receptionReady&&verified&&!updating&&!drainingUpserts&&!pendingUpserts.length)return pilot.receive(event);
-   const cutoff=Date.now()/1000-90;
+   qa.mark('upsert',event?.messages?.length||0);
+   if(receptionReady&&verified&&!updating&&!drainingUpserts&&!pendingUpserts.length){qa.mark('upsert_dispatched',event.messages?.length||0);return pilot.receive(event);}
+   const cutoff=Date.now()/1000-(productionCentral?690:90);
    const messages=(event.messages??[]).filter(message=>Number.isFinite(Number(message?.messageTimestamp))&&Number(message.messageTimestamp)>=cutoff).slice(-200);
    if(!messages.length)return;
    while(pendingMessageCount+messages.length>200)pendingMessageCount-=pendingUpserts.shift().messages.length;
-   pendingUpserts.push({type:event.type,messages});
+   qa.mark('upsert_buffered',messages.length);pendingUpserts.push({type:event.type,messages});
    pendingMessageCount+=messages.length;
   };
   const pilotTick=async(revision,snapshot)=>{
-   if(!pilot||!await pilot.tick(revision,productionCentral?(snapshot??null):undefined)){receptionReady=false;return;}
-   receptionReady=true;
+   if(!pilot||!await pilot.tick(revision,productionCentral?(snapshot??null):undefined)){receptionReady=false;qa.mark('snapshot_denied');return;}
+   receptionReady=true;qa.mark('snapshot_ready');
    drainingUpserts=true;
    try{
     while(!ended&&verified&&!updating&&pendingUpserts.length){
      const event=pendingUpserts.shift();
      pendingMessageCount-=event.messages.length;
-     const messages=event.messages.filter(message=>Number(message.messageTimestamp)>=Date.now()/1000-90);
-     if(messages.length)await pilot.receive({...event,messages});
+     // In lightweight mode, the verified snapshot provides server time;
+     // the worker rejects old events before any admission or send.
+     const messages=productionCentral?event.messages:event.messages.filter(message=>Number(message.messageTimestamp)>=Date.now()/1000-90);
+     if(messages.length){qa.mark('upsert_dispatched',messages.length);await pilot.receive({...event,messages});}
     }
    }finally{drainingUpserts=false;}
   };
@@ -172,7 +176,7 @@ function transportFor(s){
    if(closing)return closing;
    ended=true;verified=false;if(pendingTimer)clearInterval(pendingTimer);pilot?.reset();
    closing=Promise.resolve().then(async()=>{
-    try{sock.end(undefined);}finally{await save.catch(()=>{});await flush?.().catch(()=>{});}
+    try{sock.end(undefined);}finally{await save.catch(()=>{});await flush?.().catch(()=>{});qa.flush(true);}
    });
    return closing;
   };
@@ -180,8 +184,10 @@ function transportFor(s){
   sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{monitor('credentials_save_failed');onEvent({type:'close',retryable:false});void close().catch(()=>{});});});
   sock.ev.on('connection.update',update=>{
     if(ended)return;
+    if(update.receivedPendingNotifications===true)qa.mark('pending_notifications');
     if(update.qr)onEvent({type:'qr',qr:update.qr});
     if(update.connection==='open'){
+      qa.mark('socket_open');
       const jid=sock.user?.id||state.creds.me?.id||'';
       const match=/^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(jid);
       verified=!!match&&phoneKey('+'+match[1])===phoneKey(s.number);
