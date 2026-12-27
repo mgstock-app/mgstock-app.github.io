@@ -95,7 +95,7 @@ test('el panel y la app usan recursos renovados para evitar código cacheado',()
  const panel=leer('public/chat/panel/panel.js');
  const central=leer('public/stock/gestlok-chat-central.js');
  const runtime=leer('components/stock-runtime.tsx');
- assert.match(pag,/panel\.js\?v=20261227-wai-web-panel-local/);
+ assert.match(pag,/panel\.js\?v=20261227-wai-web-menu/);
  assert.match(pag,/panel\.css\?v=20261130qa1/);
  assert.match(panel,/VERSION_CSS = '20261130qa1'/);
  assert.match(central,/VERSION_PANEL='20261227-wai-web'/);
