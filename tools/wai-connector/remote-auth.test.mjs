@@ -81,3 +81,16 @@ test('las encuestas propias quedan en GESTLOK para que el respaldo lea los votos
  assert.equal(r.pregunta,'¿Retiro o envío?');assert.equal(Buffer.from(r.secret,'base64').length,32);
  assert.equal(await tel.get('otra',grant,'5491100000002@s.whatsapp.net','5491100000002@s.whatsapp.net'),null);
 });
+
+test('lecturas simultáneas de la misma clave se consolidan y las credenciales iguales no se vuelven a escribir',async()=>{
+ const db=fakeDb(),auth=await useRemoteAuthState(createRemoteStore({call:db.call('pc'),lineId:line,centralKey:central}),{deps});
+ const before=db.calls;await Promise.all(Array.from({length:100},()=>auth.state.keys.get('lid-mapping',['same-id'])));assert.equal(db.calls-before,1);
+ auth.state.creds.me={id:'ficticio'};await auth.saveCreds();const saved=db.calls;
+ for(let i=0;i<50;i++)await auth.saveCreds();assert.equal(db.calls,saved);
+});
+test('una denegación del control de autenticación corta la ráfaga de llamadas del mismo socket',async()=>{
+ let calls=0,notice=0;const store=createRemoteStore({lineId:line,centralKey:central,onUnavailable:()=>notice++,call:async()=>{calls++;await new Promise(r=>setImmediate(r));return null;}});
+ const work=await Promise.allSettled(Array.from({length:100},(_,i)=>store.get('session',[String(i)])));
+ assert.equal(work.filter(x=>x.status==='rejected').length,100);assert.ok(calls<=4);assert.equal(notice,1);
+ await assert.rejects(()=>store.set([{tipo:'creds',clave:'creds',texto:'{}'}]),/turno/);assert.ok(calls<=4);
+});

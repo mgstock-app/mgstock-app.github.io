@@ -70,11 +70,11 @@ export function createPairingVersion({lookup,now=Date.now,ttl=30*60*1000,timeout
 export const phoneKey = n => /^\+[1-9]\d{7,14}$/.test(n||'') ? n.replace(/^\+549(?=\d{10}$)/,'+54') : null;
 export function createSession({id,number,exchange,transport,now=Date.now,logger=()=>{},immediate=false,monitor=()=>{}}){
   let revision=null, socket=null,state='sin_senal',actual=null,qr=null,qrAt=0,retryAt=0,attempt=0,busy=false,closed=false,epoch=0,connecting=null;
-  let missedProbes=0;
+  let missedProbes=0,connectedAt=0;
   let pairingRequested=false,paused=false,ending=null,publishPending=false,publishScheduled=false,pilotWork=null;
   const wanted=phoneKey(number);
   if(!wanted)throw Error('Número inválido');
-  const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;missedProbes=0;};
+  const mark=(s)=>{state=s;actual=null;qr=null;qrAt=0;missedProbes=0;connectedAt=0;};
   // QR and real open events should not wait an entire heartbeat to reach the panel.
   function publishSoon(){
     if(!immediate||closed||paused)return;
@@ -103,7 +103,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         }else if(event.type==='open'){
           const key=phoneKey(event.number);
           if(key!==wanted){monitor('whatsapp_wrong_account');mark('desconectado');retryAt=Infinity;void end().catch(()=>{});return;}
-          mark('conectado');actual=event.number;attempt=0;retryAt=0;publishSoon();
+          mark('conectado');actual=event.number;connectedAt=now();retryAt=0;publishSoon();
         }else if(event.type==='close'){
           if(state==='conectado'&&!paused)monitor('whatsapp_disconnected');
           // WhatsApp can require a new socket immediately after a successful QR scan.
@@ -138,6 +138,8 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
         if(current===epoch&&state==='conectado'){
           verified=ok;
           missedProbes=ok?0:missedProbes+1;
+          // Brief opens during repeated disconnects do not reset backoff.
+          if(ok&&connectedAt&&now()-connectedAt>=60000)attempt=0;
           if(missedProbes>=2){
             monitor('whatsapp_signal_lost');mark('desconectado');retryAt=now()+2000;await end();
             logger('WhatsApp no confirmó dos señales consecutivas; intentando recuperar la conexión.');
@@ -154,6 +156,7 @@ export function createSession({id,number,exchange,transport,now=Date.now,logger=
       if(typeof result.revision!=='string')throw Error('Respuesta de control inválida');
       pairingRequested=result.orden==='qr'||result.orden==='qr_forzado';
       if(result.revision!==revision){
+        attempt=0; // explicit new control revision can retry immediately
         const forced=result.orden==='qr_forzado';
         const reset=forced||(result.orden==='qr'&&revision!==null&&state!=='conectado');
         revision=result.revision;

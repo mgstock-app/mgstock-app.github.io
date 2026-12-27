@@ -7,7 +7,7 @@ const phoneJid=jid=>pn(jid)?phoneKey('+'+pn(jid).split('@')[0]):null;
 const isLid=jid=>/^\d{1,20}(?::\d+)?@(?:lid|hosted\.lid)$/.test(jid||'');
 const usable=g=>g&&typeof g.id==='string'&&phoneKey(g.tester)&&Number.isFinite(Date.parse(g.vence_at))&&Number.isFinite(Date.parse(g.creado_at));
 export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=false,initialRevision=null,centralAllowed=false,logger=()=>{},workerFactory=pilotTransport,now=Date.now,...opts}){
- const children=new Map(),admissions=new Map(),humanNotices=new Map();
+ const children=new Map(),admissions=new Map(),humanNotices=new Map(),recentAdmissions=new Map(),identityFlights=new Map();
  // Preserve immediate event-driven work; reduce redundant polling when verified and idle.
  const idleSweepMs=30000,idlePendingMs=5000;
  const pendingFreshMs=12000;
@@ -39,8 +39,12 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   const remote=key?.remoteJid,direct=pn(remote);
   if(direct)return direct;
   if(!isLid(remote))return null;
-  const alt=pn(key.remoteJidAlt);let mapped=null;
-  try{mapped=pn(await opts.socket?.signalRepository?.lidMapping?.getPNForLID?.(remote));}catch{}
+  const alt=pn(key.remoteJidAlt);let task=identityFlights.get(remote);
+  if(!task){
+   task=Promise.resolve().then(()=>opts.socket?.signalRepository?.lidMapping?.getPNForLID?.(remote)).then(pn).catch(()=>null).finally(()=>{if(identityFlights.get(remote)===task)identityFlights.delete(remote);});
+   identityFlights.set(remote,task);
+  }
+  const mapped=await task;
   if(alt&&mapped&&phoneJid(alt)!==phoneJid(mapped))return null;
   return alt||mapped;
  }
@@ -71,18 +75,23 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   const pending=[...new Set([humanNotices.get(routeKey(key)),humanNotices.get(number)].filter(Boolean))];
   if(pending.length)await Promise.allSettled(pending);
  }
- async function admit(message,mine){
-  if(!open||!lastRevision||!active()||mine!==epoch||message.broadcast||message.key?.fromMe!==false)return null;
+ function freshIntake(message){
+  if(message?.key?.fromMe!==false||message.broadcast||!routeKey(message.key))return false;
+  const ts=Number(message.messageTimestamp),id=message.key.id,current=now()/1000;
+  if(!Number.isSafeInteger(ts)||ts<current-60||ts>current+10||!/^[A-Za-z0-9_-]{1,200}$/.test(id||''))return false;
   const content=message.message?.ephemeralMessage?.message??message.message;
   const text=content?.conversation??content?.extendedTextMessage?.text;
-  if(!(typeof text==='string'&&text.trim()&&text.length<=1000)&&!content?.imageMessage)return null;
-  const id=message.key?.id,ts=Number(message.messageTimestamp);
-  if(!/^[A-Za-z0-9_-]{1,200}$/.test(id||'')||!Number.isSafeInteger(ts))return null;
-  const jid=await identity(message.key);
-  if(!jid||!active()||mine!==epoch||!open)return null;
-  const number=phoneJid(jid);
+  return !!((typeof text==='string'&&text.trim()&&text.length<=1000)||content?.imageMessage);
+ }
+ async function admit(message,mine,jid){
+  if(!open||!lastRevision||!active()||mine!==epoch||!freshIntake(message)||!jid)return null;
+  const id=message.key.id,ts=Number(message.messageTimestamp),number=phoneJid(jid);
+  const event=number+'|'+id;
+  // Repeated append/notify of a rejected event must not hammer Supabase.
+  const previous=recentAdmissions.get(event);if(previous!=null&&now()-previous<15000)return null;
+  recentAdmissions.set(event,now());if(recentAdmissions.size>1024)recentAdmissions.delete(recentAdmissions.keys().next().value);
   await waitHuman(message.key,number);
-  if(!active()||mine!==epoch||!open)return null;
+  if(!active()||mine!==epoch||!open||!freshIntake(message))return null;
   // Serialize admissions for a phone. A duplicate cannot create a second grant.
   let pending=admissions.get(number);
   if(!pending){
@@ -103,7 +112,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   const messages=event.messages||[];
   // If the administrator just enabled reception, confirm the mode before
   // dropping a fresh direct message. No sender data is sent while mode is off.
-  if(!open&&centralAllowed&&lastRevision&&messages.some(m=>m?.key?.fromMe===false&&!m.broadcast&&(pn(m.key.remoteJid)||isLid(m.key.remoteJid))||humanEvent(m))){
+  if(!open&&centralAllowed&&lastRevision&&messages.some(m=>freshIntake(m)||humanEvent(m))){
    try{
     const snapshot=sequence,result=await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:lastRevision,p_activo:true});
     if(!active()||mine!==epoch)return;
@@ -114,16 +123,19 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   if(open)for(const m of messages)observeHuman(m,mine);
   // New-contact admission and known-contact dispatch must not block one another.
   // Each worker keeps its own serialized send queue and atomic server claims.
-  const admissionsWork=open?Promise.allSettled(messages.map(async m=>{
-    const direct=await identity(m?.key);if(!direct||mine!==epoch||!active())return;
+  const admissionsWork=open?(async()=>{
+   const intake=messages.filter(freshIntake);let i=0;
+   await Promise.allSettled(Array.from({length:Math.min(8,intake.length)},async()=>{while(i<intake.length&&active()&&mine===epoch){const m=intake[i++];
+    const direct=await identity(m?.key);if(!direct||mine!==epoch||!active())continue;
     const key=phoneJid(direct);
     const found=existing.find(c=>phoneKey(c.grant.tester)===key&&Date.parse(c.grant.vence_at)>now());
-    if(found)return; // Existing worker receives it in the normal dispatch below.
-    const child=await admit(m,mine);
-    if(!child||!active()||mine!==epoch)return;
+    if(found)continue; // Existing worker receives it in the normal dispatch below.
+    const child=await admit(m,mine,direct);
+    if(!child||!active()||mine!==epoch)continue;
     await child.worker.receive({...event,messages:[m]});
     if(lastRevision)await child.worker.tick(lastRevision);
-   })):Promise.resolve();
+   }}));
+  })():Promise.resolve();
   const existingWork=Promise.allSettled(existing.map(async c=>{
    if(!active()||mine!==epoch)return;
    const phone=phoneKey(c.grant.tester);
@@ -179,7 +191,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   }catch{lastPendingOk=null;pendingRetryAt=now()+10000;/* Older backend/network: normal verified tick remains. */}
   finally{checkingPending=false;}
  }
- function reset(){epoch++;open=false;lastRevision=null;lastPendingOk=null;pendingRetryAt=0;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();humanNotices.clear();}
+ function reset(){epoch++;open=false;lastRevision=null;lastPendingOk=null;pendingRetryAt=0;for(const c of children.values())c.worker.reset();children.clear();admissions.clear();humanNotices.clear();recentAdmissions.clear();identityFlights.clear();}
  // Each event handler may await identity or admission before reaching the queue.
  const track=fn=>async event=>{inFlight++;try{await fn(event);}finally{inFlight--;}};
  return {receive:track(receive),receipt:track(receipt),contacts:track(contacts),tick,checkPending,reset,

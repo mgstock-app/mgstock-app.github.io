@@ -152,3 +152,15 @@ test('idle fan-out stays bounded across 30 contacts with periodic revalidation',
  assert.equal(pendingCalls,13,'pending signal once per five seconds');
  assert.equal(workerTicks,60,'30 workers only on initial and periodic sweep; not 480 ticks');
 });
+
+test('no consulta autenticación ni admisión de eventos antiguos; deduplica rechazos y conserva uno nuevo',async()=>{
+ const t=Date.now(),calls=[],grant={id:'nuevo',tester:numbers[0],creado_at:new Date(t-1000).toISOString(),vence_at:new Date(t+60000).toISOString()};let identities=0,delivered=0;
+ const m=multiPilotTransport({active:()=>true,initialOpen:true,initialRevision:'r',now:()=>t,
+  socket:{signalRepository:{lidMapping:{getPNForLID:async()=>{identities++;return jids[0];}}}},
+  workerFactory:()=>({receive:async()=>delivered++,tick:async()=>{},reset(){},idle:()=>true}),rpc:async(name,args)=>{if(name==='gestlok_chat_wai_admitir_entrada'){calls.push(args.p_evento);return args.p_evento==='fresh'?grant:null;}return null;}});
+ const msg=(id,ts,fromMe=false)=>({key:{remoteJid:'1234@lid',id,fromMe},message:{conversation:'Hola'},messageTimestamp:Math.floor(ts/1000)});
+ await m.receive({type:'append',messages:Array.from({length:400},(_,i)=>msg('old'+i,t-120000))});assert.equal(identities,0);assert.equal(calls.length,0);
+ await m.receive({type:'notify',messages:Array.from({length:30},()=>msg('denied',t))});assert.deepEqual(calls,['denied']);
+ await m.receive({type:'notify',messages:[msg('fresh',t)]});assert.deepEqual(calls,['denied','fresh']);assert.equal(delivered,1);
+ assert.ok(identities<=5,'resolve LID in bounded flight, not for each duplicate');
+});

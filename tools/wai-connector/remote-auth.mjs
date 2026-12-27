@@ -24,15 +24,26 @@ export function open(key,b64,lineId,tipo,clave){
 }
 
 // call(accion,{p_tipo,p_claves,p_cambios}) → RPC gestlok_chat_wai_auth (central key + turno vigente).
-export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=150}){
+export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=150,onUnavailable=()=>{}}){
  const key=encryptionKey??lineKey(centralKey,lineId);
  if(!Buffer.isBuffer(key)||key.length!==32)throw Error('Clave de línea inválida');
- const check=r=>{if(!r||r.ok!==true)throw Error('Sin turno del servidor central para la sesión');return r;};
+ let unavailable=false,inFlightRequests=0;const waiting=[];
+ const acquire=async()=>{if(inFlightRequests<4){inFlightRequests++;return;}await new Promise(resolve=>waiting.push(resolve));};
+ const release=()=>{if(waiting.length)waiting.shift()();else inFlightRequests--;};
+ const check=async(action,args)=>{
+  // A denied or failed store is invalid for this socket. Baileys may retry
+  // keys many times; never issue another RPC on this rejected transport.
+  if(unavailable)throw Error('Sin turno del servidor central para la sesión');
+  await acquire();
+  try{if(unavailable)throw Error('Sin turno del servidor central para la sesión');const r=await call(action,args);if(!r||r.ok!==true)throw Error('Sin turno del servidor central para la sesión');return r;}
+  catch(error){if(!unavailable){unavailable=true;try{onUnavailable();}catch{}}throw error;}
+  finally{release();}
+ };
  async function get(tipo,claves){
   if(!TIPO.test(tipo))throw Error('Tipo inválido');
-  const out={};
+  const out={};claves=[...new Set(claves)];
   for(let i=0;i<claves.length;i+=500){
-   const part=claves.slice(i,i+500),r=check(await call('leer',{p_tipo:tipo,p_claves:part}));
+   const part=claves.slice(i,i+500),r=await check('leer',{p_tipo:tipo,p_claves:part});
    for(const k of part){const v=r.valores?.[k];out[k]=typeof v==='string'?open(key,v,lineId,tipo,k):null;}
   }
   return out;
@@ -42,9 +53,9 @@ export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=15
    if(!TIPO.test(tipo)||typeof clave!=='string'||!clave||clave.length>300)throw Error('Clave inválida');
    return {t:tipo,k:clave,v:texto==null?null:seal(key,texto,lineId,tipo,clave)};
   });
-  for(let i=0;i<rows.length;i+=chunk)check(await call('guardar',{p_cambios:rows.slice(i,i+chunk)}));
+  for(let i=0;i<rows.length;i+=chunk)await check('guardar',{p_cambios:rows.slice(i,i+chunk)});
  }
- async function clear(){check(await call('borrar',{}));}
+ async function clear(){await check('borrar',{});}
  // Almacén simple por tipo (encuestas propias) con la misma protección.
  const kv=tipo=>({
   get:async k=>(await get(tipo,[k]))[k],
@@ -65,11 +76,21 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
  }
  const creds=credsText?dec(credsText):initAuthCreds();
  // Caché solo en memoria mientras este equipo tiene el turno; al tomarlo de nuevo se relee.
- const cache=new Map(),ck=(t,i)=>t+'\u0000'+i;
+ const cache=new Map(),inFlight=new Map(),ck=(t,i)=>t+'\u0000'+i;
+ let savedCreds=credsText||null;
+ const remember=(k,v)=>cache.set(k,v);
  const keys={
   get:async(type,ids)=>{
-   const missing=ids.filter(id=>!cache.has(ck(type,id)));
-   if(missing.length){const r=await store.get(type,missing);for(const id of missing)cache.set(ck(type,id),r[id]??null);}
+   const unique=[...new Set(ids)];
+   const missing=unique.filter(id=>!cache.has(ck(type,id))&&!inFlight.has(ck(type,id)));
+   if(missing.length){
+    const task=Promise.resolve().then(()=>store.get(type,missing)).then(r=>{
+     // A newer confirmed write wins over an older read that completed late.
+     for(const id of missing){const key=ck(type,id);if(!cache.has(key))remember(key,r[id]??null);}
+    }).finally(()=>{for(const id of missing){const key=ck(type,id);if(inFlight.get(key)===task)inFlight.delete(key);}});
+    for(const id of missing)inFlight.set(ck(type,id),task);
+   }
+   await Promise.all([...new Set(unique.map(id=>inFlight.get(ck(type,id))).filter(Boolean))]);
    const data={};
    for(const id of ids){
     const t=cache.get(ck(type,id));let value=t?dec(t):null;
@@ -85,10 +106,10 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
     changes.push({tipo:type,clave:id,texto});
    }
    await store.set(changes);
-   for(const c of changes)cache.set(ck(c.tipo,c.clave),c.texto);
+   for(const c of changes)remember(ck(c.tipo,c.clave),c.texto);
   }
  };
- return {state:{creds,keys},saveCreds:async()=>store.set([{tipo:'creds',clave:'creds',texto:enc(creds)}])};
+ return {state:{creds,keys},saveCreds:async()=>{const texto=enc(creds);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
 }
 
 // Pasa una sesión guardada en archivos (versión anterior) a la base, una sola vez.

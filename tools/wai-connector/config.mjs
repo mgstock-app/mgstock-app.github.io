@@ -80,7 +80,7 @@ export async function saveConfig(config){
 // Production remains parked until a separate, reviewed release sets a window.
 // It must match the independently enforced database window; never derive it
 // from the device clock or extend it automatically after a restart.
-export const PRODUCTION_PILOT = Object.freeze({desde:'2026-12-27T01:40:00Z',hasta:'2026-12-28T01:40:00Z'});
+export const PRODUCTION_PILOT = null;
 export function pilotDeadline(window, now = Date.now()) {
  if(!window||typeof window.desde!=='string'||typeof window.hasta!=='string')return 0;
  const start=Date.parse(window.desde),end=Date.parse(window.hasta);
@@ -92,4 +92,24 @@ export function pilotDeadline(window, now = Date.now()) {
 export function pilotScheduledStart(window, now=Date.now()) {
  const start=Date.parse(window?.desde);
  return Number.isFinite(start)&&start>now&&start-now<=86400000&&pilotDeadline(window,start)>0?start:0;
+}
+
+// Local guardrail, not the provider's billed egress metric. Count every RPC
+// attempt and decoded response bytes. A tripped budget stays closed until a
+// reviewed release; a new process must still obtain the server's active lease.
+export function createPilotBudget({now=Date.now,windowMs=600000,maxCalls=1000,maxWindowBytes=10*1024*1024,maxTotalBytes=200*1024*1024,maxTotalCalls=60000}={}){
+ const recent=[];let windowBytes=0,totalBytes=0,totalCalls=0,reason=null;
+ function prune(){const cutoff=now()-windowMs;while(recent.length&&recent[0].at<=cutoff){const old=recent.shift();old.inWindow=false;windowBytes-=old.bytes;}}
+ function begin(){
+  if(reason)return null;prune();
+  if(recent.length>=maxCalls||totalCalls>=maxTotalCalls){reason='rpc_limit';return null;}
+  const sample={at:now(),bytes:0,inWindow:true,done:false};recent.push(sample);totalCalls++;return sample;
+ }
+ function finish(sample,bytes){
+  if(!sample||sample.done)return reason;sample.done=true;
+  const n=Number.isFinite(bytes)&&bytes>=0?bytes:0;totalBytes+=n;prune();sample.bytes=n;if(sample.inWindow)windowBytes+=n;
+  if(!reason&&(windowBytes>=maxWindowBytes||totalBytes>=maxTotalBytes))reason='response_bytes_limit';
+  return reason;
+ }
+ return {begin,finish,reason:()=>reason};
 }
