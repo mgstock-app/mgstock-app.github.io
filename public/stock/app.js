@@ -3523,6 +3523,17 @@ async function guardarOrden(list){
   } catch(e){ fail(e); }
   finally { S.aj.ordering = false; if (S.panel === 'ajustes') renderAjustesBody(); }
 }
+// Los controles +/- de Stock Local conservan el foco de la cantidad activa.
+// No crear un nuevo foco ni ejecutar el guardado hasta el click habitual.
+function preserveStockLocalKeyboard(e){
+  if(e.button!==0||e.isPrimary===false||!stockLocalEnVista())return;
+  const button=e.target?.closest?.('button[data-act="fstep"]');
+  const active=document.activeElement, sheet=button?.closest?.('.xl');
+  if(!sheet||button.disabled||!active?.matches?.('input[data-fl],input[data-ff]')||!sheet.contains(active))return;
+  e.preventDefault();
+}
+document.addEventListener('pointerdown',preserveStockLocalKeyboard,{capture:true,passive:false});
+document.addEventListener('mousedown',preserveStockLocalKeyboard,{capture:true,passive:false});
 document.addEventListener('pointerdown', e => {
   const h = e.target.closest && e.target.closest('[data-drag]'); if (!h || !canW() || (e.button != null && e.button > 0)) return;
   const row = h.closest('[data-rid]'), list = row && row.parentElement; if (!list) return;
