@@ -101,3 +101,12 @@ test('el acceso fijo WAI no se envía a personalización de menú legado',()=>{
  assert.match(navigation,/draft\.filter\(x=>!\['pedidos-clientes','wai'\]\.includes\(x\.id\)\)/);
  assert.match(src('components/stock-runtime.tsx'),/gestlok-navigation-editor\.js\?rev=wai-atajo-local-20261214/);
 });
+
+test('WAI Web acceso propio sin ninguna consulta adicional de WAI, gerente/dueno y no colaborador',async()=>{
+ const f=fixture({role:'gerente',assigned:['munro']});await settle();
+ assert.equal(f.api.waiWebShortcut(),'/chat/panel/?local=munro&web=1');
+ const b=f.nav.children.find(x=>x.dataset.waiWebShortcut);
+ assert.ok(b);b.click();assert.equal(f.opened.at(-1)[0],'/chat/panel/?local=munro&web=1');
+ const calls=f.calls.length;f.api.waiWebShortcut();f.api.waiWebShortcut();assert.equal(f.calls.length,calls);
+ f.state.local='torcuato';f.refresh();await settle();assert.equal(f.api.waiWebShortcut(),'');assert.ok(!f.nav.children.some(x=>x.dataset.waiWebShortcut));
+});

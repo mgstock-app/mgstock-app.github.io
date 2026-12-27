@@ -4,13 +4,13 @@
 const nav=document.getElementById('snav'),side=document.getElementById('side');
 if(!nav||!side)return;
 const html=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const permitted=['inicio','stock','stock-cajas','proveedores','chat','adm-local','vencimientos','avisos','ingreso','pedido','conteo','fabrica','historial','motos','resenas','reclamos-internos','cierre-online','pedidos-clientes','pedidos-online','tienda-online','wai'];
+const permitted=['inicio','stock','stock-cajas','proveedores','chat','adm-local','vencimientos','avisos','ingreso','pedido','conteo','fabrica','historial','motos','resenas','reclamos-internos','cierre-online','pedidos-clientes','pedidos-online','tienda-online','wai','wai-web'];
 const targets=['stock','proveedores','chat','vencimientos','avisos','pedido','conteo','historial'];
 const preferred=['inicio','cierre-online','pedidos-clientes','stock','stock-cajas','proveedores','chat','adm-local','vencimientos','avisos','ingreso'];
 const isMiGusto=c=>c?.tenant==='cb0dc04a-9a13-434f-a3d0-47f1d8f39670'&&['munro','torcuato'].includes(c?.local);
 const pinned=()=>{
  const fixed=isMiGusto(ctx())?['inicio','cierre-online','stock','stock-cajas']:['inicio','stock'];
- return nav.querySelector('[data-wai-shortcut]')?[...fixed,'wai']:fixed;
+ return [...fixed,...(nav.querySelector('[data-wai-shortcut]')?['wai']:[]),...([...nav.children].some(b=>b.dataset?.waiWebShortcut)?['wai-web']:[])];
 }; // Siempre priorizar accesos diarios, sin alterar otros negocios.
 let current='',data=[],draft=[],overlay=null,busy=false,error='',sequence=0,tick=false;
 const ctx=()=>window.GestLokNavContext?.()||null;
@@ -37,7 +37,7 @@ function shown(){
  const base=baseline(),byId=new Map(base.map(x=>[x.id,x])),out=[];
  for(const x of data){
   if(!x||typeof x.id!=='string'||out.some(y=>y.id===x.id))continue;
-  if(byId.has(x.id))out.push({id:x.id,label:x.id==='wai'?'Gestlok WAI':trim(x.label)||byId.get(x.id).label});
+  if(byId.has(x.id))out.push({id:x.id,label:x.id==='wai'?'Gestlok WAI':x.id==='wai-web'?'WAI Web':trim(x.label)||byId.get(x.id).label});
   else if(x.id.startsWith('custom-')&&targets.includes(x.target)&&trim(x.label))
    out.push({id:x.id,label:trim(x.label),target:x.target});
  }
@@ -64,8 +64,21 @@ function syncWaiShortcut(c){
   nav.append(button);
  }
 }
+function syncWaiWebShortcut(c){
+ let b=[...nav.children].find(n=>n.dataset?.waiWebShortcut);
+ const href=isMiGusto(c)?window.GestLokMiGustoOrders?.waiWebShortcut?.():'';
+ if(!href){b?.remove();return;}
+ if(!b){
+  b=document.createElement('button');b.type='button';b.dataset.navBuiltin='wai-web';b.dataset.waiWebShortcut='1';
+  b.title='Abrir WAI Web de este local';
+  b.setAttribute('aria-label','WAI Web · abrir en otra pestaña');
+  b.innerHTML='<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v11H10l-5 4z"/><path d="M9 9h6M9 12h4"/></svg><span class="nl">WAI Web</span>';
+  b.addEventListener('click',()=>{if(!isMiGusto(ctx()))return;const url=window.GestLokMiGustoOrders?.waiWebShortcut?.();if(url)window.open(url,'_blank','noopener,noreferrer');});
+  nav.append(b);
+ }
+}
 function draw(){
- const c=ctx();syncWaiShortcut(c);if(!c?.tenant||!c.local)return;
+ const c=ctx();syncWaiShortcut(c);syncWaiWebShortcut(c);if(!c?.tenant||!c.local)return;
  // Mi Gusto: retirar únicamente accesos del menú, sin borrar datos ni servicios.
  // La identificación de Mi Gusto se toma del módulo de pagos autorizado.
  const miGusto=!!nav.querySelector('.snav-sub button[data-go="cierre-online"]');
@@ -207,7 +220,7 @@ function open(){
 function paint(){
  if(!overlay)return;
  const rows=overlay.querySelector('#gl-nav-rows');
- rows.innerHTML=draft.map((x,i)=>'<div class="gl-nav-item"><input maxlength="45" data-nav-name data-index="'+i+'" aria-label="Nombre de categoría" value="'+html(x.label)+'"'+(x.id==='wai'?' readonly':'')+'>'+
+ rows.innerHTML=draft.map((x,i)=>'<div class="gl-nav-item"><input maxlength="45" data-nav-name data-index="'+i+'" aria-label="Nombre de categoría" value="'+html(x.label)+'"'+(['wai','wai-web'].includes(x.id)?' readonly':'')+'>'+
  '<button type="button" data-nav-up="'+i+'" '+(i<pinned().length?'disabled':'')+' aria-label="Subir categoría">↑</button>'+
  '<button type="button" data-nav-down="'+i+'" '+(i===draft.length-1||i<pinned().length?'disabled':'')+' aria-label="Bajar categoría">↓</button>'+
  (x.id.startsWith('custom-')?'<button type="button" data-nav-remove="'+i+'" aria-label="Eliminar acceso">×</button>':'')+'</div>').join('');
@@ -237,7 +250,7 @@ async function save(){
  const c=ctx();if(!c?.creator||busy)return;
  // La Central de mensajes es un acceso fijo del turno; el backend de personalización
  // todavía guarda el resto de categorías. No enviar este ID nuevo al guardado legado.
- const items=draft.filter(x=>!['pedidos-clientes','wai'].includes(x.id)).map(x=>({id:x.id,label:trim(x.label),...(x.target?{target:x.target}:{})}));
+ const items=draft.filter(x=>!['pedidos-clientes','wai'].includes(x.id)).filter(x=>x.id!=='wai-web').map(x=>({id:x.id,label:trim(x.label),...(x.target?{target:x.target}:{})}));
  if(items.some(x=>x.label.length<2||x.label.length>45)){error='Cada nombre debe tener entre 2 y 45 caracteres.';paint();return;}
  busy=true;paint();
  try{
