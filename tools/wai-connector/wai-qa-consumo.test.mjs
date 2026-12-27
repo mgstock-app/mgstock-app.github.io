@@ -4,7 +4,7 @@ import {createCentral} from './central.mjs';
 import {createSession,createWaiStartupBufferGuard} from './session.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPilotBudget} from './config.mjs';
-import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
+import {createRemoteStore,useRemoteAuthState as loadRemoteAuthState} from './remote-auth.mjs';
 import {makeEventBuffer} from '@whiskeysockets/baileys/lib/Utils/event-buffer.js';
 import {EventEmitter} from 'node:events';
 
@@ -38,7 +38,7 @@ async function runScenario({slug,line:index,link},conservative){
      if(action==='guardar'){for(const c of args.p_cambios)rows.set(c.t+'|'+c.k,c.v);return {ok:true};}
      throw Error('unexpected auth action');
     })});
-    const auth=await useRemoteAuthState(store,{batchKeys:true,deps:{initAuthCreds:()=>({counter:-1}),BufferJSON:{replacer:(k,v)=>v,reviver:(k,v)=>v}}});
+    const auth=await loadRemoteAuthState(store,{batchKeys:true,deps:{initAuthCreds:()=>({counter:-1}),BufferJSON:{replacer:(k,v)=>v,reviver:(k,v)=>v}}});
     for(let i=0;i<29;i++){auth.state.creds.counter=i;await Promise.all([auth.state.keys.set({session:{['qa'+i]:{i}}}),auth.saveCreds()]);}
     assert.equal(rows.size,30);
    }
