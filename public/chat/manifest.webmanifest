@@ -1,6 +1,6 @@
 {
-  "name": "GESTLOK Chat · Pedidos",
-  "short_name": "GESTLOK Chat",
+  "name": "WAI Web · Pedidos",
+  "short_name": "WAI Web",
   "start_url": "/chat/",
   "scope": "/chat/",
   "display": "standalone",

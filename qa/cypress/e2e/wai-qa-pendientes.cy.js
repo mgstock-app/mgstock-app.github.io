@@ -118,7 +118,7 @@ describe('GESTLOK WAI · pendientes de QA',()=>{
   cy.intercept('POST','**/functions/v1/gestlok-chat',{statusCode:404,body:{ok:false}}).as('inexistente');
   cy.visit('/chat/?s=local-que-no-existe');
   cy.wait('@inexistente');
-  cy.get('#titulo').should('have.text','GESTLOK Chat');
+  cy.get('#titulo').should('have.text','WAI Web');
   cy.contains('h2','Chat no encontrado').should('be.visible');
   cy.get('#btn-notificaciones').should('not.be.visible');
   cy.visit('/chat/');
