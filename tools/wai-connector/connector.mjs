@@ -9,7 +9,7 @@ import {createCentral} from './central.mjs';
 import {multiPilotTransport} from './multi-pilot.mjs';
 import {createPollStore} from './poll-store.mjs';
 import {createMenuImageCache} from './menu-media.mjs';
-import {loadConfig,defaultConfig,protectDirectory,privateRoot,PRODUCTION_PILOT,pilotDeadline,pilotScheduledStart} from './config.mjs';
+import {loadConfig,defaultConfig,protectDirectory,privateRoot,PRODUCTION_PILOT,pilotDeadline,pilotScheduledStart,createPilotBudget} from './config.mjs';
 import {createRemoteStore,useRemoteAuthState} from './remote-auth.mjs';
 import {loadLocalConfig,localRoot,startLocalStatus} from './local-config.mjs';
 import {provisionLocalBackups,decodeLocalInventory,decodeCentralInventory} from './local-backup.mjs';
@@ -57,10 +57,15 @@ const telemetry=createWaiMonitor({environment:config.entorno,role:config.local?'
 const monitor=telemetry.report;
 const loadCachedMenuImage=createMenuImageCache({environment:config.entorno});
 const pairingVersion=createPairingVersion({lookup:baileys.fetchLatestWaWebVersion});
-async function remote(name,args){
+const requestBudget=productionDeadline?createPilotBudget():null;
+async function remote(name,args,bypassBudget=false){
+ if(requestBudget&&!bypassBudget&&productionStopped)throw Error('Piloto WAI detenido para proteger el consumo');
+ const ticket=requestBudget&&!bypassBudget?requestBudget.begin():null;
+ if(requestBudget&&!bypassBudget&&!ticket){void stopForBudget();throw Error('Piloto WAI detenido para proteger el consumo');}
  const started=Date.now();
  try{const r=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+config.anonKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'});
  if(!r.ok){if(r.status>=500||r.status===429)monitor('control_unavailable');else if(r.status===401||r.status===403)monitor('control_rejected');throw Object.assign(Error('Control remoto no disponible'),{status:r.status});}
+ if(ticket){const raw=await r.text();if(requestBudget.finish(ticket,Buffer.byteLength(raw,'utf8')))void stopForBudget();return JSON.parse(raw);}
  return await r.json();
  }catch(error){if(error?.message!=='Control remoto no disponible')monitor('control_unavailable');throw error;}
  finally{if(Date.now()-started>4000)monitor('control_slow');}
@@ -117,7 +122,8 @@ function transportFor(s){
   await protectDirectory(privateDir);
   // Servidor central: la sesión vive cifrada en GESTLOK, así la PC y el teléfono de respaldo
   // usan la misma vinculación (solo el equipo con el turno puede usarla).
-  const remoteStore=(config.central||config.local)?createRemoteStore({call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
+  let closeOnAuthFailure=null;
+  const remoteStore=(config.central||config.local)?createRemoteStore({onUnavailable:()=>{if(closeOnAuthFailure)closeOnAuthFailure();},call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
   if(reset){pendingUpserts.length=0;pendingMessageCount=0;}
   if(remoteStore&&reset)await remoteStore.clear();
   const {state,saveCreds}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
@@ -170,6 +176,7 @@ function transportFor(s){
    });
    return closing;
   };
+  closeOnAuthFailure=()=>{if(!ended){monitor('credentials_save_failed');onEvent({type:'close',retryable:false});void close().catch(()=>{});}};
   sock.ev.on('creds.update',()=>{if(!ended)save=save.then(saveCreds).catch(()=>{monitor('credentials_save_failed');onEvent({type:'close',retryable:false});void close().catch(()=>{});});});
   sock.ev.on('connection.update',update=>{
     if(ended)return;
@@ -232,6 +239,17 @@ const centralInventory=async action=>{
 };
 const central=(config.central||config.local)?createCentral({monitor,inventory:config.local?localInventory:centralInventory,cede:config.local?undefined:id=>centralInventory('ceder:'+id),create,log}):null;
 const sessions=central?[]:config.sessions.map(create);
+let budgetStopping=false;
+async function stopForBudget(){
+ if(!requestBudget||budgetStopping)return;
+ budgetStopping=true;productionStopped=true;
+ console.log('[WAI] Piloto detenido por límite de solicitudes o datos, sin tocar GESTLOK gestión.');
+ // One authenticated cutoff RPC, exempt from the local guard. If unavailable,
+ // close locally anyway; the lease expires and the server deadline remains.
+ try{await remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:'detener_consumo_v3'},true);}catch{}
+ finally{await central?.close().catch(()=>{});}
+}
+
 if(config.local){
  console.log('GESTLOK WAI · Conector de la sucursal · '+config.entorno+' · esperando autorización o turno.');
 }else if(config.entorno==='produccion'){

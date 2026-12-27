@@ -41,7 +41,7 @@ test('production pilot has a hard 24-hour UTC window and waits without polling',
  const {PRODUCTION_PILOT,pilotDeadline,pilotScheduledStart}=await import('./config.mjs');
  const start=Date.parse('2026-12-27T02:00:00Z'),end=start+86400000;
  const permit={desde:new Date(start).toISOString(),hasta:new Date(end).toISOString()};
- assert.equal(Date.parse(PRODUCTION_PILOT.hasta)-Date.parse(PRODUCTION_PILOT.desde),86400000);
+ assert.equal(PRODUCTION_PILOT,null);
  assert.equal(pilotScheduledStart(permit,start-1000),start);
  assert.equal(pilotScheduledStart(permit,start),0);
  assert.equal(pilotScheduledStart(permit,start-86400001),0);
@@ -52,4 +52,12 @@ test('production pilot has a hard 24-hour UTC window and waits without polling',
  assert.equal(pilotDeadline(permit,end),0);
  assert.equal(pilotDeadline({...permit,hasta:new Date(end+1).toISOString()},start),0);
  assert.equal(pilotDeadline({desde:'bad',hasta:'bad'},start),0);
+});
+
+test('circuit budget cuts repeated requests or measured response bytes without resetting after the window',async()=>{
+ const {createPilotBudget}=await import('./config.mjs');let t=0;
+ const b=createPilotBudget({now:()=>t,windowMs:100,maxCalls:3,maxWindowBytes:100,maxTotalBytes:1000});
+ assert.ok(b.begin());assert.ok(b.begin());assert.ok(b.begin());assert.equal(b.begin(),null);assert.equal(b.reason(),'rpc_limit');t=200;assert.equal(b.begin(),null);
+ const c=createPilotBudget({now:()=>t,windowMs:100,maxCalls:100,maxWindowBytes:100,maxTotalBytes:1000});
+ assert.equal(c.finish(c.begin(),60),null);assert.equal(c.finish(c.begin(),40),'response_bytes_limit');assert.equal(c.begin(),null);
 });

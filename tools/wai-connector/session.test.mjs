@@ -234,3 +234,10 @@ test('un cierre no transitorio (reemplazo, sesión dañada, código desconocido)
  c.event({type:'close',retryable:false,loggedOut:true});c.advance(3600000);await c.s.tick();
  assert.equal(c.s.state(),'desconectado');assert.equal(c.actions.filter(x=>x[0]==='start').length,1);
 });
+
+test('aperturas fugaces no reinician el contador de reconexión ni piden QR',async()=>{
+ const a=fixture();await a.s.tick();a.event({type:'open',number:'+5491100000001'});await a.s.tick();
+ a.event({type:'close',retryable:true});a.advance(2000);await a.s.tick();assert.equal(a.actions.filter(x=>x[0]==='start').length,2);
+ a.event({type:'open',number:'+5491100000001'});await a.s.tick();a.event({type:'close',retryable:true});a.advance(2000);await a.s.tick();assert.equal(a.actions.filter(x=>x[0]==='start').length,2);
+ a.advance(2000);await a.s.tick();assert.equal(a.actions.filter(x=>x[0]==='start').length,3);assert.ok(a.actions.filter(x=>x[0]==='start').every(x=>x[1]===false));
+});
