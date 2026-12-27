@@ -1355,6 +1355,19 @@ document.addEventListener('toggle',e=>{
   queueActiveCategoryUpdate();
  }
 },true);
+// Mientras se escribe una cantidad, +/- no debe tomar el foco del input.
+// Se cancela solamente el cambio de foco previo al click; el click conserva
+// su guardado normal. Sin un input activo, el botón no abre el teclado.
+function preserveCountKeyboard(e){
+ if(e.button!==0||e.isPrimary===false)return;
+ const button=e.target?.closest?.('button.gcm-mark-button,button.gcm-mark-undo,button.gcm-unit-minus,button.gcm-unit-plus,button.gcm-qty-minus,button.gcm-qty-plus');
+ const active=document.activeElement;
+ const root=button?.closest?.('.gcm-page');
+ if(!root||button.disabled||!active?.matches?.('input[data-gcm-qty],input[data-gcm-decomp-qty],input[data-gcm-suelta],input[data-gcm-decomp-suelta]')||!root.contains(active))return;
+ e.preventDefault();
+}
+document.addEventListener('pointerdown',preserveCountKeyboard,{capture:true,passive:false});
+document.addEventListener('mousedown',preserveCountKeyboard,{capture:true,passive:false});
 document.addEventListener('click',async e=>{
  const root=e.target.closest('.gcm-page');
  if(!root||!allowed())return;
