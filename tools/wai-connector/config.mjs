@@ -76,3 +76,14 @@ export async function saveConfig(config){
  if(process.platform!=='win32')await chmod(dest,0o600);
  return dest;
 }
+
+// Production remains parked until a separate, reviewed release sets a window.
+// It must match the independently enforced database window; never derive it
+// from the device clock or extend it automatically after a restart.
+export const PRODUCTION_PILOT = null;
+export function pilotDeadline(window, now = Date.now()) {
+ if(!window||typeof window.desde!=='string'||typeof window.hasta!=='string')return 0;
+ const start=Date.parse(window.desde),end=Date.parse(window.hasta);
+ if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>86400000||now<start||now>=end)return 0;
+ return end;
+}
