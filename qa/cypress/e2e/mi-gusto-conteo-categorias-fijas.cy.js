@@ -1,6 +1,6 @@
 /* global cy, describe, it, expect */
 describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=>{
- function entrar(local,width){
+ function entrar(local,width,searchFixture=false){
   cy.viewport(width,844);
   cy.task('conteoVisualAssets').then(({css,js})=>{
    // Módulo y CSS reales aislados, sin iniciar sesión ni consultar Supabase.
@@ -17,11 +17,12 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
     ...Array.from({length:18},(_,i)=>({id:'emp-'+i,name:'E'+i,section:'EMPANADAS',position:i+1,units_per_chapa:30,active:true})),
     ...['SALSAS','PIZZAS','HELADOS','GASEOSAS 2,25 L','GASEOSAS 1,75 L','GASEOSAS 354 CC','AGUAS'].flatMap((name,i)=>Array.from({length:4},(_,j)=>({id:'p-'+i+'-'+j,name:name+' '+j,section:name,position:30+i*4+j,units_per_chapa:0,active:true})))
    ];
+   if(searchFixture)products.push({id:'mat-qa',name:'Matambre a la pizza',section:'EMPANADAS',position:19,units_per_chapa:30,active:true});
    const state={products,counts:[],history:[],settings:{locked:true,hidden_sections:[]}};
    win.qaCalls=[];
    win.GestLokSupabase={rpc:async name=>{win.qaCalls.push(name);return {error:null,data:state};}};
    const mod=win.GestLokMunroConteo;
-   const render=()=>{win.document.getElementById('qa-app').innerHTML=mod.view();};
+   const render=()=>{const root=win.document.getElementById('qa-app');root.innerHTML=mod.view();mod.applySearch(root);};
    win.qaRender=render;
    mod.attach({S:{me:{tenant_id:'cb0dc04a-9a13-434f-a3d0-47f1d8f39670',id:'usuario-ficticio'},local,view:'conteo-munro',ro:false,offline:false},
     miRol:()=> local==='torcuato'?'creadora':'gerente',misLocales:()=>[local],render,toast:()=>{}});
@@ -30,6 +31,25 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
   cy.get('.gcm-expiry-ruler').should('be.visible');
  }
  const box=($el)=>$el[0].getBoundingClientRect();
+ for(const [local,width] of [['munro',375],['torcuato',1280]]){
+  it(local+': búsqueda por categoría y nombre parcial sin guardar ni perder filas',()=>{
+   entrar(local,width,true);
+   cy.get('#gcm-product-search').should('be.visible').type('Pizza');
+   cy.get('[data-gcm-section="PIZZAS"]').should('be.visible').and('have.attr','open');
+   cy.get('[data-gcm-morning-row="mat-qa"]').should('be.visible');
+   cy.get('[data-gcm-morning-row="emp-0"]').should('not.be.visible');
+   cy.get('[data-gcm-section="SALSAS"]').should('not.be.visible');
+   cy.get('[data-gcm-product-search-status]').should('contain.text','5 productos');
+   cy.window().then(win=>win.qaRender());
+   cy.get('#gcm-product-search').should('have.value','Pizza');
+   cy.get('[data-gcm-morning-row="mat-qa"]').should('be.visible');
+   cy.get('[data-gcm-clear-product-search]').click();
+   cy.get('[data-gcm-morning-row="emp-0"]').should('be.visible');
+   cy.get('[data-gcm-section="SALSAS"]').should('be.visible');
+   cy.window().then(win=>expect(win.qaCalls).to.deep.equal(['gestlok_'+local+'_conteo_state']));
+  });
+ }
+
  for(const [local,width] of [['munro',375],['torcuato',420],['munro',768],['torcuato',1280],['torcuato',320]]){
   it(local+' · '+width+'px: plegado, scroll, fechas alineadas y reapertura sin guardar datos',()=>{
    entrar(local,width);

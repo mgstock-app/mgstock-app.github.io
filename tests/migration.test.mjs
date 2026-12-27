@@ -10,6 +10,12 @@ test('markup, styles, authentication and business logic match original SHA-256 f
   const hashes = JSON.parse(read('tests/source-hashes.json'));
   for (const [path, hash] of Object.entries(hashes)) {
     let content = path === 'markup' ? JSON.parse(read('lib/stock/markup.json')) : read(path);
+    // Revertir solo las inserciones visuales auditadas del buscador local.
+    const searchHooks=JSON.parse(read('tests/mi-gusto-product-search-hooks.json'))[path]||[];
+    for(const {actual,original} of [...searchHooks].reverse()){
+      assert.equal(content.split(actual).length-1,1,'Hook visual del buscador de Mi Gusto');
+      content=content.replace(actual,()=>original);
+    }
     if(path==='public/stock/auth.js'){
       // Revertir solo el bloque de lectura revisado: la huella de autenticación se conserva.
       for(const {actual,original} of JSON.parse(read('tests/conteo-ahorro-auth-hooks.json')).hooks){
