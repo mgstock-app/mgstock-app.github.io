@@ -3,10 +3,24 @@
 // del servidor central puede leerla o escribirla (lo controla la base). La base nunca ve
 // la clave: se cifra con AES-256-GCM usando una clave derivada del archivo central privado.
 import {createCipheriv,createDecipheriv,randomBytes,hkdfSync} from 'node:crypto';
-import {readFile,readdir} from 'node:fs/promises';
+import {readFile,readdir,writeFile,rename,rm,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const TIPO=/^[a-z][a-z-]{0,39}$/;
+// Remember demand, not key values. The bounded hint contains only identifiers
+// requested at prior startup, is encrypted locally, and is never authoritative.
+const HINT_TYPES=new Set(['lid-mapping','device-list','identity-key']);
+const HINT_LIMIT=64, HINT_TOTAL=128, HINT_AGE=7*86400000;
+function sanitizeHints(input){
+ const out=Object.create(null);let total=0;
+ for(const type of HINT_TYPES){
+  const ids=Array.isArray(input?.[type])?input[type]:[];
+  const filtered=[...new Set(ids.filter(id=>typeof id==='string'&&id.length>0&&id.length<=160&&/^[A-Za-z0-9_.:@-]+$/.test(id)&&!['__proto__','constructor','prototype'].includes(id)))].slice(0,Math.min(HINT_LIMIT,HINT_TOTAL-total));
+  if(filtered.length>=2){out[type]=filtered;total+=filtered.length;}
+ }
+ return out;
+}
+
 export const lineKey=(centralKey,lineId)=>{
  if(!/^[a-f0-9]{64}$/.test(centralKey||'')||!/^[a-f0-9-]{36}$/.test(lineId||''))throw Error('Clave de sesión inválida');
  return Buffer.from(hkdfSync('sha256',Buffer.from(centralKey,'hex'),Buffer.from('gestlok-wai-auth-v1'),Buffer.from(lineId),32));
@@ -24,7 +38,7 @@ export function open(key,b64,lineId,tipo,clave){
 }
 
 // call(accion,{p_tipo,p_claves,p_cambios}) → RPC gestlok_chat_wai_auth (central key + turno vigente).
-export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=150,onUnavailable=()=>{}}){
+export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=150,onUnavailable=()=>{},hintDir=null,diagnostic=()=>{}}){
  const key=encryptionKey??lineKey(centralKey,lineId);
  if(!Buffer.isBuffer(key)||key.length!==32)throw Error('Clave de línea inválida');
  let unavailable=false,inFlightRequests=0;const waiting=[];
@@ -35,7 +49,7 @@ export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=15
   // keys many times; never issue another RPC on this rejected transport.
   if(unavailable)throw Error('Sin turno del servidor central para la sesión');
   await acquire();
-  try{if(unavailable)throw Error('Sin turno del servidor central para la sesión');const r=await call(action,args);if(!r||r.ok!==true)throw Error('Sin turno del servidor central para la sesión');return r;}
+  try{if(unavailable)throw Error('Sin turno del servidor central para la sesión');diagnostic(action==='leer'?'auth_read_'+(HINT_TYPES.has(args.p_tipo)?args.p_tipo:'other'):action==='guardar'?'auth_write':'auth_other');const r=await call(action,args);if(!r||r.ok!==true)throw Error('Sin turno del servidor central para la sesión');return r;}
   catch(error){if(!unavailable){unavailable=true;try{onUnavailable();}catch{}}throw error;}
   finally{release();}
  };
@@ -61,12 +75,27 @@ export function createRemoteStore({call,lineId,centralKey,encryptionKey,chunk=15
   get:async k=>(await get(tipo,[k]))[k],
   set:async(k,texto)=>set([{tipo,clave:k,texto}])
  });
- return {get,set,clear,kv};
+ // An encrypted, line-scoped demand index only. No decrypted values, no cached
+ // authorization, no cross-line sharing. Failed IO simply disables warmup.
+ const hintPath=hintDir?join(hintDir,'.wai-auth-demand-v1'):null;
+ async function loadHints(){
+  if(!hintPath)return {};
+  try{const stat=await lstat(hintPath);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536||Date.now()-stat.mtimeMs>HINT_AGE)return {};
+   return sanitizeHints(JSON.parse(open(key,await readFile(hintPath,'utf8'),lineId,'demand','v1')));
+  }catch{return {};}
+ }
+ async function saveHints(hints){
+  if(!hintPath)return;
+  const safe=sanitizeHints(hints),tmp=hintPath+'.'+randomBytes(8).toString('hex');
+  try{await writeFile(tmp,seal(key,JSON.stringify(safe),lineId,'demand','v1'),{mode:0o600,flag:'wx'});await rename(tmp,hintPath);}
+  catch{}finally{await rm(tmp,{force:true}).catch(()=>{});}
+ }
+ return {get,set,clear,kv,loadHints,saveHints};
 }
 
 // Misma interfaz que useMultiFileAuthState de Baileys, guardada en la base cifrada.
 // deps = {initAuthCreds,BufferJSON,proto} (se inyectan para poder probar sin la librería).
-export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{},batchKeys=false}){
+export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{},batchKeys=false,now=Date.now}){
  const {initAuthCreds,BufferJSON,proto}=deps;
  const enc=v=>JSON.stringify(v,BufferJSON.replacer),dec=t=>JSON.parse(t,BufferJSON.reviver);
  let credsText=(await store.get('creds',['creds'])).creds;
@@ -79,6 +108,27 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
  const cache=new Map(),inFlight=new Map(),ck=(t,i)=>t+'\u0000'+i;
  let savedCreds=credsText||null;
  const remember=(k,v)=>cache.set(k,v);
+ const startupAt=now(),demand=Object.create(null);
+ // Warm only prior *demanded* low-volume metadata keys. Each value is freshly
+ // read under the current remote lease. No auth values are kept on disk;
+ // a denial still stops the socket. Never prefetch sessions or pre-keys.
+ if(batchKeys&&credsText&&store.loadHints){
+  const hints=sanitizeHints(await store.loadHints());
+  for(const [type,ids] of Object.entries(hints)){
+   const values=await store.get(type,ids);
+   for(const id of ids)remember(ck(type,id),values[id]??null);
+  }
+ }
+ function recordDemand(type,ids){
+  if(!batchKeys||!HINT_TYPES.has(type)||now()-startupAt>30000)return;
+  const set=demand[type]??(demand[type]=new Set());
+  for(const id of ids)if(set.size<HINT_LIMIT)set.add(id);
+ }
+ async function persistDemand(){
+  if(!batchKeys||!store.saveHints||!Object.keys(demand).length)return;
+  await store.saveHints(Object.fromEntries(Object.entries(demand).map(([t,ids])=>[t,[...ids]])));
+ }
+
  // Baileys writes many small Signal-key updates during the initial handshake.
  // Coalesce only concurrent work for this socket, acknowledge AFTER persistence
  // and skip only values already known to be durable. No disk/plaintext cache.
@@ -134,7 +184,7 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
  const keys={
   get:async(type,ids)=>{
    if(batchKeys&&(pendingWrites.length||writeFlight||writeFailure))await flushWrites();
-   const unique=[...new Set(ids)];
+   const unique=[...new Set(ids)];recordDemand(type,unique);
    const missing=unique.filter(id=>!cache.has(ck(type,id))&&!inFlight.has(ck(type,id)));
    if(missing.length){
     const task=Promise.resolve().then(()=>readKeys(type,missing)).then(r=>{
@@ -163,7 +213,7 @@ export async function useRemoteAuthState(store,{deps,legacyDir=null,logger=()=>{
    for(const c of changes)remember(ck(c.tipo,c.clave),c.texto);
   }
  };
- return {state:{creds,keys},flush:async()=>{if(batchKeys)await flushWrites();},saveCreds:async()=>{if(batchKeys&&(pendingWrites.length||writeFlight||writeFailure))await flushWrites();const texto=enc(creds);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
+ return {state:{creds,keys},flush:async()=>{if(batchKeys)try{await flushWrites();}finally{await persistDemand();}},saveCreds:async()=>{if(batchKeys&&(pendingWrites.length||writeFlight||writeFailure))await flushWrites();const texto=enc(creds);if(texto===savedCreds)return;await store.set([{tipo:'creds',clave:'creds',texto}]);savedCreds=texto;}};
 }
 
 // Pasa una sesión guardada en archivos (versión anterior) a la base, una sola vez.
