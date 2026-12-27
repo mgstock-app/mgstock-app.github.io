@@ -43,7 +43,7 @@ document.addEventListener('pointerdown',()=>{
  if(allowed()&&(!soundReady||audioCtx?.state!=='running'))void activarSonido();
 },{capture:true});
 
-const VERSION_PANEL='20261215-medianoche-visual';
+const VERSION_PANEL='20261227-wai-web';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const chatIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
 let api=null,pendientes=0,pendientesAvisables=0,avisablesVistos=null,enPreparacion=0,vistos=null,reclamos=0,reclamosVistos=null,anfitrion=null,panel=null,panelLocal='',cargaPanel=null,epoca=0;
@@ -361,7 +361,7 @@ function view(){
  queueMicrotask(colocar);
  const l=local();
  return '<section class="gcc" aria-label="Central de mensajes de '+esc(localName())+'">'+
-  '<div class="gcc-cab"><h2>Central de mensajes</h2><small>GESTLOK Chat · '+esc(localName())+' · asistente y pedidos por chat</small>'+
+  '<div class="gcc-cab"><h2>Central de mensajes</h2><small>WAI Web · '+esc(localName())+' · asistente y pedidos por chat</small>'+
   '<a href="/chat/panel/?local='+encodeURIComponent(l)+'" target="_blank" rel="noopener">Abrir aparte</a></div>'+
   (online()?'':'<p class="gcc-aviso">Sin conexión: la Central se actualiza cuando vuelva internet.</p>')+
   '<div class="gcc-active-summary" data-gcc-comandas role="status" aria-live="polite"'+(pendientes+enPreparacion?'':' hidden')+'><strong>Comandas activas</strong><span>Por confirmar: <b data-gcc-pendientes>'+pendientes+'</b></span><span>En preparación: <b data-gcc-preparacion>'+enPreparacion+'</b></span></div>'+
