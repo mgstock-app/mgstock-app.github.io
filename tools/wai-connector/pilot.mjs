@@ -289,7 +289,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    const fast=next.siguiente_v2===true;
    const take=()=>call('tomar',{p_piloto:pilot.id,p_texto:fast?'siguiente_v2':'espera_v1',...capabilities});
    let job=fast?await take():null;
-   const action=fast?job?.accion:await call('tomar_accion',{p_piloto:pilot.id});
+   const action=lightweight?null:fast?job?.accion:await call('tomar_accion',{p_piloto:pilot.id});
    if(action){
     const id=keyId(action.wa_id),target=routeOf(action.ruta);
     let operation=null;

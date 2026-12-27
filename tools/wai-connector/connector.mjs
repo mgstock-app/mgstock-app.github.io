@@ -126,8 +126,8 @@ function transportFor(s){
   const remoteStore=(config.central||config.local)?createRemoteStore({onUnavailable:()=>{if(closeOnAuthFailure)closeOnAuthFailure();},call:(accion,args)=>remote('gestlok_chat_wai_auth',{p_clave:config.local?config.token:config.centralKey,p_instancia:instance,p_id:s.id,p_accion:accion,...args}),lineId:s.id,centralKey:config.centralKey,encryptionKey:s.encryptionKey}):null;
   if(reset){pendingUpserts.length=0;pendingMessageCount=0;}
   if(remoteStore&&reset)await remoteStore.clear();
-  const {state,saveCreds}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
-  const initial=config.enableTestMessages===true&&revision?await rpc(s,'gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:false}).catch(()=>null):null;
+  const {state,saveCreds,flush}=remoteStore?await useRemoteAuthState(remoteStore,{deps:{initAuthCreds,BufferJSON,proto},batchKeys:productionCentral,legacyDir:reset||config.local?null:privateDir,logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m)}):await useMultiFileAuthState(privateDir);
+  const initial=!productionCentral&&config.enableTestMessages===true&&revision?await rpc(s,'gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:false}).catch(()=>null):null;
   const initialGrants=initial?.ensayos||[];
   // Preparar el almacenamiento ANTES de abrir el socket: no perder QR, creds.update ni open mientras se espera una RPC.
   const pollStore=productionCentral?null:createPollStore(privateDir,{kv:remoteStore?.kv('poll')});if(pollStore)await pollStore.prune();
@@ -151,8 +151,8 @@ function transportFor(s){
    pendingUpserts.push({type:event.type,messages});
    pendingMessageCount+=messages.length;
   };
-  const pilotTick=async revision=>{
-   if(!pilot||!await pilot.tick(revision))return;
+  const pilotTick=async(revision,snapshot)=>{
+   if(!pilot||!await pilot.tick(revision,productionCentral?(snapshot??null):undefined)){receptionReady=false;return;}
    receptionReady=true;
    drainingUpserts=true;
    try{
@@ -172,7 +172,7 @@ function transportFor(s){
    if(closing)return closing;
    ended=true;verified=false;if(pendingTimer)clearInterval(pendingTimer);pilot?.reset();
    closing=Promise.resolve().then(async()=>{
-    try{sock.end(undefined);}finally{await save.catch(()=>{});}
+    try{sock.end(undefined);}finally{await save.catch(()=>{});await flush?.().catch(()=>{});}
    });
    return closing;
   };
@@ -222,7 +222,7 @@ function transportFor(s){
  };
 }
 const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg);
-const create=s=>createSession({monitor,id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,'gestlok_chat_wai_senal_v2',report)});
+const create=s=>createSession({monitor,id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,productionCentral?'gestlok_chat_wai_senal_ligera_v3':'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
 let provisionAt=0,productionStopped=false;
 const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action==='sincronizar'?'sincronizar_v2':action}),config.privateKey);
@@ -261,9 +261,9 @@ if(config.local){
 }
 const tick=async()=>{if(productionDeadline&&Date.now()>=productionDeadline){void stop(75);return;}if(productionStopped)return;try{if(central){await central.tick();if(!stopping&&!productionStopped)telemetry.heartbeat();}else await Promise.allSettled(sessions.map(s=>s.tick()));}catch{monitor('inventory_unavailable');}};
 let stopping=false,updateRequested=false;
-// Keep the 45-second ownership lease well inside its expiry while cutting
-// idle inventory and session checks. Incoming messages wake independently.
-const timer=setInterval(()=>void tick(),productionCentral?15000:8000);
+// One 25-second control + combined verified signal per line stays within the
+// 45-second lease, with margin for network delay. Incoming messages wake independently.
+const timer=setInterval(()=>void tick(),productionCentral?25000:8000);
 async function stop(code=0){
  if(stopping)return;stopping=true;clearInterval(timer);clearInterval(updateTimer);
  if(central)await central.close();else await Promise.allSettled(sessions.map(s=>s.close()));

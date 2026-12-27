@@ -176,3 +176,32 @@ test('WAI ligero no consulta por cliente inactivo; solo trabaja la bandeja autor
  pending=[grants[1]];await engine.tick('r');assert.deepEqual(ticks,['lite1']);
  open=false;pending=[];await engine.tick('r');assert.equal(engine.idle(),true);
 });
+
+test('QA Torcuato: señal combinada no repite inventario ni bloquea un pedido a minuto cuatro',async()=>{
+ const start=Date.now();let t=start;const calls=[],sent=[],jobs=new Map();const grant={id:'contacto-qa',tester:numbers[0],creado_at:new Date(start-60000).toISOString(),vence_at:new Date(start+3600000).toISOString(),hora_servidor:new Date(start).toISOString()};
+ const engine=multiPilotTransport({active:()=>true,lightweight:true,initialOpen:false,initialRevision:'r',now:()=>t,socket:{sendMessage:async(jid,content)=>{sent.push([jid,content.text]);return {key:{id:'wa'+sent.length}};}},
+ rpc:async(name,args)=>{
+  calls.push([name,args.p_accion]);
+  if(name==='gestlok_chat_wai_admitir_entrada')return {...grant,hora_servidor:new Date(t).toISOString()};
+  if(name!=='gestlok_chat_wai_piloto_motor')throw Error('RPC anterior no permitido: '+name);
+  if(args.p_accion==='control')return {...grant,hora_servidor:new Date(t).toISOString(),siguiente_v2:true};
+  if(args.p_accion==='recibir'){jobs.set(grant.id,{id:args.p_evento,jid:jids[0],texto:args.p_texto==='Hola'?'https://gestlok.com.ar/chat/?s=mi-gusto-torcuato':'https://tepido.com.ar/pedir?a=Mi-Gusto-Don-Torcuato&qr=X'});return {ok:true};}
+  if(args.p_accion==='tomar'){const job=jobs.get(grant.id);jobs.delete(grant.id);return job;}
+  if(args.p_accion==='resultado')return {ok:true};
+  return null;
+ }});
+ const snapshot={ensayos:[],recepcion_entrante:true};
+ for(let i=0;i<10;i++){t=start+i*25000;assert.equal(await engine.tick('r',snapshot),true);await engine.checkPending();}
+ assert.deepEqual(calls,[],'idle sin ninguna RPC de admisión o cliente adicional');
+ t=start+240000;
+ const msg=(id,text)=>({key:{remoteJid:jids[0],id,fromMe:false},message:{conversation:text},messageTimestamp:Math.floor(t/1000)});
+ await engine.receive({type:'notify',messages:[msg('hola','Hola')]});
+ assert.equal(sent[0][1],'https://gestlok.com.ar/chat/?s=mi-gusto-torcuato');
+ await engine.receive({type:'notify',messages:[msg('pedido','Quiero hacer un pedido')]});
+ t+=1000;await engine.tick('r',{ensayos:[grant],recepcion_entrante:true});
+ assert.equal(sent[1][1],'https://tepido.com.ar/pedir?a=Mi-Gusto-Don-Torcuato&qr=X');
+ assert.equal(calls.filter(([name])=>name==='gestlok_chat_wai_ensayos_autorizados').length,0);
+ assert.equal(calls.filter(([,accion])=>accion==='tomar_accion').length,0);
+ assert.equal(await engine.tick('r',null),false,'revocación cierra la línea sin consultar por otra ruta');
+ const before=calls.length;await engine.receive({type:'notify',messages:[msg('off','Hola')]});assert.equal(calls.length,before);
+});

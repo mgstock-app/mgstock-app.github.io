@@ -116,7 +116,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   const messages=event.messages||[];
   // If the administrator just enabled reception, confirm the mode before
   // dropping a fresh direct message. No sender data is sent while mode is off.
-  if(!open&&centralAllowed&&lastRevision&&messages.some(m=>freshIntake(m)||humanEvent(m))){
+  if(!open&&!lightweight&&centralAllowed&&lastRevision&&messages.some(m=>freshIntake(m)||humanEvent(m))){
    try{
     const snapshot=sequence,result=await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:lastRevision,p_activo:true});
     if(!active()||mine!==epoch)return;
@@ -161,12 +161,14 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
  }
  async function receipt(events){if(active())await Promise.allSettled([...children.values()].map(c=>c.worker.receipt(events)));}
  async function contacts(events){if(active())await Promise.allSettled([...children.values()].map(c=>c.worker.contacts(events)));}
- async function tick(revision){
+ async function tick(revision,snapshotResult){
   if(!active()||working)return;
   working=true;const mine=epoch,snapshot=sequence,revisionChanged=lastRevision!==revision;lastRevision=revision;
   if(revisionChanged)lastPendingOk=null;
   try{
-   const result=await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:true});
+   // El motor ligero recibe autorización y trabajo en la señal verificada.
+   // Un snapshot explícitamente nulo es revocación, nunca otra consulta.
+   const result=lightweight&&snapshotResult!==undefined?snapshotResult:await rpc('gestlok_chat_wai_ensayos_autorizados',{p_revision:revision,p_activo:true});
    if(!active()||mine!==epoch)return false;
    if(!Array.isArray(result?.ensayos)){if(lightweight)reset();return false;}
    open=result.recepcion_entrante===true;

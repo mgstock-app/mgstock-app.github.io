@@ -94,3 +94,30 @@ test('una denegación del control de autenticación corta la ráfaga de llamadas
  assert.equal(work.filter(x=>x.status==='rejected').length,100);assert.ok(calls<=4);assert.equal(notice,1);
  await assert.rejects(()=>store.set([{tipo:'creds',clave:'creds',texto:'{}'}]),/turno/);assert.ok(calls<=4);
 });
+
+test('QA del arranque ligero: agrupa ráfagas y sólo confirma claves durables',async()=>{
+ const db=fakeDb();const auth=await useRemoteAuthState(createRemoteStore({call:db.call('pc'),lineId:line,centralKey:central}),{deps,batchKeys:true});
+ const baseline=db.calls;
+ await Promise.all(Array.from({length:35},(_,i)=>auth.state.keys.set({'identity-key':{['k'+i]:{i}}})));
+ assert.ok(db.calls-baseline<=2,'35 escrituras concurrentes en como máximo dos tandas');assert.equal(db.rows.size,35);
+ const before=db.calls;
+ await Promise.all(Array.from({length:35},(_,i)=>auth.state.keys.set({'identity-key':{['k'+i]:{i}}})));
+ assert.equal(db.calls,before,'no se reescriben claves ya persistidas e idénticas');
+ const reads=Array.from({length:13},(_,i)=>auth.state.keys.get('lid-mapping',['v'+i]));
+ await Promise.all(reads);assert.equal(db.calls-before,1,'lecturas concurrentes del mismo tipo agrupadas');
+ await Promise.all([auth.state.keys.set({session:{x:'primero'}}),auth.state.keys.set({session:{x:'último'}})]);
+ assert.equal((await auth.state.keys.get('session',['x'])).x,'último');
+ assert.equal(open(lineKey(central,line),db.rows.get('session|x'),line,'session','x'),'"último"');
+ await auth.state.keys.set({session:{x:null}});assert.equal(db.rows.has('session|x'),false);
+});
+test('QA: una escritura agrupada no se confirma antes del RPC y una falla no modifica caché',async()=>{
+ const started=Promise.withResolvers(),finish=Promise.withResolvers();let saved=0;
+ const store={get:async()=>({}),set:async()=>{started.resolve();await finish.promise;throw Error('fallo');}};
+ const auth=await useRemoteAuthState(store,{deps,batchKeys:true});
+ const first=auth.state.keys.set({session:{a:'k'}}).then(()=>saved++,()=>false);
+ const second=auth.state.keys.set({session:{b:'k2'}}).then(()=>saved++,()=>false);
+ await started.promise;assert.equal(saved,0);finish.resolve();
+ assert.deepEqual(await Promise.all([first,second]),[false,false]);assert.equal(saved,0);
+ await assert.rejects(()=>auth.state.keys.get('session',['a']),/fallo/);
+ await assert.rejects(()=>auth.state.keys.set({session:{c:'r'}}),/fallo/);
+});
