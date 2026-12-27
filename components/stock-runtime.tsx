@@ -24,12 +24,13 @@ function preloadStartupScripts(visitor: boolean) {
     "/stock/mi-gusto-conteo.js?rev=torcuato-cuatro-turnos-20261130-excepcion-consumo5-categoria-activa-20261212-cierre-0200-20261215-movil-20261220-pausa-ahorro-20261222-buscar-20261227",
     "/stock/gestlok-owner-areas.js?rev=munro-staff-sidebar-20261113-wai-duena-20261215",
     "/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101",
-    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227",
+    "/stock/gestlok-back.js?rev=atras-20261227",
+    "/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro",
   ];
   const privateScripts = [
     "/chat/access.js?v=20261128waivincular1",
     "/stock/gestlok-registration.js?rev=gerentes-20261123",
-    "/stock/auth.js?rev=auth-employee-portal-20261208-pausa-ahorro-20261222",
+    "/stock/auth.js?rev=auth-employee-portal-20261208-pausa-ahorro-20261222-visibilidad-20261227",
     "/stock/gestlok-logout.js?rev=logout-profile-menu-20261107",
     "/stock/gestlok-pilot.js?rev=zayro-creadora-operativa-20261108",
     "/stock/gestlok-cami-monthly.js?rev=cami-monthly-20261106",
@@ -77,7 +78,7 @@ export function StockRuntime() {
       if (!visitor) await load("/chat/access.js?v=20261128waivincular1");
       if (!visitor) await load("/stock/gestlok-registration.js?rev=gerentes-20261123");
       if (!visitor) await load("/stock/gestlok-invites.js?rev=invite-google-20261107");
-      await load(visitor ? "/stock/gestlok-visitor-demo.js" : "/stock/auth.js?rev=auth-employee-portal-20261208-pausa-ahorro-20261222");
+      await load(visitor ? "/stock/gestlok-visitor-demo.js" : "/stock/auth.js?rev=auth-employee-portal-20261208-pausa-ahorro-20261222-visibilidad-20261227");
       // Perfil seguro: salida dentro de Mi perfil, también accesible para cuentas pendientes.
       if (!visitor) await load("/stock/gestlok-logout.js?rev=logout-profile-menu-20261107");
       if (!visitor) await load("/stock/gestlok-ios-install.js?rev=ios-home-screen-20261030");
@@ -129,8 +130,9 @@ export function StockRuntime() {
       await load("/stock/gestlok-provider-pdf.js");
       // Preservación global de entradas antes de iniciar la app.
       await load("/stock/gestlok-form-draft-guard.js?rev=sin-sugerencias-20261101");
+      await load("/stock/gestlok-back.js?rev=atras-20261227");
       // Versioned URLs prevent installed PWAs from reusing older registration controllers.
-      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227");
+      await load("/stock/app.js?rev=stock-local-cierre-0050-20261123-reinicio-20261208-cierre-0200-20261215-buscar-20261227-atras-ahorro");
       await load("/stock/gestlok-sidebar-polish.js?rev=white-20261028-v2");
       await load("/stock/gestlok-mobile-dock.js?rev=torcuato-conteo-atajos-20261130");
       if (!visitor) await load("/stock/gestlok-navigation-editor.js?rev=wai-atajo-local-20261214");

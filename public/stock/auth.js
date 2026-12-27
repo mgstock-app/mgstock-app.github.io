@@ -285,19 +285,21 @@
       limit(n){ return query(col, { ...opts, l: n }); },
       async get(){ return snap(shape(await fetchCol(col, opts))); },
       onSnapshot(next, onErr){
-        let alive = true, t = null, generation = 0, lastRefresh = 0;
+        let alive = true, t = null, generation = 0, lastRefresh = 0, hiddenDirty = false;
         const isConteo = col.endsWith('/conteos');
         // Ignorar respuestas anteriores para no reemplazar datos nuevos del chat o stock.
         const refresh = async () => {
           const current = ++generation;
-          lastRefresh = Date.now();
+          hiddenDirty = false;lastRefresh = Date.now();
           try { const rows = await fetchCol(col, opts); if (alive && current === generation) next(snap(shape(rows))); }
-          catch (e) { if (alive && current === generation && e && e.code === 'invalid_argument' && onErr) onErr(e); }
+          catch (e) { if(alive&&current===generation)hiddenDirty=true;if (alive && current === generation && e && e.code === 'invalid_argument' && onErr) onErr(e); }
         };
         const later = () => {
           // Si llega un cambio durante una descarga, la próxima lectura debe ser nueva.
           collectionRevisions.set(col, (collectionRevisions.get(col) || 0) + 1);
-          clearTimeout(t); t = setTimeout(refresh, 120);
+          clearTimeout(t);
+          if(document.visibilityState!=='visible'||navigator.onLine===false){hiddenDirty=true;return;}
+          t=setTimeout(()=>{if(document.visibilityState!=='visible'||navigator.onLine===false){hiddenDirty=true;return;}void refresh();},120);
         };
         if (!refreshers.has(col)) refreshers.set(col, new Set());
         refreshers.get(col).add(later);
@@ -310,9 +312,13 @@
         const poll = setInterval(() => {
           if (document.visibilityState === 'visible' && navigator.onLine !== false) refresh();
         }, isConteo ? 300000 : 90000);
-        const vis = () => { if (document.visibilityState === 'visible' && (!isConteo || Date.now()-lastRefresh >= 30000)) refresh(); };
+        const vis = () => {
+          if(document.visibilityState==='visible'&&navigator.onLine!==false&&(hiddenDirty||Date.now()-lastRefresh>=30000))void refresh();
+        };
         document.addEventListener('visibilitychange', vis);
-        return () => { alive = false; clearTimeout(t); clearInterval(poll); refreshers.get(col).delete(later); document.removeEventListener('visibilitychange', vis); sb.removeChannel(ch); };
+        const online=()=>{if(document.visibilityState==='visible')later();else hiddenDirty=true;};
+        window.addEventListener?.('online',online);
+        return () => { alive = false; clearTimeout(t); clearInterval(poll); refreshers.get(col).delete(later); document.removeEventListener('visibilitychange', vis);window.removeEventListener?.('online',online); sb.removeChannel(ch); };
       }
     };
     function shape(rows){
