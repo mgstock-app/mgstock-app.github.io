@@ -129,6 +129,14 @@ describe('Mi Gusto · dueña consulta inventario e historiales de ambas sucursal
       cy.get('#snav [data-go="h-qa-owner-stock"]').click({force:true});
       cy.get('#view .xl').then($el=>cy.window().then(w=>{w.__stockLocalRoot=$el[0];}));
       cy.get('#fl-f-owner-qa').should('be.enabled').clear().type('11');
+      cy.get('[data-act="fstep"][data-id="f-owner-qa"][data-field="l"][data-delta="1"]').then($button=>{
+        const w=$button[0].ownerDocument.defaultView;
+        const down=new w.PointerEvent('pointerdown',{button:0,isPrimary:true,pointerType:'touch',bubbles:true,cancelable:true});
+        expect($button[0].dispatchEvent(down)).to.equal(false);
+      }).click({force:true});
+      cy.get('#fl-f-owner-qa').should('have.value','12').and('be.focused');
+      cy.get('[data-act="fstep"][data-id="f-owner-qa"][data-field="l"][data-delta="-1"]').click({force:true});
+      cy.get('#fl-f-owner-qa').should('have.value','11').and('be.focused');
       cy.get('#view #gl-stock-auto-status',{timeout:20000}).should('contain.text','Guardado automáticamente');
       cy.get('#view .xl').then($el=>cy.window().then(w=>{
         expect($el[0]).to.equal(w.__stockLocalRoot);
