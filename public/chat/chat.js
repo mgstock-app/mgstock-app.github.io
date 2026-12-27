@@ -561,6 +561,27 @@ if (SHOWROOM) window.addEventListener('storage', async event => {
 });
 
 // ---------------------------------------------------------------------------------------------- hojas
+let fotoVisorAbierta=false;
+function abrirFotoChat(link,imagen){
+  if(fotoVisorAbierta)return;
+  const src=link.href||imagen.src;
+  if(!/^https:\/\//.test(src))return;
+  const cuadro=el('img',{src,alt:imagen.alt||'Imagen del chat',style:'display:block;max-width:100%;max-height:78vh;object-fit:contain;margin:0 auto'});
+  try{history.pushState({...history.state,waiWebFoto:true},'',location.href);fotoVisorAbierta=true;}catch{/* botón Cerrar igualmente funciona */}
+  abrirHoja(imagen.alt||'Imagen del chat',cuadro);
+}
+function interceptarFotoChat(e){
+  if(S.sucursal?.modo_pedido!=='enlace')return;
+  const link=e.target.closest?.('a');
+  const imagen=link?.querySelector('img');
+  if(!imagen||!/^https:\/\//.test(link.href))return;
+  e.preventDefault();e.stopPropagation();abrirFotoChat(link,imagen);
+}
+lista.addEventListener('click',interceptarFotoChat);
+$('hoja-cuerpo').addEventListener('click',interceptarFotoChat);
+window.addEventListener('popstate',()=>{
+  if(fotoVisorAbierta){fotoVisorAbierta=false;cerrarHoja();}
+});
 function abrirHoja(titulo, contenido) {
   S.hojaFoco = S.hojaFoco || document.activeElement;
   $('hoja-titulo').textContent = titulo;
@@ -571,6 +592,10 @@ function abrirHoja(titulo, contenido) {
   (primero || $('hoja-cerrar')).focus({preventScroll: true});
 }
 function cerrarHoja() {
+  if(fotoVisorAbierta){
+    fotoVisorAbierta=false;
+    if(history.state?.waiWebFoto===true)history.back();
+  }
   $('hoja').hidden = true; $('fondo-hoja').hidden = true;
   const f = S.hojaFoco; S.hojaFoco = null;
   if (f && document.contains(f)) f.focus({preventScroll: true});
