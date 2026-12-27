@@ -34,7 +34,10 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
  for(const [local,width] of [['munro',375],['torcuato',1280]]){
   it(local+': búsqueda por categoría y nombre parcial sin guardar ni perder filas',()=>{
    entrar(local,width,true);
-   cy.get('#gcm-product-search').should('be.visible').type('Pizza');
+   cy.get('#gcm-product-search').should('be.visible').then($input=>{
+    const b=$input[0].getBoundingClientRect(),help=$input[0].ownerDocument.querySelector('.gcm-help').getBoundingClientRect();
+    expect(b.top).to.be.at.least(help.bottom);
+   }).type('Pizza');
    cy.get('[data-gcm-section="PIZZAS"]').should('be.visible').and('have.attr','open');
    cy.get('[data-gcm-morning-row="mat-qa"]').should('be.visible');
    cy.get('[data-gcm-morning-row="emp-0"]').should('not.be.visible');
