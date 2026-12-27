@@ -44,6 +44,10 @@ test('WAI Web SQL: scope, shared links, opt-in, authorization and manual dedup i
  await db.exec(read('entornos/sql/wai-web-enlace-pedido.sql'));
  await db.exec(read('entornos/sql/wai-web-enlace-pedido.sql'));
  await db.exec(read('entornos/sql/wai-web-acciones-manuales.sql'));
+ await db.exec(read('entornos/sql/wai-web-pedido-sin-saludo.sql'));
+ await db.exec(read('entornos/sql/wai-web-pedido-sin-saludo.sql'));
+ const saludos=await db.query("select gestlok_chat_private.wai_web_pedido_sin_saludo($1) as t",['¡Hola! Bienvenido a Mi Gusto ❤️\n\nPara pedir:\nhttps://example.org']);
+ assert.equal(saludos.rows[0].t,'Para pedir:\nhttps://example.org');
  const pub=(await db.query('select gestlok_chat_private.sucursal_publica(s) as datos from gestlok_chat_private.sucursales s order by id')).rows.map(r=>r.datos);
  assert.equal(pub[0].pedido_externo.url,'https://example.org/munro');
  assert.equal(pub[1].pedido_externo.url,'https://example.org/torcuato');
