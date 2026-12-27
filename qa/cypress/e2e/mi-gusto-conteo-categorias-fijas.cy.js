@@ -181,12 +181,14 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    cy.get(campo).focus().type('5');
    // Aproximar el alto visible con el teclado y usar coordenadas reales del botón.
    cy.viewport(390,530);
+   let lastScrollY;
    function tocar(selector,drag=false){
     cy.get(selector).then($button=>{
      const button=$button[0],doc=button.ownerDocument,win=doc.defaultView;
      button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
      const rect=button.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
      expect(doc.elementFromPoint(x,y).closest('button')).to.eq(button);
+     lastScrollY=win.scrollY;
      const send=(type,dy=0)=>button.dispatchEvent(new win.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:42,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:y+dy}));
      expect(send('pointerdown')).to.equal(false);
      if(drag)send('pointermove',30);
@@ -198,7 +200,16 @@ describe('Mi Gusto Conteo · acceso a categorías durante el desplazamiento',()=
    tocar(menos);cy.get(campo).should('have.value','5').and('be.focused');
    tocar(mas,true);cy.get(campo).should('have.value','5').and('be.focused');
    cy.get(campo).closest('td').find('.gcm-cell-save').should('contain.text','Guardado');
-   cy.window().then(win=>expect(win.qaCalls.filter(x=>x==='gestlok_'+local+'_conteo_set_cell')).to.have.length(3));
+   // El teclado sigue inicialmente en emp-0, que queda fuera de pantalla.
+   // Al tocar otro producto, el foco se traslada a esa casilla y no salta atrás.
+   const otro='[data-gcm-suelta="emp-8"][data-idx="1"]';
+   tocar('[data-gcm-suelta-plus="emp-8"][data-idx="1"]');
+   cy.get(otro).should('have.value','1').and('be.focused');
+   cy.get(campo).should('have.value','5');
+   cy.window().then(win=>{
+    expect(win.scrollY).to.be.closeTo(lastScrollY,3);
+    expect(win.qaCalls.filter(x=>x==='gestlok_'+local+'_conteo_set_cell')).to.have.length(4);
+   });
   });
  }
 
