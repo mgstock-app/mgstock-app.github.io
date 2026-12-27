@@ -132,7 +132,7 @@ export function multiPilotTransport({rpc,active,initialGrants=[],initialOpen=fal
   // New-contact admission and known-contact dispatch must not block one another.
   // Each worker keeps its own serialized send queue and atomic server claims.
   const admissionsWork=open?(async()=>{
-   const intake=messages.filter(m=>{const rejected=intakeReason(m);if(rejected)diagnostic(rejected);return !rejected;});diagnostic('intake_candidate',intake.length);diagnostic('intake_filtered',messages.length-intake.length);let i=0;
+   const intake=messages.filter(m=>{const rejected=intakeReason(m);if(rejected){diagnostic(rejected);if(rejected==='intake_stale'){const ts=Number(m.messageTimestamp);diagnostic(!Number.isSafeInteger(ts)?'intake_timestamp_invalid':ts<serverNow()/1000-60?'intake_timestamp_old':'intake_timestamp_future');}}return !rejected;});diagnostic('intake_candidate',intake.length);diagnostic('intake_filtered',messages.length-intake.length);let i=0;
    await Promise.allSettled(Array.from({length:Math.min(8,intake.length)},async()=>{while(i<intake.length&&active()&&mine===epoch){const m=intake[i++];
     const direct=await identity(m?.key);if(!direct){diagnostic('identity_missing');continue;}if(mine!==epoch||!active())continue;
     const key=phoneJid(direct);
