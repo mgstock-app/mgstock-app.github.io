@@ -25,15 +25,24 @@ const brand=subtitle=>node('div',{class:'brand'},node('img',{src:'/chat/gestlok-
 const time=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
 const labels={pendiente_aceptacion:'Pendiente de aceptación del titular',sin_conector:'Conector pendiente',sin_senal:'Sin señal',conectado:'WhatsApp · señal comprobada',verificando:'Vinculación sin verificar',reconectando:'Reconectando',qr:'Esperando escaneo del QR',qr_vencido:'QR vencido',desconectado:'Desconectado',pausado:'Pausado'};
 const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'access'},brand(),node('h1',{},title),node('p',{},msg),...extra));
-if (!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && window.GESTLOK_CHAT_CONFIG?.serviciosPausados===true){
+const globalPause=!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && window.GESTLOK_CHAT_CONFIG?.serviciosPausados===true;
+const pilot=window.GESTLOK_CHAT_CONFIG?.waiPiloto;
+let pilotClosed=false;
+const pilotSlugs=['mi-gusto-munro','mi-gusto-torcuato'];
+const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
+const pilotActive=()=>globalPause&&!pilotClosed&&!trialPanel&&Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000&&Date.now()>=pilotStart&&Date.now()<pilotEnd;
+if(globalPause&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
  access('GESTLOK WAI en pausa','Servicio suspendido temporalmente. Tus datos y vinculaciones se conservan.',node('a',{href:'/'},'Volver a GESTLOK'));return;
 }
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
+if(pilotActive()&&!slug){access('Elegí tu local','Piloto WAI de consumo controlado.',...pilotSlugs.map((s,i)=>node('p',{},node('a',{class:'btn',href:portalBase+'?local='+s},i?'Mi Gusto Don Torcuato':'Mi Gusto Munro'))));return;}
+if(pilotActive()){setTimeout(()=>location.reload(),Math.max(0,pilotEnd-Date.now()));}
 const monitorWai=code=>{try{window.GestlokWaiMonitor?.(code);}catch{}};
 let sb;
 try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.url!=='https://irqeitzbfyerxcrogkyh.supabase.co'||hostSlug))throw Error('Entorno de prueba inválido');sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});}
 catch{monitorWai('web_start_failed');access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
 async function rpc(name,args={},signal=null){
+ if(globalPause&&!pilotActive())throw Error('Piloto WAI finalizado');
  const started=Date.now();let r;
  try{const request=sb.rpc('gestlok_chat_'+name,args);r=await (signal&&typeof request.abortSignal==='function'?request.abortSignal(signal):request);}catch(e){if(!signal?.aborted)monitorWai('web_control_unavailable');throw e;}
  if(Date.now()-started>4000)monitorWai('web_control_slow');
@@ -1402,6 +1411,10 @@ function refreshConnection(fresh=false){
   const value=await Promise.race([rpc('wai_conexiones',{p_sucursal:id},controller.signal),timeout]);
   if(!current())return false;
   if(!Array.isArray(value))throw Error('Estado de vinculación inválido');
+  if(globalPause&&value.some(r=>r?.piloto_pausado===true)){
+   pilotClosed=true;destroyed=true;clearInterval(navigatorTimer);sb.auth.stopAutoRefresh?.();
+   access('GESTLOK WAI en pausa','Piloto detenido para proteger el consumo. Tus datos y vinculaciones se conservan.',node('a',{href:'/'},'Volver a GESTLOK'));return false;
+  }
   rows=value;connectionKnown=true;connectionReadError=false;if(connectionFeedback.startsWith('No se pudo'))connectionFeedback='';return true;
  }catch{
   if(current()){rows=[];connectionKnown=false;connectionReadError=true;}return false;
@@ -2019,6 +2032,7 @@ async function renderPriceSettings(host){
 }
 
 async function renderBackupSettings(host,local){
+ if(pilotActive()){host.replaceChildren(node('h2',{},'Servidor central'),node('p',{class:'hint'},'Durante el piloto atiende exclusivamente la central. Los respaldos permanecen desactivados y las vinculaciones se conservan.'));return;}
  if(local)host.classList.add('wai-tab-pad');
  const mine=generation,identity=Symbol();host.waiSettings=identity;
  const alive=()=>mine===generation&&!destroyed&&host.isConnected&&host.waiSettings===identity&&(!local||drawerKind==='config');
@@ -2505,6 +2519,7 @@ async function enrollLocalPC(local,{skipIfAuthorized=false}={}){
 }
 let localEnrollment=null,localEnrollmentAt=0,localEnrollmentDone=-1;
 function autoEnrollLocalPC(){
+ if(pilotActive())return;
  if(!sessionLocal||destroyed||localEnrollmentDone===generation||localEnrollment||Date.now()-localEnrollmentAt<30000)return;
  if(!rows.some(r=>r.habilitada&&r.estado!=='pendiente_aceptacion'))return;
  const mine=generation,local=sessionLocal.id;localEnrollmentAt=Date.now();
@@ -2515,7 +2530,7 @@ function autoEnrollLocalPC(){
 }
 async function connectionAction(action,id){
  if(connectionBusy)return;connectionBusy=true;connectionEpoch++;
- try{const mine=generation,local=sessionLocal.id;if(action==='qr'){try{await enrollLocalPC(local,{skipIfAuthorized:true});}catch{/* Local enrollment is optional for requesting a server-authorized QR. */}if(mine!==generation||sessionLocal?.id!==local||destroyed)return;}const r=await rpc('wai_conexiones',{p_sucursal:local,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
+ try{const mine=generation,local=sessionLocal.id;if(action==='qr'){try{if(!pilotActive())await enrollLocalPC(local,{skipIfAuthorized:true});}catch{/* Local enrollment is optional for requesting a server-authorized QR. */}if(mine!==generation||sessionLocal?.id!==local||destroyed)return;}const r=await rpc('wai_conexiones',{p_sucursal:local,p_accion:action,p_id:id});if(Array.isArray(r)){rows=r;connectionKnown=true;connectionReadError=false;}drawerStatus.textContent='Solicitud registrada. Esperando señal real.';}
  catch(e){drawerStatus.textContent=e.message;}
  finally{connectionBusy=false;if(drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
