@@ -10,6 +10,12 @@ test('markup, styles, authentication and business logic match original SHA-256 f
   const hashes = JSON.parse(read('tests/source-hashes.json'));
   for (const [path, hash] of Object.entries(hashes)) {
     let content = path === 'markup' ? JSON.parse(read('lib/stock/markup.json')) : read(path);
+    // Revertir solo los hooks revisados de navegación móvil y lecturas diferidas.
+    const economyHooks=JSON.parse(read('tests/mobile-back-economy-hooks.json'))[path]||[];
+    for(const {actual,original} of [...economyHooks].reverse()){
+      assert.equal(content.split(actual).length-1,1,'Hook de navegación y ahorro revisado');
+      content=content.replace(actual,()=>original);
+    }
     // Revertir solo las inserciones visuales auditadas del buscador local.
     const searchHooks=JSON.parse(read('tests/mi-gusto-product-search-hooks.json'))[path]||[];
     for(const {actual,original} of [...searchHooks].reverse()){

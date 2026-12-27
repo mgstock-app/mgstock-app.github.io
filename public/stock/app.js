@@ -506,8 +506,9 @@ function restoreConteoViewport(saved){
 function render(){
   window.GestLokSupport?.render();
   window.GestLokRoleSwitcher?.render();
-  if (!S.local){ renderedFormScope=''; renderHub(); return; }
+  if (!S.local){ stopSupplierHistory();renderedFormScope=''; renderHub(); return; }
   if (menuEmpresa() && S.view !== 'inicio') S.view = 'inicio';
+  syncSupplierHistory();
   if ($('#btn-ajustes')) $('#btn-ajustes').hidden = !!menuEmpresa();
   // Ingreso de mercadería conserva el flujo histórico exacto (remitos, destinos y tilde).
   // Este asistente ya mantiene su propio estado; no intervenir en sus decisiones.
@@ -1363,7 +1364,7 @@ V.proveedores = () => {
       '<div class="gl-prov-history-body">'+
       (Array.isArray(h.productos)?h.productos.map(x=>'<p>'+esc(x.nombre)+' · '+fmt(x.pedir)+' '+esc(x.unidad||'unidad')+'</p>').join(''):'')+
       (esTotal()?'<button class="btn sm" data-act="prov-history-pdf" data-id="'+esc(h.id)+'">Exportar este PDF</button>':'')+
-      '</div></details>').join(''):'<p class="note">No hay pedidos finalizados todavía.</p>')+
+      '</div></details>').join(''):supplierHistoryError?'<p class="note warn">No se pudo cargar el historial. Volvé a abrir Proveedores.</p>':!supplierHistoryReady?'<p class="note" role="status">Cargando historial de pedidos…</p>':'<p class="note">No hay pedidos finalizados todavía.</p>')+
     '</section>';
   const details=nombre?`<section id="prov-carpeta" class="gl-prov-workspace card pad">
     <div class="gl-prov-workspace-head">
@@ -2700,7 +2701,7 @@ function equipoRows(actions){
     return `<div class="eq-r ${fijo(e) ? 'creadora' : ''}"><span class="av">${esc((e.email || '?').charAt(0))}</span><div style="min-width:0"><div class="em">${esc(e.email)}</div>${info}</div>${acts}</div>`;
   }).join('');
 }
-let legacyRequests=[],registrationRequests=[],registrationRequestBusy=false;
+let legacyRequests=[],registrationRequests=[],registrationRequestBusy=false,registrationRequestAt=0;
 function combineRequests(){
   const newEmails=new Set(registrationRequests.map(x=>String(x.email).toLowerCase()));
   S.sol=[...legacyRequests.filter(x=>!newEmails.has(String(x.email).toLowerCase())),...registrationRequests]
@@ -2708,7 +2709,7 @@ function combineRequests(){
 }
 async function refreshRegistrationRequests(){
   if(!isCreadora()||!window.GestLokSupabase||registrationRequestBusy)return;
-  registrationRequestBusy=true;
+  registrationRequestBusy=true;registrationRequestAt=Date.now();
   try{
     const {data,error}=await window.GestLokSupabase.rpc('gestlok_creator_registration_requests');
     if(error)throw error;
@@ -4082,6 +4083,25 @@ function backup(){
 }
 
 /* ---------- Navegación y tema ---------- */
+let mobileBack=null;
+function installMobileBack(){
+  mobileBack=window.GestLokBack?.create({win:window,doc:document,
+    enabled:()=>window.matchMedia?.('(display-mode: standalone)')?.matches || navigator.standalone===true || /Android|iPhone|iPad/i.test(navigator.userAgent||''),
+    canArm:()=>!!(S.me&&S.booted&&S.db),context:()=>({local:S.local,view:S.view}),
+    back:prior=>{
+      if(S.stockLocalClosing||S.provBusy||S.ing?.busy||S.ing?.arch||S.hj?.busy){toast('Esperá a que termine de guardar.',true);return 'stay';}
+      const dialog=document.querySelector('#view dialog[open]');if(dialog){dialog.close();return 'stay';}
+      if(S.panel){
+        if([...document.querySelectorAll('#pn input, #pn select, #pn textarea')].some(el=>!el.disabled&&pwaFormDirty(el))&&!window.confirm('¿Volver sin guardar los cambios de este cuadro?'))return 'stay';
+        closePanel();return 'stay';
+      }
+      if($('#app')?.classList.contains('open')){$('#app').classList.remove('open');$('#scrim').hidden=true;return 'stay';}
+      if(S.local&&prior&&prior!==S.view){go(prior,true);return 'view';}
+      if(S.local&&S.view!=='inicio'){go('inicio',true);return 'view';}
+      if(S.local){mostrarHub();return 'hub';}
+      return window.confirm('¿Salir de GESTLOK?')?'exit':'stay';
+    },leave:()=>window.history.back()});
+}
 function go(v, silent){
   // Un enlace antiguo a «stock» no debe abrir Stock Sugerido oculto de Mi Gusto.
   if(v==='stock' && S.me?.tenant_id===MI_GUSTO_TENANT && S.loaded.h && hojaById('stock')?.oculta){
@@ -4093,6 +4113,7 @@ function go(v, silent){
   if (ctxKey(v) !== ctxKey(S.view)){ S.cat = ''; S.q = ''; S.filtro = 'todos'; S.cfiltro = 'todos'; }
   if(v === 'inicio') S.creatorBusiness=false;
   if(stockLocalAutoEligible() && withCtx(S.view,()=>fPend().length))void flushStockLocalAutoSave();
+  mobileBack?.record(S.view,v,S.local);
   S.view = v; if(v === 'chat') markChatRead(); $('#app').classList.remove('open'); $('#scrim').hidden = true;
   render();
   if(stockLocalAutoEligible() && withCtx(S.view,()=>fPend().length))scheduleStockLocalAutoSave(200);
@@ -4412,7 +4433,11 @@ function subscribeGlobal(){
     S.loaded.l = true; afterAccess(); onSnapRefresh();window.GestLokOwnerAreas?.refresh();window.GestLokOwnerAreas?.refreshAdmin();
   }, errLive);
   refreshRegistrationRequests();
-  setInterval(refreshRegistrationRequests,15000);
+  // Las solicitudes no requieren sondeo rápido mientras se opera un local.
+  setInterval(()=>{if(document.visibilityState!=='visible'||navigator.onLine===false)return;
+    if(S.local&&S.panel!=='share'&&Date.now()-registrationRequestAt<60000)return;
+    void refreshRegistrationRequests();
+  },15000);
   let previousCommerceMode = 'fisica';
   S.db.collection('configuracion_negocio').onSnapshot(snap => {
     const configId = window.GestLokCommerce?.configId();
@@ -4493,6 +4518,22 @@ function navAdmLocal(){
   return `<details class="snav-folder"${open ? ' open' : ''}><summary>${ic('gear')}<span class="nl">Administración de local</span>${ic('chev')}</summary><div class="snav-sub">${items}</div></details>`;
 }
 document.addEventListener('toggle', e => { if (e.target.matches?.('.snav-folder')) S.admLocalOpen = e.target.open; }, true);
+// Historial de proveedores puede incluir 200 pedidos completos. Solo se
+// descarga y mantiene al día dentro de esa sección, no durante Stock o Conteo.
+let supplierHistorySub=null,supplierHistoryLocal=null,supplierHistoryReady=false,supplierHistoryError=false;
+function stopSupplierHistory(){
+  if(supplierHistorySub)try{supplierHistorySub();}catch{}
+  supplierHistorySub=null;supplierHistoryLocal=null;supplierHistoryReady=false;supplierHistoryError=false;
+}
+function syncSupplierHistory(){
+  if(S.view!=='proveedores'||!S.local||!S.db){if(supplierHistoryLocal)stopSupplierHistory();return;}
+  if(supplierHistoryLocal===S.local)return;
+  stopSupplierHistory();const local=S.local;supplierHistoryLocal=local;
+  supplierHistorySub=C('proveedores_historial').orderBy('fecha','desc').limit(200).onSnapshot(snap=>{
+    if(S.local!==local||supplierHistoryLocal!==local||S.view!=='proveedores')return;
+    S.provHistorial=snap.docs.map(d=>({id:d.id,...d.data()}));supplierHistoryReady=true;supplierHistoryError=false;render();
+  },e=>{if(S.local===local&&supplierHistoryLocal===local){supplierHistoryError=true;errLive(e);render();}});
+}
 function subscribeLocal(){
   const loc = S.local, mine = fn => snap => { if (S.local === loc) fn(snap); };
   const push = u => { if (typeof u === 'function') S.unsubs.push(u); };
@@ -4535,10 +4576,6 @@ function subscribeLocal(){
     S.provInfo = snap.docs.map(d => ({id:d.id, ...d.data()}));
     if(S.view === 'proveedores') render();
   }), errLive));
-  push(C('proveedores_historial').orderBy('fecha','desc').limit(200).onSnapshot(mine(snap => {
-    S.provHistorial=snap.docs.map(d=>({id:d.id,...d.data()}));
-    if(S.view==='proveedores')render();
-  }),errLive));
   push(C('chat').orderBy('fecha', 'desc').limit(150).onSnapshot(mine(snap => {
     S.chat = snap.docs.map(d => ({id:d.id, ...d.data()}))
       .filter(chatRecent).sort((a,b) => (a.fecha || 0) - (b.fecha || 0));
@@ -4599,6 +4636,7 @@ function subscribeLocal(){
   }), errLive));
 }
 function cerrarLocal(){
+  stopSupplierHistory();
   if(stockLocalAutoEligible() && withCtx(S.view,()=>fPend().length))void flushStockLocalAutoSave();
   clearTimeout(stockLocalAutoTimer); stockLocalAutoTimer=null;
   saveDraft();
@@ -4614,6 +4652,7 @@ function abrirLocal(id){
   S.creatorBusiness=false;
   if (S.panel) closePanel();
   if (S.local !== id){
+    mobileBack?.reset();
     if (S.local) cerrarLocal();
     S.local = id;
     window.GestLokMunroDaily?.reset();
@@ -4637,6 +4676,7 @@ function abrirLocal(id){
   render(); window.scrollTo({top:0});
 }
 function mostrarHub(){
+  mobileBack?.reset();
   if (S.panel) closePanel();
   if (S.local) cerrarLocal();
   $('#app').classList.remove('open'); $('#scrim').hidden = true;
@@ -4677,6 +4717,7 @@ function pwaFormDirty(el){
 function start(){
   S.loadStartedAt = Date.now();
   setTimeout(() => { if (!S.booted || (S.db && (!S.loaded.e || !S.loaded.l))) renderHub(); }, 12500);
+  installMobileBack();
   applySkin(); render(); renderInstall(); boot();
   window.GestLokPWAUpdate?.attach(() => !!(
     S.panel || S.provBusy || S.ing?.busy || S.ing?.arch || S.queued || S.editing ||
