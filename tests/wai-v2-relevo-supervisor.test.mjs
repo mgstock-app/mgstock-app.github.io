@@ -19,7 +19,7 @@ const wait=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=
 test('two fictitious stores, actual v2 engine and SQL contract: PC → central → PC, one titular and one batch',async()=>{
  const db=new PGlite();const supervisors=[];
  let mono=0,wall=Date.now();
- const rawSockets=[],sent=[],rpc=[],batchLog=[],jobs=new Map(),received=new Set();
+ const rawSockets=[],sent=[],rpc=[],verified=[],batchLog=[],jobs=new Map(),received=new Set();
  const now=()=>wall,advance=ms=>{mono+=ms;wall+=ms;};
  const valid=async(scope)=>(await db.query('select '+schema+'.wai_v2_relevo_vigente($1,$2,$3,$4,$5) as v',[scope.sucursal,scope.linea,scope.equipo,scope.instancia,scope.generacion])).rows[0].v;
  const coordinate=async requests=>{
@@ -33,7 +33,7 @@ test('two fictitious stores, actual v2 engine and SQL contract: PC → central �
   const {assignment:a,scope}=args;
   const jid=a.tester.slice(1)+'@s.whatsapp.net';
   const grant={id:'grant-'+a.sucursal,tester:a.tester,creado_at:new Date(wall-120000).toISOString(),vence_at:new Date(wall+3600000).toISOString()};
-  return createRelevoMotor({...args,wall:now,closeTimeoutMs:1000,
+  return createRelevoMotor({...args,wall:now,closeTimeoutMs:1000,report:stage=>{if(stage==='senal_verificada')verified.push(scope.generacion);},
    authFactory:async()=>({state:{creds:{registered:true,me:{id:a.number.slice(1)+'@s.whatsapp.net'}}},saveCreds:async()=>{},flush:async()=>{},close:async()=>{}}),
    openSocket:async()=>{
     // No test connector opens a real socket.
@@ -76,8 +76,7 @@ test('two fictitious stores, actual v2 engine and SQL contract: PC → central �
  const current=(s,e)=>rawSockets.findLast(x=>x.scope.sucursal===s&&x.scope.equipo===e&&!x.ws.isClosed);
  const open=async(s,e)=>{
   const x=current(s,e);assert.ok(x);x.ev.emit('connection.update',{connection:'open'});
-  await wait(()=>rpc.some(([s1,e1,op])=>s1===s&&e1===e&&op==='signal'));
-  await new Promise(r=>setTimeout(r,30));return x;
+  await wait(()=>verified.includes(x.scope.generacion));return x;
  };
  const greet=(raw,a,key)=>raw.ev.emit('messages.upsert',{type:'notify',messages:[{key:{remoteJid:a.tester.slice(1)+'@s.whatsapp.net',id:key,fromMe:false},message:{conversation:'Hola'},messageTimestamp:Math.floor(wall/1000)}]});
  const start=(role,assignments)=>{
