@@ -6,13 +6,22 @@ const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const permitted=new Set(['gestlok_chat_wai_piloto_motor','gestlok_chat_wai_admitir_entrada','gestlok_chat_wai_aviso_humano']);
 const actions=new Set(['control','recibir','recibir_salida','tomar','resultado','entrega','alerta']);
 const numberFrom=id=>{const m=/^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(id||'');return m?'+'+m[1]:null;};
-export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,auth,menuImage,newMessageId=()=>null,now=Date.now,deadline,report=()=>{},workerFactory=multiPilotTransport}){
+export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,auth,menuImage,allowedTester=null,onQr=()=>{},newMessageId=()=>null,now=Date.now,deadline,report=()=>{},workerFactory=multiPilotTransport}){
+ if(allowedTester!==null&&(!phoneKey(allowedTester)||phoneKey(allowedTester)===phoneKey(number)))throw Error('Contacto de ensayo inválido');
  if(!uuid.test(lineId)||!phoneKey(number)||!Number.isFinite(deadline)||deadline<=now()||deadline-now()>300000)throw Error('Ventana de QA inválida');
  let socket=null,worker=null,granted=false,revision=null,ready=false,dispatchReady=false,connected=false,ended=false,busy=null,closing=null,qr=null,qrAt=0,retry=false,scheduled=false,queue=[],draining=null,retryAt=0,attempts=0,epoch=0,disconnecting=null;
+ const grantIds=new Set();
+ const testerPhone=allowedTester===null?null:phoneKey(allowedTester);
+ const jidPhone=jid=>phoneKey(numberFrom(jid));
  const active=()=>!ended&&granted&&connected&&ready&&!!socket&&socket.ws?.isOpen===true&&now()<deadline;
  function note(stage){report(stage);}
  const restricted=(name,args)=>{
   if(!active()||!permitted.has(name)||name==='gestlok_chat_wai_piloto_motor'&&!actions.has(args?.p_accion)||args?.p_revision!==revision)return Promise.resolve(null);
+  if(testerPhone){
+   if(args?.p_jid&&jidPhone(args.p_jid)!==testerPhone&&name!=='gestlok_chat_wai_piloto_motor')return Promise.resolve(null);
+   if(name==='gestlok_chat_wai_piloto_motor'&&!grantIds.has(args.p_piloto))return Promise.resolve(null);
+   if(name==='gestlok_chat_wai_admitir_entrada')return Promise.resolve(rpc(name,args)).then(g=>{if(phoneKey(g?.tester)!==testerPhone||typeof g.id!=='string')return null;grantIds.add(g.id);return g;});
+  }
   return rpc(name,args);
  };
  function drain(){
@@ -32,7 +41,7 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
  function soon(){if(ended)return;retry=true;if(busy||scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;if(retry&&!ended)void tick();});}
  function disconnect(){
   if(disconnecting)return disconnecting;
-  granted=false;ready=false;dispatchReady=false;connected=false;qr=null;queue=[];epoch++;
+  granted=false;ready=false;dispatchReady=false;connected=false;qr=null;queue=[];grantIds.clear();epoch++;
   const old=socket;socket=null;const w=worker;worker=null;w?.reset();
   if(old){try{old.end(undefined);}catch{}}
   disconnecting=auth.flush().finally(()=>{disconnecting=null;});return disconnecting;
@@ -49,7 +58,7 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
   current.ev.on('messages.update',e=>{if(valid()&&active())void worker.receipt(e).catch(()=>note('recibo_error'));});
   current.ev.on('connection.update',update=>{
    if(!valid())return;
-   if(update.qr&&typeof update.qr==='string'&&update.qr.length<=2048){qr=update.qr;qrAt=now();note('qr_nuevo');soon();}
+   if(update.qr&&typeof update.qr==='string'&&update.qr.length<=2048){qr=update.qr;qrAt=now();note('qr_nuevo');onQr(qr);soon();}
    if(update.connection==='open'){
     if(phoneKey(numberFrom(current.user?.id??auth.state.creds.me?.id))!==phoneKey(number)){note('numero_incorrecto');void stop();return;}
     qr=null;connected=true;note('socket_abierto');soon();
@@ -90,7 +99,9 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
   // Auth is purely local. Verify the server snapshot before releasing any buffered input.
   if(!s.piloto||!Array.isArray(s.piloto.ensayos)){note('recepcion_denegada');void stop();return;}
   ready=true;
-  const applied=await worker.tick(revision,s.piloto);
+  const snapshot=testerPhone?{...s.piloto,ensayos:s.piloto.ensayos.filter(g=>phoneKey(g?.tester)===testerPhone)}:s.piloto;
+  if(testerPhone)for(const g of snapshot.ensayos)if(typeof g.id==='string')grantIds.add(g.id);
+  const applied=await worker.tick(revision,snapshot);
   if(!applied||ended||socket!==current){note('recepcion_denegada');void stop();return;}
   dispatchReady=true;note('senal_verificada');
   // Baileys can buffer initial incoming upserts; release only after authorization.

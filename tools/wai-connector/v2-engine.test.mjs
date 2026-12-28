@@ -32,14 +32,14 @@ test('new auth uses encrypted local data, restores Baileys key types, rejects an
 const line='11111111-1111-4111-8111-111111111111',rev='22222222-2222-4222-8222-222222222222';
 const number='+12025550111',client='+12025550112',jid=client.slice(1)+'@s.whatsapp.net';
 const settle=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setImmediate(r));}assert.fail('QA state not reached');};
-function harness({branch='munro',allow=true,extra=false}={}){
+function harness({branch='munro',allow=true,extra=false,onlyTester=false}={}){
  let now=Date.now(),granted=allow,wrong=extra,verified=true,reception=true,closed=0,openCount=0,authCalls=0;
  const start=now,calls=[],sent=[],received=[],events=[],jobs=[],seen=new Set(),receipts=[],stages=[];
  const grant={id:'synthetic-contact',tester:client,creado_at:new Date(start-120000).toISOString(),vence_at:new Date(start+3600000).toISOString()};
  const auth={state:{creds:{}},saveCreds:async()=>{authCalls++;},flush:async()=>{},close:async()=>{}};
  const make=()=>{const ev=makeEventBuffer({trace(){},debug(){},warn(){}});events.push(ev);openCount++;return {ev,user:{id:number.slice(1)+'@s.whatsapp.net'},ws:{isOpen:true},query:async()=>verified?{tag:'iq',attrs:{type:'result'}}:null,end(){this.ws.isOpen=false;ev.destroy();closed++;},sendMessage:async(j,content)=>{sent.push([j,content.text]);return {key:{id:'wa'+sent.length}};}}};
  const link='https://gestlok.com.ar/chat/?s=mi-gusto-'+branch,order='https://tepido.com.ar/pedir?a=Mi-Gusto-'+(branch==='munro'?'Munro':'Don-Torcuato')+'&qr=X';
- const engine=createFreshEngine({lineId:line,number,deadline:start+300000,now:()=>now,auth,report:s=>stages.push(s),openSocket:async()=>make(),
+ const engine=createFreshEngine({lineId:line,number,allowedTester:onlyTester?client:null,deadline:start+300000,now:()=>now,auth,report:s=>stages.push(s),openSocket:async()=>make(),
  lease:async()=>{calls.push('lease');return granted?{ok:true,sessions:[{id:line,number},...(wrong?[{id:'other',number}]:[])]}:null;},
  signal:async args=>{calls.push('signal');assert.notEqual(args.p_qr,'secret-never-logged');return {habilitada:true,numero:number,revision:rev,piloto:args.p_estado==='conectado'?{ensayos:jobs.length?[grant]:[],recepcion_entrante:reception,hora_servidor:new Date(now).toISOString()}:null};},
  rpc:async(name,a)=>{
@@ -110,4 +110,14 @@ test('multiple key batches stay local and durable without remote operations',asy
   const restored=await b.state.keys.get('session',Array.from({length:87},(_,i)=>'k'+i));
   assert.equal(Object.keys(restored).length,87);assert.equal(restored.k86.toString(),'synthetic-86');await b.close();
  }finally{await rm(path,{recursive:true,force:true});}
+});
+
+test('restricted live pilot admits only prior test contact; no customer RPC',async()=>{
+ const h=harness({onlyTester:true});try{
+  await h.engine.tick();h.events[0].emit('connection.update',{connection:'open'});await settle(()=>h.stages.includes('senal_verificada'));await settle(()=>h.engine.idle());
+  const before=h.calls.length;
+  h.events[0].emit('messages.upsert',{type:'notify',messages:[h.message('unrelated','Hola',Date.now(),{remoteJid:'12025550199@s.whatsapp.net',fromMe:false})]});
+  await settle(()=>h.engine.idle());assert.equal(h.calls.length,before);assert.equal(h.sent.length,0);
+  h.events[0].emit('messages.upsert',{type:'notify',messages:[h.message('test')]});await settle(()=>h.sent.length===1);assert.equal(h.sent[0][1],h.link);
+ }finally{await h.engine.stop();}
 });
