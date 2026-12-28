@@ -35,7 +35,7 @@ d5abd3b8847851b2babbdc7a9d06c6cbcdca540df959fb2207dac7cbac7c12a5 poll-store.mjs
 CHECKSUMS
 ln -s "$deps" "$tmp/node_modules"
 node --check "$tmp/v2-munro-pilot.mjs"
-node -e 'import(require("node:url").pathToFileURL(process.argv[1])).then(()=>console.log("Código verificado.")).catch(()=>process.exit(1))' "$tmp/v2-munro-pilot.mjs"
+node -e 'const target=process.argv[1]; process.argv[1]=""; import(require("node:url").pathToFileURL(target)).then(()=>console.log("Código verificado.")).catch(()=>process.exit(1))' "$tmp/v2-munro-pilot.mjs"
 if [[ -e "$dest" ]]; then echo "Ya existe este ensayo; no se sobrescribió. Avisá a Dot."; exit 1; fi
 mv -- "$tmp" "$dest"
 trap - EXIT
