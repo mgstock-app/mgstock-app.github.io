@@ -33,6 +33,7 @@ const requestedDiagnostic=params.get('diagnostico')==='1';
 let diagnosticEnd=0,diagnosticStateAttempted=false;
 function diagnosticWindowActive(now=Date.now()){return Number.isFinite(diagnosticEnd)&&diagnosticEnd>now&&diagnosticEnd-now<=900000;}
 const panelDiagnostic=(globalPause||['localhost','127.0.0.1','[::1]'].includes(location.hostname))&&!trialPanel&&!hostSlug&&!direct&&!params.has('aprobar_qr')&&window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro===true&&!pilot&&slug==='mi-gusto-munro'&&requestedDiagnostic;
+const settingsDiagnostic=panelDiagnostic&&params.get('caja')==='3';
 if(panelDiagnostic)document.documentElement.dataset.waiReadOnly='true';
 if(requestedDiagnostic&&!panelDiagnostic){access('Diagnóstico WAI cerrado','No hay una ventana autorizada y vigente para este local.',node('a',{href:'/'},'Volver a GESTLOK'));return;}
 const pilotSlugs=Array.isArray(pilot?.locales)?pilot.locales.filter(s=>['mi-gusto-munro','mi-gusto-torcuato'].includes(s)):['mi-gusto-munro','mi-gusto-torcuato'];
@@ -76,11 +77,17 @@ try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.u
 catch{monitorWai('web_start_failed');access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
 async function rpc(name,args={},signal=null){
  if(panelDiagnostic){
-   const readState=name==='wai_panel_lectura_estado'&&!diagnosticStateAttempted&&!diagnosticEnd&&Object.keys(args).length===0;
-   const readHistory=name==='wai_historial_munro_lectura'&&!!sessionLocal&&args.p_sucursal===sessionLocal.id;
+   const readState=name===(settingsDiagnostic?'wai_panel_ajustes_estado':'wai_panel_lectura_estado')&&!diagnosticStateAttempted&&!diagnosticEnd&&Object.keys(args).length===0;
+   const readHistory=!settingsDiagnostic&&name==='wai_historial_munro_lectura'&&!!sessionLocal&&args.p_sucursal===sessionLocal.id;
+   const readSettings=settingsDiagnostic&&!!sessionLocal&&args.p_sucursal===sessionLocal.id&&['wai_canal_config','wai_publicidad_config','wai_panel_ajustes_links'].includes(name)&&['obtener','guardar'].includes(args.p_accion||'obtener')&&(name!=='wai_panel_ajustes_links'||!args.p_accion);
    if(readState)diagnosticStateAttempted=true;
-   else if(!readHistory)throw Error('Diagnóstico sin sincronización: sólo lectura');
+   else if(!readHistory&&!readSettings)throw Error('Diagnóstico sin sincronización: función no autorizada');
    else if(!diagnosticWindowActive()){endPanelDiagnostic();throw Error('Ventana de diagnóstico vencida');}
+   if(readSettings){
+    const seccion=name==='wai_canal_config'?'canal':name==='wai_publicidad_config'?'publicidad':'enlaces';
+    args={p_seccion:seccion,p_accion:args.p_accion||'obtener',...(args.p_accion==='guardar'?{p_texto:seccion==='canal'?args.p_plantilla:args.p_texto,p_url:seccion==='canal'?args.p_url:null,p_modo:seccion==='publicidad'?args.p_modo:null}:{})};
+    name='wai_panel_ajustes_munro';
+   }
   }else if(globalPause&&!pilotActive())throw Error('Piloto WAI finalizado');
  const started=Date.now();let r;
  try{const request=sb.rpc('gestlok_chat_'+name,args);r=await (signal&&typeof request.abortSignal==='function'?request.abortSignal(signal):request);}catch(e){if(!signal?.aborted)monitorWai('web_control_unavailable');throw e;}
@@ -129,7 +136,7 @@ async function init(){
   if(panelDiagnostic){
    // Una consulta de autorización, exclusivamente al abrir esta ruta. El servidor impone identidad, local, pausa y vencimiento.
    const started=Date.now();
-   const state=await rpc('wai_panel_lectura_estado');
+   const state=await rpc(settingsDiagnostic?'wai_panel_ajustes_estado':'wai_panel_lectura_estado');
    if(mine!==generation||destroyed)return;
    const remaining=Number(state?.restante_ms);
    if(!Number.isSafeInteger(remaining)||remaining<=0||remaining>900000||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i).test(state?.sucursal_id||'')){endPanelDiagnostic();return;}
@@ -137,9 +144,10 @@ async function init(){
    if(!diagnosticWindowActive()){endPanelDiagnostic();return;}
    sessionLocal={id:state.sucursal_id,slug:'mi-gusto-munro',nombre:'Munro',empresa:'Mi Gusto',nivel:'ver',edicion_local:false};
    portal={administradora:false,locales:[sessionLocal],piloto_disponible:false};
-   lastInboxChange=Date.now();renderShell();
+   lastInboxChange=Date.now();
+   if(settingsDiagnostic)renderDiagnosticSettings();else renderShell();
    diagnosticExpiryTimer=setTimeout(endPanelDiagnostic,Math.max(0,diagnosticEnd-Date.now()));
-   void refreshDiagnosticHistory();return;
+   if(!settingsDiagnostic)void refreshDiagnosticHistory();return;
   }
   // QA U2: si entró con Google y esa identidad no está vinculada, se lo explica en lugar de dejarlo trabado.
   const viaGoogle=data.user.app_metadata?.provider==='google'&&!(data.user.identities||[]).some(i=>i.provider==='email');
@@ -566,6 +574,24 @@ function confirmInPanel(message,{title='Confirmar acción',accept='Confirmar',da
 }
 async function confirmLogout(){
  if(await confirmInPanel('Dejarás de recibir los avisos de este panel.',{title:'¿Querés cerrar sesión?',accept:'Cerrar sesión',danger:true}))await logout();
+}
+function renderDiagnosticSettings(){
+ document.title='Mi Gusto · Munro · WAI Ajustes';
+ drawerKind='config';
+ const body=node('div',{class:'wai-settings'}),nav=node('div',{class:'actions'}),title=node('h1',{},'Caja 3 · Ajustes manuales');
+ const showLinks=async host=>{
+  host.replaceChildren(node('p',{class:'hint'},'Consultando enlaces…'));
+  try{
+   const data=await rpc('wai_panel_ajustes_links',{p_sucursal:sessionLocal.id});
+   if(!host.isConnected||destroyed)return;
+   const field=(name,value)=>node('label',{},name,node('input',{type:'text',readonly:true,value:value||'No configurado'}));
+   host.replaceChildren(node('h2',{},'Enlaces del local'),field('Tienda online',data.pedido),field('WAI Web',data.web),node('p',{class:'hint'},'Lectura del enlace actual. No se abre ninguna página externa.'));
+  }catch(e){if(host.isConnected&&!destroyed)host.replaceChildren(node('p',{class:'error'},'No se pudo consultar.')); }
+ };
+ const select=(label,render)=>button(label,()=>{if(!diagnosticWindowActive()){endPanelDiagnostic();return;}const host=node('div',{class:'wai-tab-pad'});body.replaceChildren(host);render(host);},'btn');
+ nav.append(select('Publicidad',renderPublicidadSettings),select('Canal',renderCanalSettings),select('Enlaces',showLinks));
+ body.append(node('p',{class:'hint'},'Elegí una sección para consultar su configuración. No se carga nada de forma automática.'));
+ root.replaceChildren(node('section',{class:'access',style:'max-width:780px'},brand('Mi Gusto · Munro'),title,node('p',{role:'status'},'WhatsApp suspendido · Sin sincronización · Las imágenes se conservan sin descargarse'),nav,body,node('a',{href:'/wai/?local=mi-gusto-munro'},'Volver al panel visual')));
 }
 function renderShell(){
  resetOrderAlerts();
@@ -2263,6 +2289,7 @@ async function renderWaiExclusions(host){
 }
 // Only the same-local public image bucket is writable; no arbitrary URL is fetched.
 function waiPhotoField(local,initial,alive,publicidad=false,permitirQuitar=true){
+ if(settingsDiagnostic)return {view:node('div',{class:'wai-setting-card'},node('p',{class:'hint'},initial?'Imagen guardada. Se conserva sin descargarla.':'Sin imagen guardada.')),value:()=>initial||'',busy:()=>false};
  let url=initial||'',uploading=false;
  const photo=node('img',{alt:'Vista previa de la foto',style:'max-width:100%;max-height:220px;object-fit:contain;border-radius:8px',hidden:!url});
  const file=node('input',{type:'file',accept:'image/jpeg,image/png,image/webp','aria-label':'Elegir foto'});
