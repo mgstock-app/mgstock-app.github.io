@@ -33,6 +33,9 @@ begin
  from gestlok_chat_private.wai_central_lineas() a
  left join gestlok_chat_private.wai_sesiones w on w.habilitacion_id=a.id
  where a.sucursal=p_sucursal;
+ -- During the guarded pilot a local without an eligible line must stop before
+ -- any history/metadata scan. Classic commercial panel is unchanged.
+ if conexion='[]'::jsonb then return jsonb_build_object('piloto_pausado',true,'conexion',conexion);end if;
  if p_solo_senal is true then return jsonb_build_object('conexion',conexion,'solo_senal',true);end if;
  if p_solo_senal is null or p_vista is null or p_vista not in ('activas','archivadas','sin_leer','urgentes')
  or p_limite is null or p_limite not between 1 and 30 or length(termino)>120
