@@ -39,6 +39,28 @@ const pilotSlugs=Array.isArray(pilot?.locales)?pilot.locales.filter(s=>['mi-gust
 const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
 const validPilotWindow=Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000;
 const pilotActive=()=>globalPause&&!pilotClosed&&!trialPanel&&validPilotWindow&&Date.now()>=pilotStart&&Date.now()<pilotEnd;
+// Caja 1: interfaz visual sin datos ni cliente Supabase. La pausa del motor sigue intacta.
+const visualQa=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&params.get('vista_visual')==='1'&&window.GESTLOK_CHAT_CONFIG?.serviciosPausados===true;
+const visualPanel=(globalPause||visualQa)&&!panelDiagnostic&&!requestedDiagnostic&&!pilotActive()&&!trialPanel&&!hostSlug&&!direct&&(!slug||slug==='mi-gusto-munro')&&!params.has('aprobar_qr');
+if(visualPanel){
+ document.documentElement.dataset.waiVisualPreview='true';
+ document.title='Mi Gusto · Munro · GESTLOK WAI';
+ const disabled=(text,cls='toolbar-btn',label)=>node('button',{type:'button',disabled:true,class:cls,'aria-label':label},text);
+ const example=(initial,name,summary,active=false)=>node('button',{type:'button',class:'chat-row',disabled:true,'aria-current':active?'true':null},node('span',{class:'avatar'},initial),node('span',{class:'preview'},node('strong',{},name),node('small',{},summary)));
+ root.replaceChildren(node('main',{class:'shell wai-visual-shell','data-caja':'1'},
+  node('header',{class:'topbar'},brand('Mi Gusto · Munro'),node('div',{class:'top-actions'},
+   disabled('Conexiones'),disabled('🔔 Activar avisos'),disabled('📱 Vincular','toolbar-btn','Vincular WhatsApp'),disabled('Listado de pedidos'),disabled('⚙ Ajustes','toolbar-btn','Configuración del local'),disabled('Salir'))),
+  node('div',{class:'notice',role:'status'},node('strong',{},'Caja 1 · Vista visual'),node('span',{},'WhatsApp desconectado · Sin datos reales · Funciones desactivadas')),
+  node('div',{class:'workspace'},
+   node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones'),disabled('+ Nuevo chat','btn primary','Nuevo chat'),node('input',{class:'search',type:'search',disabled:true,placeholder:'Buscar conversación','aria-label':'Buscar conversación'}),disabled('Archivadas','btn wai-archived-toggle')),
+    node('div',{class:'chat-list','aria-label':'Conversaciones de ejemplo'},example('E1','Ejemplo 1','Vista de conversación',true),example('E2','Ejemplo 2','Vista de conversación'))),
+   node('section',{class:'chat','aria-label':'Conversación de ejemplo'},
+    node('div',{class:'chat-head'},node('span',{class:'avatar'},'E1'),node('div',{},node('strong',{},'Ejemplo 1'),node('small',{},'Demostración visual · Sin mensajes reales'))),
+    node('div',{class:'thread'},node('div',{class:'bubble'},'Ejemplo de mensaje entrante'),node('div',{class:'bubble out'},'Ejemplo de respuesta')),
+    node('div',{class:'wai-visual-actions'},disabled('Aviso Retira','btn'),disabled('Publicidad','btn'),disabled('Enviar canal','btn'),disabled('Atención humana','btn')),
+    node('div',{class:'compose'},node('textarea',{rows:'1',disabled:true,placeholder:'Escribí un mensaje','aria-label':'Escribí un mensaje'}),disabled('Enviar','btn primary'))))));
+ return;
+}
 if(globalPause&&!panelDiagnostic&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
  if(!trialPanel&&validPilotWindow&&(!slug||pilotSlugs.includes(slug))&&pilotStart>Date.now()&&pilotStart-Date.now()<=86400000){
   setTimeout(()=>location.reload(),Math.max(0,pilotStart-Date.now()));
