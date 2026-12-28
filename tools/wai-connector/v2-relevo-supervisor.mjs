@@ -3,10 +3,10 @@
 import {createLeaseFence} from './v2-lease-fence.mjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const scopeOf=a=>({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia});
-export function createRelevoSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval}){
+export function createRelevoSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000}){
  if(!['central','pc'].includes(role)||!Array.isArray(assignments)||assignments.length<1||assignments.length>30||
  (role==='pc'&&assignments.length!==1)||typeof coordinate!=='function'||typeof createMotor!=='function'||
- !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>300000)throw Error('Supervisor QA inválido');
+ !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>300000||!Number.isSafeInteger(renewMarginMs)||renewMarginMs<12000||renewMarginMs>20000)throw Error('Supervisor QA inválido');
  if(new Set(assignments.map(a=>a.sucursal)).size!==assignments.length||new Set(assignments.map(a=>a.linea)).size!==assignments.length||
  assignments.some(a=>!Object.values(scopeOf(a)).every(v=>uuid.test(v||''))||!a.number||!a.tester))throw Error('Asignación QA inválida');
  const slots=new Map(assignments.map(a=>[a.sucursal,{a:Object.freeze({...a}),fence:null,motor:null,starting:null,closing:null,generacion:null,due:mono(),blocked:false,errors:0}]));
@@ -97,11 +97,12 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
    const owned=!!s.generacion;
    if(!s.fence.accept(ticket,response)){
     if(owned){
-     const rel=await stopSlot(s,response?.estado==='ceder'?'ceder':'control denegado');
-     if(rel&&response?.estado==='ceder')releases.push(rel);
+     const permanent=response?.estado==='deshabilitado'||s.motor?.permanentFailure?.()===true;
+     const rel=await stopSlot(s,response?.estado==='ceder'?'ceder':'control denegado',{permanent});
+     if(rel&&['ceder','cerrar'].includes(response?.estado))releases.push(rel);
     }else if(s.fence.closed()){
      // No socket was ever opened; discard the failed guard, retry conservatively.
-     await stopSlot(s,'autorización denegada');
+     await stopSlot(s,'autorización denegada',{permanent:response?.estado==='deshabilitado'});
     }
     if(response?.estado==='espera'||response?.estado==='ceder')retry(s,response.retry_ms??25000);else backoff(s);
     continue;
@@ -135,7 +136,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
     continue;
    }
    // QA only: keep enough local margin for sends; a production batch must combine lease+signal.
-   retry(s,Math.min(response.retry_ms??25000,s.fence.remainingMs()-12000));
+   retry(s,Math.min(response.retry_ms??25000,s.fence.remainingMs()-renewMarginMs));
   }
   await releaseBatch(releases);
  }
