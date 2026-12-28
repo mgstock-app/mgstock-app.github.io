@@ -1,7 +1,7 @@
 /* Real browser + real vendored Supabase SDK; every backend request intercepted. */
 describe('WAI Munro · panel diagnóstico de solo lectura',()=>{
  const route='/wai/panel-lectura/';
- const config={waiPanelLecturaMunro:true,url:'http://127.0.0.1:3100/mock-sb',key:'public-key-ficticia'};
+ const config={waiPanelLecturaMunro:true,waiPanelLecturaMunroDesde:new Date(Date.now()-1000).toISOString(),waiPanelLecturaMunroHasta:new Date(Date.now()+600000).toISOString(),url:'http://127.0.0.1:3100/mock-sb',key:'public-key-ficticia'};
  const user={id:'00000000-0000-0000-0000-000000000099',aud:'authenticated',role:'authenticated',email:'usuario@example.com',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:'email'},user_metadata:{}};
  const token=exp=>[btoa(JSON.stringify({alg:'HS256',typ:'JWT'})),btoa(JSON.stringify({sub:user.id,exp,role:'authenticated'})),'eA'].join('.');
  function configMock(enabled){
@@ -42,5 +42,6 @@ describe('WAI Munro · panel diagnóstico de solo lectura',()=>{
   cy.then(()=>expect(calls.length).to.equal(n));
   cy.contains('button','Ver 25 mensajes anteriores').click();cy.get('li').should('have.length',50);
   cy.then(()=>expect(calls.length).to.equal(n+1));
+  cy.tick(301000);cy.contains('Diagnóstico cerrado. WhatsApp continúa suspendido.').should('be.visible');cy.then(()=>expect(calls.length).to.equal(n+1));
  });
 });
