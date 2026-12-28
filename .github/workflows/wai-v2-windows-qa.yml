@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'tools/wai-connector/windows/v2-*'
+      - 'tools/wai-connector/v2-*'
+      - 'tools/wai-connector/menu-media.mjs'
+      - 'tools/wai-connector/PREPARAR-WAI-V2-PILOTO.sh'
       - 'tools/wai-connector/windows/V2-LEEME.txt'
       - '.github/workflows/wai-v2-windows-qa.yml'
 permissions:
