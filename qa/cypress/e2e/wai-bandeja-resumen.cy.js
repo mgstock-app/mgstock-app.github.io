@@ -13,12 +13,14 @@ window.supabase={createClient(){return {auth:{getUser:async()=>({data:{user:{id:
  if(name==='gestlok_chat_wai_conexiones')return{data:[{id:'linea',estado:'conectado',habilitada:true,reception_prueba:true,wa_verificada_at:'2026-12-28'}]};
  if(name==='gestlok_chat_wai_bandeja_resumen'){
   if(window.resumenError)return{error:{message:'Sin conexión'},status:503};
+  const conexion=[{id:'linea',estado:'conectado',habilitada:true,recepcion_prueba:true,vigencia_ms:29000,wa_verificada_at:'2026-12-28'}];
+  if(args.p_solo_senal)return{data:{conexion,solo_senal:true}};
   let all=rows.filter(c=>args.p_vista==='archivadas'?c.visibilidad==='archivada':!c.visibilidad&&(args.p_vista!=='sin_leer'||c.sin_leer>0)&&(args.p_vista!=='urgentes'||c.atencion_pendiente));
   if(args.p_busqueda)all=all.filter(c=>c.alias.toLowerCase().includes(args.p_busqueda.toLowerCase())||c.cliente.includes(args.p_busqueda));
   const p=args.p_cursor?25:0;const page=all.slice(p,p+25);
   const etag='etag-'+args.p_vista+'-'+args.p_busqueda+'-'+p+'-'+window.resumenChanged+'-'+args.p_hilo_activo;
   const cursor=all.length>p+25?{hilo:page.at(-1).id,fecha:'2026-12-28',prioridad:0}:null;
-  const main={etag,snapshot:'2026-12-28',revision_orden:'hash',siguiente:cursor};
+  const main={etag,snapshot:'2026-12-28',revision_orden:'hash',siguiente:cursor,conexion};
   if(args.p_etag===etag)return{data:{...main,sin_cambios:true}};
   return {data:{...main,sin_cambios:false,chats:page,total_vista:all.length,sin_leer_pagina:page.reduce((t,c)=>t+c.sin_leer,0),sin_leer_pagina_mas:false,archivadas:1,modo_ligero:window.mockLite,listado_pedidos_habilitado:!window.mockLite,urgencias:{reclamos:0,pedidos:0,humanos:1},incidencias:{total:0},seleccion:args.p_hilo_activo?{hilo:args.p_hilo_activo,ultimo_id:args.p_hilo_activo==='c0'&&window.resumenChanged?'nuevo':'m'+args.p_hilo_activo}:null}};
  }
@@ -36,6 +38,19 @@ const open=(width=1280)=>{
 };
 const calls=()=>cy.window().its('resumenCalls');
 describe('WAI · bandeja resumida opt-in',()=>{
+ it('observador visible combina señal y resumen; oculto no consulta ni abre QR',()=>{
+  cy.clock(Date.now(),['Date','setTimeout','clearTimeout','setInterval','clearInterval']);
+  open();
+  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_bandeja_resumen')).to.have.length(1));
+  cy.tick(30500);
+  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_bandeja_resumen')).to.have.length(2));
+  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_conexiones')).to.have.length(0));
+  cy.document().then(doc=>Object.defineProperty(doc,'hidden',{configurable:true,get:()=>true}));
+  cy.tick(120000);
+  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_bandeja_resumen')).to.have.length(2));
+  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_conexiones')).to.have.length(0));
+ });
+
  it('páginas, urgencia global, archivo y búsqueda global; nunca pide historial de todos',()=>{
   open();
   cy.contains('Página 1 · 25 de 30 conversaciones').should('be.visible');
@@ -58,7 +73,7 @@ describe('WAI · bandeja resumida opt-in',()=>{
   cy.get('.chat-row').should('have.length',1).and('contain','Cliente lejano');
   cy.contains('button','Buscar también en mensajes').click();
   calls().should(c=>expect(c.some(([n,a])=>n==='gestlok_chat_wai_bandeja_resumen'&&a.p_buscar_mensajes===true)).to.equal(true));
-  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_bandeja')).to.have.length(0));
+  calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_bandeja'||n==='gestlok_chat_wai_conexiones')).to.have.length(0));
  });
  it('hilo seleccionado, refresco incremental y fallo sin fallback',()=>{
   open();
@@ -75,6 +90,6 @@ describe('WAI · bandeja resumida opt-in',()=>{
   cy.contains('button','Actualizar bandeja').click();
   cy.contains('No se pudo actualizar. Datos anteriores').should('be.visible');
   cy.get('.chat-row').should('have.length',25);
-  calls().should(c=>expect(c.filter(([n,a])=>n==='gestlok_chat_wai_bandeja'&&!a.p_accion)).to.have.length(0));
+  calls().should(c=>expect(c.filter(([n,a])=>n==='gestlok_chat_wai_conexiones'||n==='gestlok_chat_wai_bandeja'&&!a.p_accion)).to.have.length(0));
  });
 });
