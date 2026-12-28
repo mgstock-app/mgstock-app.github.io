@@ -26,7 +26,7 @@ create or replace function gestlok_chat_private.wai_piloto_ambito_contacto(p_id 
 returns boolean language sql stable set search_path='' as $$
  select exists(select 1 from gestlok_chat_private.wai_piloto_ambito_v2 a where a.id
  and a.habilitacion_id=p_id and a.desde<=statement_timestamp() and a.hasta>statement_timestamp()
- and p_fecha>=date_trunc('second',a.desde)
+ and p_fecha>=date_trunc('second',a.desde) and p_fecha<a.hasta
  and a.tester_hash=encode(sha256(convert_to(gestlok_chat_private.whatsapp_exclusion_key(p_tester),'UTF8')),'hex'))
 $$;
 revoke all on function gestlok_chat_private.wai_piloto_ambito_linea(uuid) from public,anon,authenticated;
