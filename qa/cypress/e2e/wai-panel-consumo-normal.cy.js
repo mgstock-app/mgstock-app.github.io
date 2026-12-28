@@ -1,0 +1,46 @@
+/* Normal operator UI with mocked auth + calls, never real WhatsApp. */
+const mock=`
+window.waiCalls=[];
+window.supabase={createClient(){return {auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),onAuthStateChange(){}},rpc:async(name,args)=>{
+ window.waiCalls.push({name,args});
+ const outputs={
+ gestlok_chat_wai_portal_inicio:{locales:[{id:'munro-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Ensayo',nivel:'configurar'}],piloto_disponible:window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro!==true},
+ gestlok_chat_wai_conexiones:[{id:'linea',estado:'desconectado',habilitada:true}],
+ gestlok_chat_wai_bandeja:{chats:[{id:'chat',cliente:'Cliente ficticio',mensajes:[{id:'img',direccion:'entrada',texto:'Adjunto',estado:'recibido',leido:true,adjunto_estado:'imagen',fecha:'2026-01-01T12:00:00Z'}],pedidos:[]}]},
+ gestlok_chat_wai_historial_munro_lectura:[{id:'msg',hilo:'hilo-ficticio',cliente:'Cliente ficticio',direccion:'entrada',texto:'Texto de diagnóstico',fecha:'2026-01-01T12:00:00Z'}],
+ gestlok_chat_wai_adjunto_imagen:{mime:'image/png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ8sAAAAASUVORK5CYII='}
+ };
+ return {data:outputs[name]??null};
+}}}};
+`;
+describe('WAI · panel normal ahorro y diagnóstico',()=>{
+ beforeEach(()=>{
+  cy.intercept({pathname:'/vendor/supabase.js'},{headers:{'content-type':'application/javascript'},body:mock});
+ });
+ it('private photo never downloads before explicit click, reused when opening chat again',()=>{
+  cy.visit('/wai/?local=mi-gusto-munro');
+  cy.contains('button','Cliente ficticio').click();
+  cy.contains('button','Ver imagen recibida').should('be.visible');
+  cy.window().then(w=>expect(w.waiCalls.filter(x=>x.name.endsWith('wai_adjunto_imagen'))).to.have.length(0));
+  cy.contains('button','Ver imagen recibida').click();
+  cy.get('dialog.wai-photo-viewer[open]').should('be.visible');
+  cy.get('[aria-label="Cerrar imagen"]').click();
+  cy.contains('button','Cliente ficticio').click();
+  cy.get('[aria-label="Ampliar imagen recibida"]').click();
+  cy.get('dialog.wai-photo-viewer[open]').should('be.visible');
+  cy.window().then(w=>expect(w.waiCalls.filter(x=>x.name.endsWith('wai_adjunto_imagen'))).to.have.length(1));
+ });
+ it('normal shell diagnostic: only portal + read-only history; no connection, writes or polling at 5 min',()=>{
+  cy.intercept({pathname:'/chat/config.js'},{headers:{'content-type':'application/javascript'},body:'window.GESTLOK_CHAT_CONFIG={waiPanelLecturaMunro:true,serviciosPausados:true};'});
+  cy.clock(Date.now(),['Date','setTimeout','clearTimeout','setInterval','clearInterval']);
+  cy.visit('/wai/?local=mi-gusto-munro&diagnostico=1');
+  cy.contains('button','Cliente ficticio').click();cy.contains('Texto de diagnóstico').should('be.visible');
+  cy.get('[aria-label="Vincular WhatsApp"]').should('not.be.visible');
+  cy.get('[aria-label="Escribí un mensaje"]').should('not.be.visible');
+  cy.window().then(w=>expect(w.waiCalls.map(x=>x.name)).to.deep.equal(['gestlok_chat_wai_portal_inicio','gestlok_chat_wai_historial_munro_lectura']));
+  cy.tick(300000);
+  cy.window().then(w=>expect(w.waiCalls).to.have.length(2));
+  cy.contains('button','Actualizar historial').click();
+  cy.window().then(w=>expect(w.waiCalls.map(x=>x.name)).to.deep.equal(['gestlok_chat_wai_portal_inicio','gestlok_chat_wai_historial_munro_lectura','gestlok_chat_wai_historial_munro_lectura']));
+ });
+});

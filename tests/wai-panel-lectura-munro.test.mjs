@@ -30,13 +30,16 @@ test('stable SQL: isolated data, role scope, cursor, cap, no writes',async()=>{
  await db.exec(`create role anon;create role authenticated;create schema auth;create schema gestlok_chat_private;
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
  create table gestlok_chat_private.sucursales(id uuid primary key,slug text);
- create table gestlok_chat_private.wai_pilotos(id uuid primary key,sucursal_id uuid,tester text);
- create table gestlok_chat_private.wai_mensajes(id uuid primary key,piloto_id uuid,creado_at timestamptz,direccion text,texto text,estado text);
+ create table gestlok_chat_private.wai_pilotos(id uuid primary key,sucursal_id uuid,tester text,habilitacion_id uuid default gen_random_uuid());
+ create table gestlok_chat_private.wai_mensajes(id uuid primary key,piloto_id uuid,creado_at timestamptz,direccion text,texto text,estado text,eliminado_at timestamptz);
+ create table gestlok_chat_private.wai_conversacion_visibilidad(sucursal_id uuid,hilo_id uuid,estado text,hasta timestamptz);
+ create function gestlok_chat_private.wai_hilo(gestlok_chat_private.wai_pilotos) returns uuid language sql stable as $$select $1.id$$;
+ create function gestlok_chat_private.whatsapp_exclusion_key(text) returns text language sql immutable as $$select $1$$;
  create function gestlok_chat_private.wai_portal_nivel(p uuid) returns text language sql stable as $$select case when auth.uid()='00000000-0000-0000-0000-000000000099'::uuid then 'gestionar' else null end$$;
  insert into gestlok_chat_private.sucursales values ('00000000-0000-0000-0000-000000000001','mi-gusto-munro'),('00000000-0000-0000-0000-000000000002','mi-gusto-torcuato');
- insert into gestlok_chat_private.wai_pilotos values ('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001','ficticio'),('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000002','otro');
- insert into gestlok_chat_private.wai_mensajes select gen_random_uuid(),'00000000-0000-0000-0000-000000000003',now(),'entrada','mensaje '||n,'recibido' from generate_series(1,55) n;
- insert into gestlok_chat_private.wai_mensajes values(gen_random_uuid(),'00000000-0000-0000-0000-000000000004',now(),'entrada','otro local','recibido');`);
+ insert into gestlok_chat_private.wai_pilotos(id,sucursal_id,tester) values ('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001','ficticio'),('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000002','otro');
+ insert into gestlok_chat_private.wai_mensajes(id,piloto_id,creado_at,direccion,texto,estado) select gen_random_uuid(),'00000000-0000-0000-0000-000000000003',now(),'entrada','mensaje '||n,'recibido' from generate_series(1,55) n;
+ insert into gestlok_chat_private.wai_mensajes(id,piloto_id,creado_at,direccion,texto,estado) values(gen_random_uuid(),'00000000-0000-0000-0000-000000000004',now(),'entrada','otro local','recibido');`);
  await db.exec(sql);const f='select public.gestlok_chat_wai_historial_munro_lectura($1,$2,$3,$4) as v';
  const m='00000000-0000-0000-0000-000000000001',t='00000000-0000-0000-0000-000000000002';
  await db.exec('set role anon');await assert.rejects(db.query(f,[m,null,null,25]),/permission denied/i);
@@ -45,5 +48,9 @@ test('stable SQL: isolated data, role scope, cursor, cap, no writes',async()=>{
  const a=(await db.query(f,[m,null,null,100])).rows[0].v;assert.equal(a.length,50);assert.ok(a.every(x=>x.cliente==='ficticio'));
  const b=(await db.query(f,[m,a.at(-1).fecha,a.at(-1).id,50])).rows[0].v;assert.equal(b.length,5);assert.ok(b.every(x=>!a.some(y=>y.id===x.id)));
  await db.exec('reset role');assert.equal((await db.query('select count(*)::int as n from gestlok_chat_private.wai_mensajes')).rows[0].n,56);
+ await db.exec("insert into gestlok_chat_private.wai_conversacion_visibilidad values ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003','eliminada',clock_timestamp());set role authenticated");
+ assert.equal((await db.query(f,[m,null,null,50])).rows[0].v.length,0);
+ await db.exec("reset role;insert into gestlok_chat_private.wai_mensajes(id,piloto_id,creado_at,direccion,texto,estado) values(gen_random_uuid(),'00000000-0000-0000-0000-000000000003',clock_timestamp()+interval '1 minute','entrada','nuevo mensaje','recibido');set role authenticated");
+ assert.equal((await db.query(f,[m,null,null,50])).rows[0].v.length,50);
  }finally{await db.close();}
 });

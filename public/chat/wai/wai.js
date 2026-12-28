@@ -28,11 +28,13 @@ const access=(title,msg,...extra)=>root.replaceChildren(node('section',{class:'a
 const globalPause=!(typeof location!=='undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && window.GESTLOK_CHAT_CONFIG?.serviciosPausados===true;
 const pilot=window.GESTLOK_CHAT_CONFIG?.waiPiloto;
 let pilotClosed=false;
+// Diagnóstico voluntario, exclusivo Munro. No cambia la pausa ni habilita WAI.
+const panelDiagnostic=(globalPause||['localhost','127.0.0.1','[::1]'].includes(location.hostname))&&!trialPanel&&window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&params.get('diagnostico')==='1';
 const pilotSlugs=Array.isArray(pilot?.locales)?pilot.locales.filter(s=>['mi-gusto-munro','mi-gusto-torcuato'].includes(s)):['mi-gusto-munro','mi-gusto-torcuato'];
 const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
 const validPilotWindow=Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000;
 const pilotActive=()=>globalPause&&!pilotClosed&&!trialPanel&&validPilotWindow&&Date.now()>=pilotStart&&Date.now()<pilotEnd;
-if(globalPause&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
+if(globalPause&&!panelDiagnostic&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
  if(!trialPanel&&validPilotWindow&&(!slug||pilotSlugs.includes(slug))&&pilotStart>Date.now()&&pilotStart-Date.now()<=86400000){
   setTimeout(()=>location.reload(),Math.max(0,pilotStart-Date.now()));
  }
@@ -40,13 +42,17 @@ if(globalPause&&(!pilotActive()||(slug&&!pilotSlugs.includes(slug)))){
 }
 if((hostSlug&&((query&&query!==hostSlug)||(direct&&direct!==hostSlug)))||(slug&&!valid(slug))){access('Enlace inválido','Revisá el enlace del local.');return;}
 if(pilotActive()&&!slug){access('Elegí tu local','Piloto WAI de consumo controlado.',...pilotSlugs.map(s=>node('p',{},node('a',{class:'btn',href:portalBase+'?local='+s},s==='mi-gusto-torcuato'?'Mi Gusto Don Torcuato':'Mi Gusto Munro'))));return;}
-if(pilotActive()){setTimeout(()=>location.reload(),Math.max(0,pilotEnd-Date.now()));}
+if(pilotActive()&&!panelDiagnostic){setTimeout(()=>location.reload(),Math.max(0,pilotEnd-Date.now()));}
 const monitorWai=code=>{try{window.GestlokWaiMonitor?.(code);}catch{}};
 let sb;
-try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.url!=='https://irqeitzbfyerxcrogkyh.supabase.co'||hostSlug))throw Error('Entorno de prueba inválido');sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});}
+try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.url!=='https://irqeitzbfyerxcrogkyh.supabase.co'||hostSlug))throw Error('Entorno de prueba inválido');sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:!panelDiagnostic,detectSessionInUrl:!panelDiagnostic}});}
 catch{monitorWai('web_start_failed');access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
 async function rpc(name,args={},signal=null){
- if(globalPause&&!pilotActive())throw Error('Piloto WAI finalizado');
+ if(panelDiagnostic){
+   const readPortal=name==='wai_portal_inicio'&&args.p_slug==='mi-gusto-munro';
+   const readHistory=name==='wai_historial_munro_lectura'&&!!sessionLocal&&args.p_sucursal===sessionLocal.id;
+   if(!readPortal&&!readHistory)throw Error('Diagnóstico sin sincronización: sólo lectura');
+  }else if(globalPause&&!pilotActive())throw Error('Piloto WAI finalizado');
  const started=Date.now();let r;
  try{const request=sb.rpc('gestlok_chat_'+name,args);r=await (signal&&typeof request.abortSignal==='function'?request.abortSignal(signal):request);}catch(e){if(!signal?.aborted)monitorWai('web_control_unavailable');throw e;}
  if(Date.now()-started>4000)monitorWai('web_control_slow');
@@ -77,6 +83,7 @@ let connectionList=null,authorizationHost=null,authorizationDraft=null,riskHost=
 const trialEnvironment=()=>window.GESTLOK_CHAT_CONFIG?.entorno==='prueba'||window.GESTLOK_CHAT_CONFIG?.entorno==='testing';
 const portalHref=s=>portalBase+'?local='+encodeURIComponent(s);
 function login(){
+ if(panelDiagnostic){access('Diagnóstico WAI','Ingresá desde GESTLOK y volvé a abrir el diagnóstico.',node('a',{href:'/login/'},'Ingresar'));return;}
  const title=trialPanel?'Ingresá al panel WAI de prueba':slug?'Ingresá al espacio del local':'Ingresá a GESTLOK WAI';
  const form=window.GestlokLocalAccess.loginForm(sb,{plan:'wai',trial:trialEnvironment(),redirect:location.origin+portalBase+(slug?'?local='+encodeURIComponent(slug):params.get('accesos')==='1'?'?accesos=1':''),onSignedIn:()=>void init()});
  access(title,'Ingresá con el usuario y contraseña que te asignó la administración. Solo vas a acceder a tus locales autorizados.',form,node('a',{href:hostSlug?'https://gestlok.com.ar/':'/'},'Volver a GESTLOK'));
@@ -84,7 +91,7 @@ function login(){
 async function init(){
  const mine=++generation;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();destroyed=false;connectionPoll?.controller.abort();connectionPoll=null;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';rows=[];clearInterval(navigatorTimer);
  try{
-  if(params.has('aprobar_qr')&&!trialEnvironment()){
+  if(!panelDiagnostic&&params.has('aprobar_qr')&&!trialEnvironment()){
    if(await window.GestlokLocalAccess.approveRequested(sb,root))return;
   }
   const {data,error}=await sb.auth.getUser();
@@ -92,7 +99,7 @@ async function init(){
   if(error||!data?.user)return login();
   // QA U2: si entró con Google y esa identidad no está vinculada, se lo explica en lugar de dejarlo trabado.
   const viaGoogle=data.user.app_metadata?.provider==='google'&&!(data.user.identities||[]).some(i=>i.provider==='email');
-  if(!trialEnvironment()&&await window.GestlokLocalAccess.redirectManaged(sb,'wai'))return;
+  if(!panelDiagnostic&&!trialEnvironment()&&await window.GestlokLocalAccess.redirectManaged(sb,'wai'))return;
   const result=await rpc('wai_portal_inicio',{p_slug:slug});
   if(mine!==generation)return;
   portal=result;if(trialPanel&&result?.administradora!==true){access('Acceso exclusivo de administración','Este laboratorio está reservado a la administradora de GESTLOK.',button('Cerrar sesión',()=>void logout()),node('a',{href:'/login/'},'Volver al panel'));return;}const locals=Array.isArray(result?.locales)?result.locales:[];
@@ -111,19 +118,21 @@ async function init(){
    if(backups)void renderBackupSettings(backups,null);
    return;
   }
-  sessionLocal=locals.find(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
+  const allowedLocals=locals.filter(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
+  sessionLocal=panelDiagnostic?(allowedLocals.length===1?allowedLocals[0]:null):allowedLocals[0];
   if(!sessionLocal){access('Sin acceso a este local',viaGoogle&&!locals.length?'Esta cuenta de Google no está vinculada a un usuario de GESTLOK WAI. Cerrá sesión e ingresá con tu usuario y contraseña; después podés vincular Google desde Configuración → Mi cuenta.':'Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
-  lastInboxChange=Date.now();renderShell();void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
+  lastInboxChange=Date.now();renderShell();
+  if(panelDiagnostic){void refreshDiagnosticHistory();return;}
+  if(panelHardPaused()){showPausedPanel();return;}
+  void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
   // Keep the lightweight connection check separate from live chat refreshes.
   // The single-flight guards prevent overlapping requests on slower networks.
   clearInterval(navigatorTimer);let lastConn=Date.now();
   navigatorTimer=setInterval(()=>{
-   const t=Date.now(),visible=!document.hidden,enabled=!document.hidden||orderAlertsEnabled();
-   const pairing=visible&&(drawerKind==='conexion'||rows.some(r=>r.habilitada&&['qr','reconectando','verificando','qr_vencido'].includes(r.estado)));
-   const recovering=visible&&(!connectionKnown||rows.some(r=>r.habilitada&&['sin_senal','desconectado','sin_conector'].includes(r.estado)));
-   if(enabled&&t-lastConn>=(pairing?1000:recovering?4000:visible?15000:30000)){lastConn=t;void refreshConnection().then(autoEnrollLocalPC);}
-   if(enabled&&!running&&t-lastInboxRequest>=inboxPollDelay(t,visible))void refresh(false);
+   const t=Date.now(),plan=operatorPollPlan(t,!document.hidden,orderAlertsEnabled(),drawerKind,rows,connectionKnown,panelHardPaused(),inboxPollDelay(t,!document.hidden),pendingUnknown.size>0);
+   if(plan.connection!==null&&t-lastConn>=plan.connection&&!connectionPoll){lastConn=t;void refreshConnection();}
+   if(plan.inbox!==null&&!running&&t-lastInboxRequest>=plan.inbox)void refresh(false);
   },500);
  }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
@@ -551,7 +560,14 @@ function renderShell(){
   button('Salir',confirmLogout,'toolbar-btn',{'aria-label':'Cerrar sesión'}))),node('div',{class:'wai-notices'},notice,humanAlertHost,orderAlertHost,readyOrderAlertHost),
   workspace,orderBoard,overlay);
  shell.addEventListener('pointerdown',()=>{if(orderAlertsEnabled()&&!orderAudio){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){orderAudio=new Audio();void orderAudio.resume().catch(()=>{});}}catch{}}});
- root.replaceChildren(shell);updateOrderAlertButton();renderList();renderThread(true);
+ root.replaceChildren(shell);
+ if(panelDiagnostic){
+  // Mismo shell y buscador del operador; controles no disponibles sin motor.
+  for(const control of shell.querySelectorAll('.top-actions > *, [aria-label="Nuevo chat"]'))control.hidden=true;
+  shell.querySelector('.top-actions').append(button('Actualizar historial',()=>void refreshDiagnosticHistory(),'toolbar-btn'),button('Más mensajes',()=>void refreshDiagnosticHistory(true),'toolbar-btn'),node('a',{class:'toolbar-btn',href:'/'},'Salir del diagnóstico'));
+  notice.replaceChildren(node('strong',{},'Diagnóstico: WhatsApp suspendido · historial de texto · actualización manual'));
+ }else updateOrderAlertButton();
+ renderList();renderThread(true);
 }
 function selection(id){
  if(boardOpen)closeOrderBoard(false);
@@ -577,7 +593,7 @@ function readyOrderAlerts(list,now=Date.now()){
   .filter(o=>o.id&&o.modalidad==='retiro'&&o.estado==='listo'&&Date.parse(o.creado_at)>now-14400000)
   .map(o=>({id:c.id,key:c.id+':'+o.id})));
 }
-function orderAlertsEnabled(){try{return !!orderAlertScope&&localStorage.getItem(orderAlertScope)==='1';}catch{return false;}}
+function orderAlertsEnabled(){if(typeof panelDiagnostic!=='undefined'&&panelDiagnostic)return false;try{return !!orderAlertScope&&localStorage.getItem(orderAlertScope)==='1';}catch{return false;}}
 function resetOrderAlerts(){
  lastOrderAlerts=new Set();lastReadyAlerts=new Set();lastHumanAlerts=new Set();humanAlertHost=null;orderAlertInitialized=false;orderAlertScope=null;orderAlertHost=null;readyOrderAlertHost=null;orderAlertButton=null;
  if(orderAudio){void orderAudio.close().catch(()=>{});orderAudio=null;}
@@ -702,7 +718,7 @@ function closeConversationMenu(){
 }
 function openConversationMenu(c,row){
  // Un solo menú: Android dispara el gesto y también «contextmenu».
- if(conversationMenu||destroyed||!sessionLocal||!row.isConnected)return;
+ if((typeof panelDiagnostic!=='undefined'&&panelDiagnostic)||conversationMenu||destroyed||!sessionLocal||!row.isConnected)return;
  const mine=generation,local=sessionLocal.id,busy=conversationBusy(c),archived=c.visibilidad==='archivada';
  const dialog=node('dialog',{class:'wai-context-menu','aria-label':'Opciones de la conversación con '+displayName(c)});
  const status=node('p',{class:'hint',role:'status'});
@@ -748,7 +764,7 @@ function openConversationMenu(c,row){
 }
 async function markVisibleRead(){
  // Merely polling or opening the connection/configuration drawer is not reading.
- if(!selected||document.hidden||drawerKind||boardOpen||!sessionLocal||destroyed||!thread||!thread.isConnected||thread.scrollHeight-thread.scrollTop-thread.clientHeight>100||readBusy.has(selected))return;
+ if((typeof panelHardPaused==='function'&&panelHardPaused())||(typeof panelDiagnostic!=='undefined'&&panelDiagnostic)||!selected||document.hidden||drawerKind||boardOpen||!sessionLocal||destroyed||!thread||!thread.isConnected||thread.scrollHeight-thread.scrollTop-thread.clientHeight>100||readBusy.has(selected))return;
  const c=chats.find(x=>x.id===selected),ids=unreadIds(c).slice(0,100);
  if(!ids.length)return;
  const id=c.id,mine=generation,local=sessionLocal.id;
@@ -827,11 +843,12 @@ function photoThumbnail(url,label,alt){
   node('img',{class:'wai-menu-photo',src:url,alt,loading:'lazy',referrerpolicy:'no-referrer'}));
 }
 function privatePhoto(m){
- const box=node('div',{class:'wai-private-photo'},node('small',{class:'hint'},'Cargando imagen…'));
+ const box=node('div',{class:'wai-private-photo'});
  function display(url){box.replaceChildren(photoThumbnail(url,'Ampliar imagen recibida','Imagen recibida por WhatsApp'),node('small',{class:'hint'},'Imagen recibida · disponible para revisión manual'));}
  function load(){
   const mine=generation,local=sessionLocal?.id;if(!local)return;
-  if(photoUrls.has(m.id)){display(photoUrls.get(m.id));return;}
+  if(photoUrls.has(m.id)){display(photoUrls.get(m.id));showPhotoViewer(photoUrls.get(m.id),'Imagen recibida por WhatsApp');return;}
+  box.replaceChildren(node('small',{class:'hint'},'Cargando imagen…'));
   if(!photoRequests.has(m.id)){
    const promise=rpc('wai_adjunto_imagen',{p_sucursal:local,p_mensaje:m.id}).then(d=>{
     if(mine!==generation||sessionLocal?.id!==local)throw Error('Sesión finalizada');
@@ -841,9 +858,9 @@ function privatePhoto(m){
    }).finally(()=>{if(mine===generation)photoRequests.delete(m.id);});
    photoRequests.set(m.id,promise);
   }
-  photoRequests.get(m.id).then(url=>{if(mine===generation)display(url)}).catch(()=>{if(mine===generation)box.replaceChildren(node('small',{class:'hint'},'No se pudo abrir la imagen.'),button('Reintentar',load,'btn'));});
+  photoRequests.get(m.id).then(url=>{if(mine===generation&&box.isConnected){display(url);showPhotoViewer(url,'Imagen recibida por WhatsApp');}}).catch(()=>{if(mine===generation&&box.isConnected)box.replaceChildren(node('small',{class:'hint'},'No se pudo abrir la imagen.'),button('Reintentar',load,'btn'));});
  }
- load();return box;
+ if(photoUrls.has(m.id))display(photoUrls.get(m.id));else box.append(button('Ver imagen recibida',load,'btn',{'aria-label':'Ampliar imagen recibida'}));return box;
 }
 function visionStatus(m){
  const v=m.vision;if(!v)return null;
@@ -1329,6 +1346,13 @@ function orderedMessages(messages){
 }
 function renderThread(force=false){
  const c=chats.find(x=>x.id===selected);
+ if(panelDiagnostic){
+  compose.hidden=true;orderHost.hidden=true;messageActionHost.replaceChildren();historyNotice.hidden=true;
+  if(!c){head.replaceChildren(node('strong',{},'Historial de texto'));thread.replaceChildren(empty('Lectura manual','Seleccioná una conversación de los mensajes recientes.'));return;}
+  head.replaceChildren(button('‹',()=>selection(null),'icon-btn back-mobile',{'aria-label':'Volver a chats'}),node('strong',{},displayName(c)));
+  thread.replaceChildren(...c.mensajes.map(m=>node('div',{class:'message '+(m.direccion==='entrada'?'in':'out')},node('p',{},m.texto),node('small',{},time(m.fecha)))));
+  return;
+ }
  if(!c){cancelMessageAction();if(orderHost)orderHost.hidden=true;if(orderStatus)orderStatus.hidden=true;if(historyNotice)historyNotice.hidden=true;selected=null;shell.classList.remove('selected');head.replaceChildren(node('strong',{},'Atención por WhatsApp'));thread.replaceChildren(empty('Tu espacio de atención','Seleccioná una conversación o vinculá el WhatsApp del local. Los clientes siguen escribiendo desde su WhatsApp.'));compose.hidden=true;return;}
  renderOrder(c);
  const saved=historyLabel(c);if(historyNotice){historyNotice.hidden=!saved;if(historyNotice.textContent!==saved)historyNotice.textContent=saved;}
@@ -1419,7 +1443,9 @@ function refreshConnection(fresh=false){
    pilotClosed=true;destroyed=true;clearInterval(navigatorTimer);sb.auth.stopAutoRefresh?.();
    access('GESTLOK WAI en pausa','Piloto detenido para proteger el consumo. Tus datos y vinculaciones se conservan.',node('a',{href:'/'},'Volver a GESTLOK'));return false;
   }
-  rows=value;connectionKnown=true;connectionReadError=false;if(connectionFeedback.startsWith('No se pudo'))connectionFeedback='';return true;
+  rows=value;connectionKnown=true;connectionReadError=false;
+  if(typeof panelHardPaused==='function'&&panelHardPaused()){showPausedPanel();return false;}
+  if(connectionFeedback.startsWith('No se pudo'))connectionFeedback='';return true;
  }catch{
   if(current()){rows=[];connectionKnown=false;connectionReadError=true;}return false;
  }finally{
@@ -1438,17 +1464,55 @@ function refreshConnection(fresh=false){
  }})();return request.promise;
 }
 // Volver desde WhatsApp o reabrir la pestaña confirma sin esperar el próximo intervalo.
-window.addEventListener('focus',()=>{if(sessionLocal&&!destroyed)void refreshConnection();});
+// Las reentradas se deduplican; nunca reanudan un motor detenido.
+let lastPanelReturn=0;
+function refreshOnReturn(visibility=false){if(!sessionLocal||destroyed||document.hidden||panelDiagnostic||panelHardPaused()||(!visibility&&Date.now()-lastPanelReturn<15000))return;lastPanelReturn=Date.now();void refresh();}
+window.addEventListener('focus',()=>refreshOnReturn(false));
 // Mantener la atención activa rápida y bajar las consultas completas cuando no hay cambios.
 function inboxPollDelay(now,visible){
  return visible?(pendingUnknown.size?1500:now-lastInboxChange<30000?3000:15000):30000;
 }
+// Pausa explícita (no confundir línea sin señal con servicio suspendido).
+function isExplicitPanelPause(portalState,known,lineStates){return portalState?.piloto_disponible===false||(known&&lineStates.length>0&&lineStates.every(r=>r.piloto_pausado===true||r.habilitada===false||r.estado==='pausado'));}
+function panelHardPaused(){return panelDiagnostic||(!trialEnvironment()&&isExplicitPanelPause(portal,connectionKnown,rows));}
+function showPausedPanel(){destroyed=true;clearInterval(navigatorTimer);sb.auth.stopAutoRefresh?.();access('GESTLOK WAI en pausa','WhatsApp pausado. No se consulta la bandeja ni se sincroniza. Volvé a ingresar sólo después de reanudar el servicio.',node('a',{href:'/'},'Volver a GESTLOK'));}
+function operatorPollPlan(now,visible,alerts,drawer,lineStates,known,paused,normalInbox,uncertain){
+ if(paused||(!visible&&!alerts))return {connection:null,inbox:null};
+ const pairing=visible&&drawer==='conexion';
+ const live=lineStates.some(r=>r.habilitada!==false&&r.estado==='conectado');
+ if(pairing)return {connection:1000,inbox:live?normalInbox:null};
+ if(!known||!live)return {connection:visible?30000:60000,inbox:uncertain?normalInbox:visible?60000:null};
+ return {connection:visible?15000:60000,inbox:visible?normalInbox:30000};
+}
+let diagnosticCursor=null;
+async function refreshDiagnosticHistory(append=false){
+ if(!panelDiagnostic||!sessionLocal||destroyed||running||(append&&!diagnosticCursor))return;
+ running=true;const mine=generation,local=sessionLocal.id,c=append?diagnosticCursor:null;
+ try{
+  const data=await rpc('wai_historial_munro_lectura',{p_sucursal:local,p_antes:c?.fecha??null,p_antes_id:c?.id??null,p_limite:25});
+  if(mine!==generation||destroyed)return;
+  if(!Array.isArray(data))throw Error('Historial no disponible');
+  const byClient=new Map(append?chats.map(chat=>[chat.id,chat]):[]);
+  for(const m of data){
+   const key=m.hilo;if(!key)continue;if(!byClient.has(key))byClient.set(key,{id:key,cliente:m.cliente,conexion_activa:false,mensajes:[]});
+   const chat=byClient.get(key);if(!chat.mensajes.some(old=>old.id===m.id))chat.mensajes.push({...m,leido:true});
+   chat.mensajes.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
+  }
+  chats=[...byClient.values()];diagnosticCursor=data.length===25?data.at(-1):null;
+  renderList();renderThread(true);
+  notice.replaceChildren(node('strong',{},'WhatsApp suspendido · historial manual · '+data.length+' mensajes consultados'));
+ }catch{if(mine===generation&&!destroyed)notice.replaceChildren(node('strong',{},'No se pudo consultar el historial. No hay reintento automático.'));}
+ finally{if(mine===generation)running=false;}
+}
 function refresh(withConnection=true){
- if(destroyed||!sessionLocal)return Promise.resolve(false);
- loadCanal();loadPublicidad();
- const connection=withConnection||!connectionKnown?refreshConnection():Promise.resolve(!connectionReadError);
+ if(destroyed||!sessionLocal||panelHardPaused())return Promise.resolve(false);
  if(running)return refreshPromise||Promise.resolve(false);running=true;lastInboxRequest=Date.now();const mine=generation,id=sessionLocal.id;
+ const connection=withConnection||!connectionKnown?refreshConnection():Promise.resolve(!connectionReadError);
  refreshPromise=(async()=>{try{
+  const connected=await connection;
+  if(mine!==generation||destroyed)return false;
+  if(panelHardPaused()){showPausedPanel();return false;}
+  loadCanal();loadPublicidad();
   const b=await rpc('wai_bandeja',{p_sucursal:id});
   if(mine!==generation||destroyed)return false;
   chats=Array.isArray(b?.chats)?b.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])})):[];if(orderBoardButton){orderBoardButton.hidden=b?.listado_pedidos_habilitado===false;if(orderBoardButton.hidden&&boardOpen)closeOrderBoard(false);}boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
@@ -1457,11 +1521,12 @@ function refresh(withConnection=true){
   for(const [id,event] of pendingUnknown){const c=chats.find(x=>x.id===id);if(c?.mensajes?.some(m=>m.evento===event)){pendingUnknown.delete(id);drafts.delete(id);if(selected===id)textarea.value='';}}
   const sig=JSON.stringify(chats);if(lastSignature!==sig){lastInboxChange=Date.now();lastSignature=sig;renderList();}
   if(!boardOpen){renderThread();void markVisibleRead();}showNotice(connectionReadError||!connectionKnown);if(drawerKind==='conexion')renderConnection();
-  const connected=await connection;return connected&&mine===generation&&!destroyed;
+  return connected&&mine===generation&&!destroyed;
  }catch{if(mine===generation&&!destroyed){chats=[];boardLoaded=false;boardError=true;if(orderAlertHost)orderAlertHost.hidden=true;if(humanAlertHost)humanAlertHost.hidden=true;if(readyOrderAlertHost)readyOrderAlertHost.hidden=true;lastSignature='';renderList();renderOrderBoard(true);if(!boardOpen)renderThread();showNotice(true);if(drawerKind==='conexion')renderConnection();}return false;}
  finally{if(mine===generation){running=false;refreshPromise=null;}}})();return refreshPromise;
 }
 function openDrawer(kind,section=''){
+ if(panelDiagnostic)return;
  settingsPanel?.destruir();settingsPanel=null;drawerBody.replaceChildren();connectionList=null;connectionRefreshHost=null;authorizationHost=null;authorizationDraft=null;riskHost=null;riesgo=null;if(!drawerKind)drawerOpener=document.activeElement;drawerKind=kind;overlay.hidden=false;workspace.inert=true;orderBoard.inert=true;shell.querySelector('.topbar').inert=true;
  const linkAccount=kind==='config'&&section==='cuenta'&&!puedeEditarLocal()&&!trialEnvironment();
  drawerTitle.textContent=kind==='config'&&!linkAccount?(puedeEditarLocal()?'Configuración del local':'Herramientas del local'):'Vinculación de WhatsApp';
@@ -2683,9 +2748,9 @@ async function authorize(id,cancel=false,tester=null){
  finally{connectionBusy=false;if(mine===generation&&drawerKind==='conexion')renderConnection();void refreshConnection();}
 }
 document.addEventListener('keydown',e=>{if(cancelPanelConfirmation||e.defaultPrevented)return;if(e.key==='Tab'&&drawerKind&&!photoViewer){const focusable=[...overlay.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]')].filter(x=>x.getClientRects().length);const first=focusable[0],last=focusable[focusable.length-1];if(first&&((e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last))){e.preventDefault();(e.shiftKey?last:first).focus();}}if(e.key==='Escape'){if(photoViewer){e.preventDefault();closePhotoViewer();}else if(drawerKind){e.preventDefault();closeDrawer();}else if(actionDraft){e.preventDefault();cancelMessageAction();}else if(boardOpen){e.preventDefault();closeOrderBoard();}else if(selected){e.preventDefault();selection(null);}}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateOrderAlertButton();void refresh();}});
-window.addEventListener('focus',()=>updateOrderAlertButton());
-setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.parse(im.dataset.expira)<=Date.now())im.remove();},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!panelDiagnostic){updateOrderAlertButton();refreshOnReturn(true);}});
+window.addEventListener('focus',()=>{if(!panelDiagnostic)updateOrderAlertButton();});
+if(!panelDiagnostic)setInterval(()=>{for(const im of root.querySelectorAll('[data-expira]'))if(Date.parse(im.dataset.expira)<=Date.now())im.remove();},1000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{clearPrivate();login();},0);});
 void init();
 })();
