@@ -68,6 +68,9 @@ describe('WAI Web · adjunto identificado sin IA',()=>{
   }).as('adjuntoWeb');
   const image={contents:Cypress.Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVR4nGOskJNjYGBgYGBgYoABBAsAFIIAut4wxgoAAAAASUVORK5CYII=','base64'),fileName:'simulado.png',mimeType:'image/png'};
   cy.visit('/chat/?s='+slug);cy.wait('@adjuntoWeb');
+  // The opening response must finish rendering before a forced file-input event.
+  cy.get('#app').should('have.attr','aria-busy','false');
+  cy.get('#btn-galeria').should('be.visible').and('not.be.disabled');
   cy.get('#foto-galeria').selectFile(image,{force:true});cy.contains('button','Comprobante de pago').should('be.visible');
   cy.window().then(w=>w.history.back());cy.get('#hoja').should('not.be.visible');cy.location('search').should('eq','?s='+slug);
   cy.then(()=>expect(calls).to.deep.eq(['abrir']));
