@@ -42,6 +42,8 @@ test('server contract: authorization, one holder, handoff, expiry and tenant iso
   const p=await control(local,line,pc,ip,tokens.pc);assert.equal(p.estado,'titular');assert.notEqual(p.generacion,grant.generacion);
   assert.equal(await valid(local,line,central,ic,grant.generacion),false);
   assert.equal(await valid(local,line,pc,ip,p.generacion),true);
+  assert.equal((await control(local,line,pc,id(777),tokens.pc)).estado,'espera','second PC process cannot claim');
+  assert.equal((await db.query('select instancia from '+schema+'.wai_v2_relevo_interes_pc where sucursal_id=$1',[local])).rows[0].instancia,ip,'second PC cannot override active interest');
   assert.equal((await control(local,line,central,ic,tokens.central,'liberar',grant.generacion)).estado,'espera','stale release cannot erase PC');
   assert.equal((await control(local,line,central,ic,tokens.central)).estado,'espera');
   assert.equal((await control(local,line,pc,ip,tokens.pc,'renovar',p.generacion)).generacion,p.generacion);
