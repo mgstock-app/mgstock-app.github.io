@@ -66,14 +66,14 @@ test('Canal WAI: aislamiento por local, configuración, permisos y delegación a
 });
 
 test('WAI muestra el botón aun sin canal y sólo permite invitar manualmente con conversación válida',async()=>{
- const c={id:mChat,puede_responder:true,linea:'line',vence_at:new Date(Date.now()+60000).toISOString(),pedidos:[]};
+ const scoped=[];const c={id:mChat,puede_responder:true,linea:'line',vence_at:new Date(Date.now()+60000).toISOString(),pedidos:[]};
  const context={
   orderHost:{replaceChildren(...items){this.items=items;}},orderSignature:'',orderMenuOpen:false,
   orderBusy:false,claimed:false,pendingUnknown:new Map(),canalPending:new Map(),
   rows:[{id:'line',estado:'conectado'}],canalConfig:null,sessionLocal:{id:munro},selected:c.id,generation:1,
   chats:[c],boardOpen:false,orderStatus:{},confirmInPanel:async()=>false,crypto:{randomUUID:()=>event},
   node:(type,attrs,...children)=>({type,attrs,children,append(...els){this.children.push(...els);}}),
-  button:(label,fn,cls,attrs)=>({label,fn,cls,attrs}),refresh:async()=>{},rpc:async()=>{throw Error('No debe enviarse sin confirmación');},orderLabels:{},
+  button:(label,fn,cls,attrs)=>({label,fn,cls,attrs}),refresh:async()=>{assert.fail('bandeja completa');},refreshScopedChat:async(a,v)=>{scoped.push([a,v]);return [];},rpc:async()=>{throw Error('No debe enviarse sin confirmación');},orderLabels:{},
  };
  vm.createContext(context);
  vm.runInContext(js.slice(js.indexOf('const canalReady='),js.indexOf('const readBusy=')) + js.slice(js.indexOf('const canalLabel='),js.indexOf('function unreadIds(')) + js.slice(js.indexOf('function orderReady('),js.indexOf('async function orderAction(')) + js.slice(js.indexOf('function renderOrder(c)'),js.indexOf('// Historical rows')),context);
@@ -87,7 +87,7 @@ test('WAI muestra el botón aun sin canal y sólo permite invitar manualmente co
  await context.inviteCanal(c);
  let sends=0;
  context.confirmInPanel=async()=>true;context.rpc=async(name,p)=>{assert.equal(name,'wai_canal_invitar');assert.equal(p.p_sucursal,munro);assert.equal(p.p_piloto,mChat);sends++;return true;};
- await context.inviteCanal(c);assert.equal(sends,1);
+ await context.inviteCanal(c);assert.equal(sends,1);assert.deepEqual(scoped,[['hilo',mChat]]);
  assert.equal(getButton().label,'Invitación en cola');assert.equal(getButton().attrs.disabled,true);
  c.canal_invitacion_estado='enviada';context.renderOrder(c);assert.equal(getButton().label,'✓ Invitación enviada');
  context.rows[0].estado='sin_senal';context.renderOrder(c);
