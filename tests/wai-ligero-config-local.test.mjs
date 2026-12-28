@@ -57,7 +57,7 @@ test('WAI ligero genérico: preparación sin activar, autorización explícita, 
  const lite=async n=>(await q('select wai_web_ligero($1) ok',[id(n)]))[0].ok;
  const admin=async(tenant,local,action='obtener',url=null,template=null,confirm=false)=>(await q('select public.gestlok_chat_wai_ligero_admin($1,$2,$3,$4,$5,$6) as r',[id(tenant),local,action,url,template,confirm]))[0].r;
  const input=async(p,txt)=>{
-  const [{id:m}]=await q("insert into wai_mensajes(piloto_id,direccion,texto) values($1,'entrada',$2) returning id",[id(p)]);
+  const [{id:m}]=await q("insert into wai_mensajes(piloto_id,direccion,texto) values($1,'entrada',$2) returning id",[id(p),txt]);
   await q('select wai_web_ligero_entrada(p,$2) from wai_pilotos p where p.id=$1',[id(p),m]);
  };
  const outgoing=async p=>(await q("select texto from wai_mensajes where piloto_id=$1 and direccion='salida' order by creado_at",[id(p)])).map(x=>x.texto);
