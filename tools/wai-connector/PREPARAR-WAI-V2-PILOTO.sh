@@ -22,7 +22,7 @@ while read -r hash file; do
 done <<'CHECKSUMS'
 60989d1215c9617ab5782bdfc9c72ce4e3cc14a8990c105dc4f59dc2b2b537be v2-auth.mjs
 f7a269fb46eba4c3a5ffeafb7c51bb193aca4f91a0fb253dbe56a06f734c8f85 v2-engine.mjs
-af74d34b2e1bceee8bbfad069d73480b223bda3d98e14aa7c104b61e08d238b5 v2-munro-pilot.mjs
+57003c06bda0ddcf56cb0b2a35b041fe399ef520bba72a4b0281a7c9c778517e v2-munro-pilot.mjs
 60e936e58303bef1e29e03864eec9c605417dd44b0071d77d42739ec05189fd1 v2-qr.cjs
 3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c v2-qr-LICENSE
 bd2aa19e7a9e2724614cd0de0d0d5ce641c5174d14e59e94145a64928e1c6113 config.mjs
