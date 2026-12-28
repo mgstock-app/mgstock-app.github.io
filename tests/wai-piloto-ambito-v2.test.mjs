@@ -52,7 +52,7 @@ test('global gate alone fails closed; exactly one line, instance and recent test
  assert.deepEqual(await lines(),[line1]);assert.equal(await central(inst2),null);assert.deepEqual(await central(inst1),{ok:true,sessions:[line1]});
  assert.equal((await q("select gestlok_chat_private.wai_turno_vigente($1,$2) ok",[line1,inst1]))[0].ok,true);
  assert.equal((await q("select gestlok_chat_private.wai_turno_vigente($1,$2) ok",[line1,inst2]))[0].ok,false);
- assert.equal(await entry(line2,tester),null);assert.equal(await entry(line1,wrong),null);assert.equal(await entry(line1,tester,30),null);
+ assert.equal(await entry(line2,tester),null);assert.equal(await entry(line1,wrong),null);assert.equal(await entry(line1,tester,30),null);assert.equal(await entry(line1,tester,-300),null);
  assert.deepEqual(await entry(line1,tester),{ok:true});
  assert.deepEqual(await q("select p.vence_at<=a.hasta as limitado,gestlok_chat_private.wai_piloto_vigente(p) as vigente from gestlok_chat_private.wai_pilotos p cross join gestlok_chat_private.wai_piloto_ambito_v2 a"),[{limitado:true,vigente:true}]);
  await db.exec('update gestlok_chat_private.wai_piloto_entorno set habilitado=false');
