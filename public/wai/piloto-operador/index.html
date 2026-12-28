@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://*.supabase.co; img-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'">
+<link rel="stylesheet" href="/chat/wai/wai.css?v=20261228-caja1-panel-visual">
+<link rel="icon" href="/chat/gestlok-monograma.svg" type="image/svg+xml">
+<script src="/wai/sin-marcos.js?v=20261130qa1"></script>
+<title>GESTLOK WAI · Ensayo de operador</title>
+</head>
+<body><main class="access" style="max-width:780px;margin:1rem auto;padding:1rem">
+<h1>Ensayo de operador WAI</h1><p class="hint">Sólo el contacto autorizado para este ensayo. No vincula WhatsApp, no consulta otras conversaciones y no se actualiza en segundo plano.</p>
+<p id="estado" role="status" aria-live="polite">Verificando la ventana…</p>
+<button id="actualizar" class="btn" type="button">Actualizar prueba</button>
+<section aria-label="Acciones del contacto de prueba">
+<h2 id="local">Contacto de prueba</h2>
+<div class="actions">
+<button id="retira" type="button" class="btn" disabled>Aviso Retira</button>
+<button id="publicidad" type="button" class="btn" disabled>Publicidad</button>
+<button id="manual" type="button" class="btn" disabled>Tomar atención manual</button>
+<button id="asistido" type="button" class="btn" disabled>Reactivar asistente</button>
+<button id="atendido" type="button" class="btn" disabled>Marcar atendido</button>
+</div>
+<p class="hint" id="publicidad-estado"></p>
+<label for="texto">Mensaje manual al contacto de prueba</label>
+<textarea id="texto" rows="3" maxlength="1000" disabled></textarea>
+<button id="mensaje" type="button" class="btn primary" disabled>Enviar mensaje de prueba</button>
+</section>
+<section aria-label="Últimos mensajes del ensayo"><h2>Últimos mensajes del ensayo</h2><div id="mensajes" role="log" aria-live="polite"></div></section>
+<p><a href="/wai/">Volver al panel WAI</a></p>
+<dialog id="confirmacion" aria-labelledby="confirmacion-titulo">
+<h2 id="confirmacion-titulo">Confirmar acción</h2>
+<p id="confirmacion-texto"></p>
+<div class="actions"><button id="cancelar" class="btn" type="button">Cancelar</button><button id="aceptar" class="btn primary" type="button">Confirmar</button></div>
+</dialog></main>
+<script src="/vendor/supabase.js"></script><script src="/chat/config.js?v=20261228-caja1b"></script>
+<script src="/wai/piloto-operador/operador.js?v=20261228-1"></script>
+</body></html>
