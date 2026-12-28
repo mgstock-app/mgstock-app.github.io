@@ -1446,6 +1446,7 @@ function refreshConnection(fresh=false){
   }
   rows=value;connectionKnown=true;connectionReadError=false;
   if(typeof panelHardPaused==='function'&&panelHardPaused()){showPausedPanel();return false;}
+  if(typeof autoEnrollLocalPC==='function'&&typeof portal!=='undefined'&&portal?.piloto_disponible===true)autoEnrollLocalPC();
   if(connectionFeedback.startsWith('No se pudo'))connectionFeedback='';return true;
  }catch{
   if(current()){rows=[];connectionKnown=false;connectionReadError=true;}return false;
@@ -1476,10 +1477,18 @@ function inboxPollDelay(now,visible){
 // Pausa explícita (no confundir línea sin señal con servicio suspendido).
 function isExplicitPanelPause(portalState,known,lineStates){return portalState?.piloto_disponible===false||(known&&lineStates.length>0&&lineStates.every(r=>r.piloto_pausado===true||r.habilitada===false||r.estado==='pausado'));}
 function panelHardPaused(){return panelDiagnostic||(!trialEnvironment()&&isExplicitPanelPause(portal,connectionKnown,rows));}
-function showPausedPanel(){destroyed=true;clearInterval(navigatorTimer);sb.auth.stopAutoRefresh?.();access('GESTLOK WAI en pausa','WhatsApp pausado. No se consulta la bandeja ni se sincroniza. Volvé a ingresar sólo después de reanudar el servicio.',node('a',{href:'/'},'Volver a GESTLOK'));}
+function showPausedPanel(){
+ clearInterval(navigatorTimer);sb.auth.stopAutoRefresh?.();
+ if(portal?.piloto_disponible===false||rows.some(r=>r.piloto_pausado===true)||(rows.length>0&&rows.every(r=>r.estado==='pausado'))){
+  destroyed=true;access('GESTLOK WAI en pausa','WhatsApp pausado. No se consulta la bandeja ni se sincroniza. Volvé a ingresar sólo después de reanudar el servicio.',node('a',{href:'/'},'Volver a GESTLOK'));return;
+ }
+ // Línea deshabilitada: conservar herramientas y descarga de instalación bajo acción manual,
+ // sin sondeo, bandeja ni enrolamiento hasta reabrir el panel tras reanudación.
+ if(notice)notice.replaceChildren(node('strong',{},'Sin línea habilitada. Sin sincronización ni sondeo automático. Reingresá después de reanudar.'));
+}
 function operatorPollPlan(now,visible,alerts,drawer,lineStates,known,paused,normalInbox,uncertain){
  if(paused||(!visible&&!alerts))return {connection:null,inbox:null};
- const pairing=visible&&drawer==='conexion';
+ const pairing=visible&&(drawer==='conexion'||lineStates.some(r=>r.habilitada===true&&['qr','reconectando','verificando','qr_vencido'].includes(r.estado)));
  const live=lineStates.some(r=>r.habilitada!==false&&r.estado==='conectado');
  if(pairing)return {connection:1000,inbox:live?normalInbox:null};
  if(!known||!live)return {connection:visible?30000:60000,inbox:uncertain?normalInbox:visible?60000:null};
@@ -2587,12 +2596,12 @@ async function enrollLocalPC(local,{skipIfAuthorized=false}={}){
  await localPCRequest('/pair',{codigo:(trialEnvironment()?'T-':'P-')+d.codigo});
  return current();
 }
-let localEnrollment=null,localEnrollmentAt=0,localEnrollmentDone=-1;
+let localEnrollment=null,localEnrollmentAt=0,localEnrollmentDone=-1,localEnrollmentAttempted=-1;
 function autoEnrollLocalPC(){
- if(pilotActive())return;
- if(!sessionLocal||destroyed||localEnrollmentDone===generation||localEnrollment||Date.now()-localEnrollmentAt<30000)return;
+ if(pilotActive()||panelHardPaused())return;
+ if(!sessionLocal||destroyed||localEnrollmentAttempted===generation||localEnrollmentDone===generation||localEnrollment||Date.now()-localEnrollmentAt<30000)return;
  if(!rows.some(r=>r.habilitada&&r.estado!=='pendiente_aceptacion'))return;
- const mine=generation,local=sessionLocal.id;localEnrollmentAt=Date.now();
+ const mine=generation,local=sessionLocal.id;localEnrollmentAt=Date.now();localEnrollmentAttempted=mine;
  localEnrollment=enrollLocalPC(local,{skipIfAuthorized:true}).then(result=>{
   if(result&&mine===generation&&!destroyed){localEnrollmentDone=mine;if(result===true&&!rows.some(r=>r.estado==='conectado'))openDrawer('conexion');}
  }).catch(e=>{if(mine===generation&&drawerKind==='conexion')drawerStatus.textContent=e.message;})

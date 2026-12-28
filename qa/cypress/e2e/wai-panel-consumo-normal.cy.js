@@ -5,7 +5,7 @@ window.supabase={createClient(){return {auth:{getUser:async()=>({data:{user:{id:
  window.waiCalls.push({name,args});
  const outputs={
  gestlok_chat_wai_portal_inicio:{locales:[{id:'munro-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Ensayo',nivel:'configurar'}],piloto_disponible:window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro!==true},
- gestlok_chat_wai_conexiones:[{id:'linea',estado:'desconectado',habilitada:true}],
+ gestlok_chat_wai_conexiones:[{id:'linea',estado:window.waiDisabled?'conectado':'desconectado',habilitada:!window.waiDisabled}],
  gestlok_chat_wai_bandeja:{chats:[{id:'chat',cliente:'Cliente ficticio',mensajes:[{id:'img',direccion:'entrada',texto:'Adjunto',estado:'recibido',leido:true,adjunto_estado:'imagen',fecha:'2026-01-01T12:00:00Z'}],pedidos:[]}]},
  gestlok_chat_wai_historial_munro_lectura:[{id:'msg',hilo:'hilo-ficticio',cliente:'Cliente ficticio',direccion:'entrada',texto:'Texto de diagnóstico',fecha:'2026-01-01T12:00:00Z'}],
  gestlok_chat_wai_adjunto_imagen:{mime:'image/png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ8sAAAAASUVORK5CYII='}
@@ -29,6 +29,15 @@ describe('WAI · panel normal ahorro y diagnóstico',()=>{
   cy.get('[aria-label="Ampliar imagen recibida"]').click();
   cy.get('dialog.wai-photo-viewer[open]').should('be.visible');
   cy.window().then(w=>expect(w.waiCalls.filter(x=>x.name.endsWith('wai_adjunto_imagen'))).to.have.length(1));
+ });
+ it('deshabilitada conserva herramientas manuales y no vuelve a consultar/enrolar por cinco minutos',()=>{
+  cy.clock(Date.now(),['Date','setTimeout','clearTimeout','setInterval','clearInterval']);
+  cy.visit('/wai/?local=mi-gusto-munro',{onBeforeLoad(win){win.waiDisabled=true;}});
+  cy.contains('Sin línea habilitada. Sin sincronización ni sondeo automático.').should('be.visible');
+  cy.get('[aria-label="Herramientas del local"]').should('be.visible');
+  let initial=0;
+  cy.window().then(w=>{initial=w.waiCalls.length;expect(w.waiCalls.filter(x=>x.name.endsWith('wai_conexiones'))).to.have.length(1);expect(w.waiCalls.some(x=>x.name.endsWith('wai_bandeja')||x.name.endsWith('wai_respaldo_panel'))).to.equal(false);});
+  cy.tick(300000);cy.window().then(w=>expect(w.waiCalls).to.have.length(initial));
  });
  it('normal shell diagnostic: only portal + read-only history; no connection, writes or polling at 5 min',()=>{
   cy.intercept({pathname:'/chat/config.js'},{headers:{'content-type':'application/javascript'},body:'window.GESTLOK_CHAT_CONFIG={waiPanelLecturaMunro:true,serviciosPausados:true};'});

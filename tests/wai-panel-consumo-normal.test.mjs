@@ -27,8 +27,11 @@ test('normal panel: 10 connection checks, 5 inbox reads in five idle minutes dis
  assert.deepEqual(count5min(disconnected,true,false),{connection:10,inbox:5});
  assert.deepEqual(count5min(connected,true,false),{connection:20,inbox:27});
  assert.equal(ctx.operatorPollPlan(100,true,false,'conexion',disconnected,true,false,3000,false).connection,1000);
+ assert.equal(ctx.operatorPollPlan(100,true,false,'',[{habilitada:true,estado:'qr'}],true,false,3000,false).connection,1000);
  assert.equal(ctx.operatorPollPlan(100,true,false,'',disconnected,true,false,1500,true).inbox,1500);
  assert.doesNotMatch(src,/refreshConnection\(\)\.then\(autoEnrollLocalPC\)/);
+ assert.match(src,/if\(pilotActive\(\)\|\|panelHardPaused\(\)\)return;/);
+ assert.match(src,/localEnrollmentAttempted===generation/);
 });
 test('normal panel: lazy private image on click, concurrent requests deduped and cache reused',async()=>{
  let resolve,viewers=0;const calls=[];
