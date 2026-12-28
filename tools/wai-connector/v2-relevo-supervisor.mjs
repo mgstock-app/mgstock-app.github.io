@@ -3,7 +3,7 @@
 import {createLeaseFence} from './v2-lease-fence.mjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const scopeOf=a=>({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia});
-export function createRelevoSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{}}){
+export function createRelevoSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval}){
  if(!['central','pc'].includes(role)||!Array.isArray(assignments)||assignments.length<1||assignments.length>30||
  (role==='pc'&&assignments.length!==1)||typeof coordinate!=='function'||typeof createMotor!=='function'||
  !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>300000)throw Error('Supervisor QA inválido');
@@ -12,7 +12,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
  const slots=new Map(assignments.map(a=>[a.sucursal,{a:Object.freeze({...a}),fence:null,motor:null,starting:null,closing:null,generacion:null,due:mono(),blocked:false,errors:0}]));
  const deadlineMono=mono()+Math.max(0,deadline-wall());
  const withinWindow=()=>wall()<deadline&&mono()<deadlineMono;
- let stopped=false,busy=null,stopping=null;
+ let stopped=false,busy=null,stopping=null,driver=null;
  const note=(s,stage)=>report({sucursal:s.a.sucursal,stage});
  function fenceFor(s){
   return createLeaseFence({mono,wall,onStop:async()=>{
@@ -39,19 +39,21 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
   try{return await s.closing;}finally{s.closing=null;}
  }
  async function releaseBatch(releases){
-  if(!releases.length)return;
+  if(!releases.length||!withinWindow())return;
   // Same batching interface as lease renewal; one central call for any number of handoffs.
   // A failed release must simply expire on the authority; never force a different generation.
   try{await coordinate(releases);}catch{/* remotely timed out; no retry storm */}
  }
  async function run(){
   if(stopped)return;
-  if(!withinWindow()){await stop();return;}
+  if(!withinWindow()){await stop({release:false});return;}
   const requests=[],releases=[],pending=new Map();
   for(const s of slots.values()){
    if(s.blocked)continue;
-   if(s.generacion&&(!s.fence?.check()||s.motor?.stopped())){
-    const rel=await stopSlot(s,'motor detenido',{permanent:!!s.motor?.stopped()});
+   const leaseAlive=s.generacion?s.fence?.check():false;
+   if(s.generacion&&(!leaseAlive||s.motor?.stopped())){
+    const permanent=s.motor?.permanentFailure?.()===true||(leaseAlive&&s.motor?.stopped()&&typeof s.motor.permanentFailure!=='function');
+    const rel=await stopSlot(s,'motor detenido',{permanent});
     // A locally expired turn is never extended or immediately retried.
     if(rel)releases.push(rel);
     backoff(s);
@@ -77,6 +79,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
    return;
   }
   if(stopped)return;
+  if(!withinWindow()){await stop({release:false});return;}
   // Coordinator returns keyed responses, never an ordered list of ambiguous lines.
   if(!(responses instanceof Map)||[...responses.keys()].some(k=>!pending.has(k))){
    // Malformed batch is indistinguishable from failed coordination.
@@ -126,7 +129,9 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
     continue;
    }
    if(s.motor?.stopped()){
-    const rel=await stopSlot(s,'motor detenido',{permanent:true});if(rel)releases.push(rel);
+    const permanent=s.motor.permanentFailure?.()!==false;
+    const rel=await stopSlot(s,'motor detenido',{permanent});if(rel)releases.push(rel);
+    if(!permanent)backoff(s);
     continue;
    }
    // QA only: keep enough local margin for sends; a production batch must combine lease+signal.
@@ -134,23 +139,38 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
   }
   await releaseBatch(releases);
  }
+ // Local-only watchdog must run even when a batch/operation is stuck.
+ function watchdog(){
+  if(stopped)return false;
+  if(!withinWindow()){void stop({release:false});return false;}
+  for(const s of slots.values())if(s.generacion&&s.fence&&!s.fence.check())void s.fence.stop('turno vencido');
+  return true;
+ }
  function tick(){
-  if(stopped)return Promise.resolve();
+  if(!watchdog())return Promise.resolve();
   if(busy)return busy;
   busy=run().finally(()=>{busy=null;});
   return busy;
  }
- function stop(){
+ function start(){
+  if(stopped||driver!==null)return false;
+  // Explicit opt-in only; no service, startup or timer when module is imported/created.
+  driver=setIntervalFn(()=>{if(watchdog())void tick().catch(()=>{void stop({release:false});});},1000);
+  void tick().catch(()=>{void stop({release:false});});
+  return true;
+ }
+ function stop({release=true}={}){
   if(stopping)return stopping;
   stopped=true;
+  if(driver!==null){clearIntervalFn(driver);driver=null;}
   stopping=(async()=>{
    // Invalidate all fences synchronously before waiting for slow transports.
    for(const s of slots.values())if(s.fence)void s.fence.stop('fin');
    const releases=(await Promise.all([...slots.values()].map(s=>stopSlot(s,'fin')))).filter(Boolean);
-   await releaseBatch(releases);
+   if(release&&withinWindow())await releaseBatch(releases);
   })();
   return stopping;
  }
  function state(){return [...slots.values()].map(s=>({sucursal:s.a.sucursal,titular:!!s.generacion&&s.fence?.check()===true,blocked:s.blocked,motor:!!s.motor}));}
- return {tick,stop,state,stopped:()=>stopped};
+ return {tick,start,watchdog,stop,state,stopped:()=>stopped};
 }
