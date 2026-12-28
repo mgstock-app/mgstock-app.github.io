@@ -16,6 +16,11 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
  create function wai_web_ligero(uuid) returns boolean language sql as $$select true$$;
  create function wai_pedidos_internos(uuid) returns boolean language sql as $$select false$$;
  create table wai_piloto_entorno(id boolean primary key,habilitado boolean);insert into wai_piloto_entorno values(true,true);
+ create table test_lineas(id uuid primary key,numero text,sucursal uuid);
+ create table wai_sesiones(habilitacion_id uuid primary key,estado text,senal_at timestamptz,wa_verificada_at timestamptz,qr text);
+ create function wai_central_lineas() returns table(id uuid,numero text,sucursal uuid) language sql as $$select * from gestlok_chat_private.test_lineas$$;
+ create function wai_piloto_consumo_vigente() returns boolean language sql as $$select coalesce(current_setting('test.enabled',true),'')<>'off'$$;
+ create function wai_recepcion_activa(uuid) returns boolean language sql as $$select exists(select 1 from gestlok_chat_private.wai_sesiones where habilitacion_id=$1 and estado='conectado' and senal_at>now()-interval '30 seconds' and wa_verificada_at>now()-interval '35 seconds')$$;
  create table wai_pilotos(id uuid primary key,sucursal_id uuid,habilitacion_id uuid,tester text,creado_at timestamptz,vence_at timestamptz,cancelado boolean default false,alerta_sync text,alerta_sync_at timestamptz);
  create index wai_pilotos_canal_contacto_idx on wai_pilotos(sucursal_id,whatsapp_exclusion_key(tester));
  create function wai_piloto_vigente(wai_pilotos) returns boolean language sql as $$select $1.vence_at>statement_timestamp() and not $1.cancelado$$;
@@ -38,6 +43,9 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
  `);
  const q=async(s,args=[]) => (await db.query(s,args)).rows;
  await q("select set_config('test.uid',$1,false)",[id(99)]);
+ // Two unrelated local lines; a QR payload must never be returned by metadata.
+ await db.exec(`insert into test_lineas values('${id(10)}','+5491100000000','${id(1)}'),('${id(11)}','+5491100000011','${id(2)}');
+ insert into wai_sesiones values('${id(10)}','conectado',now(),now(),'QR-SECRETO-FICTICIO'),('${id(11)}','conectado',now(),now(),'QR-OTRA-SUCURSAL');`);
  // 60 distinct canonical threads, 2 pilots each, 120 history rows each.
  await db.exec(`
  insert into wai_pilotos(id,sucursal_id,habilitacion_id,tester,creado_at,vence_at)
@@ -65,8 +73,11 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
  update wai_pilotos set alerta_sync='voto_incierto',alerta_sync_at=now()-interval '1 minute' where id='${hilo(55)}';
  `);
  const totalBefore=(await q('select count(*)::integer n from wai_mensajes'))[0].n;
- const get=async({local=id(1),vista='activas',busqueda='',texto=false,limite=10,snapshot=null,cursor=null,rev=null,etag=null,hiloActivo=null}={})=>(await q('select public.gestlok_chat_wai_bandeja_resumen($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) r',[local,vista,busqueda,texto,limite,snapshot,cursor?JSON.stringify(cursor):null,rev,etag,hiloActivo]))[0].r;
+ const get=async({local=id(1),vista='activas',busqueda='',texto=false,limite=10,snapshot=null,cursor=null,rev=null,etag=null,hiloActivo=null,soloSenal=false}={})=>(await q('select public.gestlok_chat_wai_bandeja_resumen($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) r',[local,vista,busqueda,texto,limite,snapshot,cursor?JSON.stringify(cursor):null,rev,etag,hiloActivo,soloSenal]))[0].r;
  const start=performance.now(),first=await get(),firstMs=performance.now()-start;
+ assert.equal(first.conexion.length,1);assert.equal(first.conexion[0].id,id(10));assert.equal(first.conexion[0].estado,'conectado');assert.ok(first.conexion[0].valida_hasta);assert.ok(first.conexion[0].vigencia_ms>0&&first.conexion[0].vigencia_ms<=30000);
+ assert.ok(!JSON.stringify(first).includes('QR-SECRETO'));assert.ok(!('numero' in first.conexion[0]));assert.ok(!('qr' in first.conexion[0]));
+ const only=await get({soloSenal:true});assert.equal(only.solo_senal,true);assert.ok(!('chats' in only));assert.equal(only.conexion.length,1);
  assert.equal(first.chats.length,10);assert.equal(first.total_vista,58);assert.equal(first.archivadas,1);
  assert.deepEqual(first.urgencias,{reclamos:2,pedidos:1,humanos:1});
  assert.equal(first.incidencias.total,1);assert.equal(first.incidencias.ultima.hilo,hilo(55));
@@ -83,7 +94,7 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
   assert.ok(a.prioridad>b.prioridad||a.prioridad===b.prioridad&&(Date.parse(a.fecha)>Date.parse(b.fecha)||Date.parse(a.fecha)===Date.parse(b.fecha)&&a.id<b.id));
  }
  const unchangedStart=performance.now(),unchanged=await get({etag:first.etag}),unchangedMs=performance.now()-unchangedStart;
- assert.equal(unchanged.sin_cambios,true);assert.equal('chats' in unchanged,false);assert.equal(unchanged.revision_orden,first.revision_orden);
+ assert.equal(unchanged.sin_cambios,true);assert.equal(unchanged.conexion.length,1);assert.equal('chats' in unchanged,false);assert.equal(unchanged.revision_orden,first.revision_orden);
  assert.equal((await get({busqueda:'aguila'})).chats[0].id,hilo(30));assert.equal((await get({busqueda:'nombre unico'})).chats[0].id,hilo(31));
  assert.equal((await get({busqueda:'(11) 00-0030'})).chats[0].id,hilo(30));
  assert.equal((await get({busqueda:'Frase especial'})).chats.length,0);
@@ -93,6 +104,10 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
  assert.equal((await get({vista:'urgentes'})).total_vista,4);
  const selected=await get({hiloActivo:hilo(30)});assert.equal(selected.seleccion.hilo,hilo(30));assert.ok(!selected.chats.some(x=>x.id===hilo(30)));assert.ok(!('mensajes' in selected.seleccion));assert.equal((await get({hiloActivo:id(9000)})).seleccion,null);
  await q('update wai_mensajes set entregado_at=clock_timestamp() where id=$1',[selected.seleccion.ultima_salida_id]);const markerChanged=await get({hiloActivo:hilo(30),etag:selected.etag});assert.equal(markerChanged.sin_cambios,false);assert.ok(markerChanged.seleccion.ultima_salida_entregada_at);
+ await q("update wai_sesiones set wa_verificada_at=now()-interval '40 seconds' where habilitacion_id=$1",[id(10)]);
+ const staleSignal=await get({etag:first.etag});assert.equal(staleSignal.conexion[0].estado,'verificando');assert.equal(staleSignal.sin_cambios,true);
+ await q("select set_config('test.enabled','off',false)");const stopped=await get();assert.equal(stopped.piloto_pausado,true);assert.ok(!('chats' in stopped));assert.deepEqual(stopped.conexion,[]);
+ await q("select set_config('test.enabled','on',false)");
  const noUnread=await get({busqueda:'0009'});assert.equal(noUnread.chats.find(c=>c.id===hilo(9)).sin_leer,0);
  assert.ok(!(await get({vista:'sin_leer',busqueda:'0009'})).chats.some(c=>c.id===hilo(9)));
  await q("select set_config('test.uid',$1,false)",[id(98)]);
@@ -110,7 +125,7 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
  await q("insert into wai_mensajes(piloto_id,direccion,texto,creado_at,estado) values($1,'entrada','Volvió el contacto',clock_timestamp(),'recibido')",[hilo(5)]);
  const reopened=await get({busqueda:'0005'});assert.equal(reopened.chats.find(c=>c.id===hilo(5)).visibilidad,null);
  assert.equal(reopened.archivadas,0);
- const [priv]=await q("select has_function_privilege('anon','public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid)','execute') anon,has_function_privilege('authenticated','public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid)','execute') authd");
+ const [priv]=await q("select has_function_privilege('anon','public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid,boolean)','execute') anon,has_function_privilege('authenticated','public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid,boolean)','execute') authd");
  assert.deepEqual(priv,{anon:false,authd:true});
  const [full]=await q("select octet_length(jsonb_agg(jsonb_build_object('id',m.id,'texto',m.texto,'foto',m.imagen_url,'estado',m.estado))::text) bytes from wai_mensajes m join wai_pilotos p on p.id=m.piloto_id where p.sucursal_id=$1",[id(1)]);
  const pageBytes=Buffer.byteLength(JSON.stringify(first)),unchangedBytes=Buffer.byteLength(JSON.stringify(unchanged));
