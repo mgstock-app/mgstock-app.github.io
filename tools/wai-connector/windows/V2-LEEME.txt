@@ -1,0 +1,12 @@
+GESTLOK WAI V2 - Munro - Instalador de ensayo
+Preparación de señal v4 e imágenes manuales. INSTALADO NO SIGNIFICA ACTIVO.
+Este paquete no inicia WhatsApp, no tiene configuracion privada,
+no crea conexiones ni accesos automaticos, ni modifica WAI anterior.
+El motor permanece detenido hasta una prueba expresamente autorizada
+por administracion con ventana de servidor y linea concreta.
+No copie configuraciones ni sesiones anteriores. No ejecute node manualmente
+sin que administracion prepare y confirme la prueba.
+Para verificar la instalacion, abra LEEME.txt desde Inicio.
+Para retirar el software nuevo, use Aplicaciones instaladas de Windows.
+La instalacion anterior y sus datos quedan intactos; su detencion es
+una operacion separada.
