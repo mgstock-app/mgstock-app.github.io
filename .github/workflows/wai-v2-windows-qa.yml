@@ -1,0 +1,64 @@
+name: WAI v2 - Windows QA (sin publicar)
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/windows/v2-*'
+      - 'tools/wai-connector/windows/V2-LEEME.txt'
+      - '.github/workflows/wai-v2-windows-qa.yml'
+permissions:
+  contents: read
+jobs:
+  preparation:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+      - name: Pruebas del nuevo motor
+        run: npm --prefix tools/wai-connector ci --no-audit --no-fund
+      - run: node --test tools/wai-connector/v2-engine.test.mjs tools/wai-connector/v2-munro-pilot.test.mjs
+      - name: Empaquetar un runtime independiente
+        run: node tools/wai-connector/windows/v2-build-payload.mjs windows-v2-payload
+      - name: Dependencias fijadas
+        working-directory: windows-v2-payload
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Compilar instalador sin autorun
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DVersion=2.0.${{ github.run_number }}" tools/wai-connector/windows/v2-installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Instalar y comprobar que nada se encienda
+        shell: pwsh
+        run: |
+          $startup = [Environment]::GetFolderPath('Startup')
+          $before = @(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          $exe = Resolve-Path 'windows-v2-output/GESTLOK-WAI-V2-MUNRO-ENSAYO.exe'
+          $p = Start-Process -FilePath $exe.Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+          $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { throw 'Fallo la instalacion' }
+          $dest = Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-V2-Munro-Piloto'
+          foreach ($name in @('node.exe','v2-munro-pilot.mjs','v2-auth.mjs','v2-engine.mjs','node_modules\@whiskeysockets\baileys\package.json','LEEME.txt')) {
+            if (-not (Test-Path (Join-Path $dest $name))) { throw "Falta $name" }
+          }
+          foreach ($name in @('local-public-config.json','config.private.json','connector.mjs','remote-auth.mjs','local-service.mjs','auto-update.mjs','engine-service.mjs','engine-supervisor.mjs')) {
+            if (Test-Path (Join-Path $dest $name)) { throw "Archivo prohibido: $name" }
+          }
+          $node = Join-Path $dest 'node.exe'
+          & $node --check (Join-Path $dest 'v2-munro-pilot.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Archivo invalido' }
+          & $node -e 'global.fetch=()=>{throw Error("network forbidden")}; const p=process.argv[1];process.argv[1]="";import(require("node:url").pathToFileURL(p)).then(()=>console.log("Importacion sin iniciar")).catch(()=>process.exit(1))' (Join-Path $dest 'v2-munro-pilot.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo importar el motor detenido' }
+          $after = @(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($before -join ',') -ne ($after -join ',')) { throw 'Se modifico el autoarranque' }
+          $running = @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $node })
+          if ($running.Count -ne 0) { throw 'Motor inesperadamente activo' }
+          Get-FileHash $exe.Path -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GESTLOK-WAI-V2-Munro-QA
+          path: windows-v2-output/GESTLOK-WAI-V2-MUNRO-ENSAYO.exe
+          retention-days: 7
