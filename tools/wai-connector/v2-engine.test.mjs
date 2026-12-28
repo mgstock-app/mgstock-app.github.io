@@ -40,7 +40,7 @@ function harness({branch='munro',allow=true,extra=false,onlyTester=false}={}){
  const make=()=>{const ev=makeEventBuffer({trace(){},debug(){},warn(){}});events.push(ev);openCount++;return {ev,user:{id:number.slice(1)+'@s.whatsapp.net'},ws:{isOpen:true},query:async()=>verified?{tag:'iq',attrs:{type:'result'}}:null,end(){this.ws.isOpen=false;ev.destroy();closed++;},sendMessage:async(j,content)=>{sent.push([j,content.image?'<imagen>':content.text]);return {key:{id:'wa'+sent.length}};}}};
  const link='https://gestlok.com.ar/chat/?s=mi-gusto-'+branch,order='https://tepido.com.ar/pedir?a=Mi-Gusto-'+(branch==='munro'?'Munro':'Don-Torcuato')+'&qr=X';
  const engine=createFreshEngine({lineId:line,number,allowedTester:onlyTester?client:null,deadline:start+300000,now:()=>now,auth,menuImage:async url=>{mediaLoads.push(url);return {image:Buffer.from([255,216,255,217]),mimetype:'image/jpeg'};},report:s=>stages.push(s),openSocket:async()=>make(),
- lease:async()=>{calls.push('lease');return granted?{ok:true,sessions:[{id:line,number},...(wrong?[{id:'other',number}]:[])]}:null;},
+ lease:async()=>{calls.push('lease');return granted?{ok:true,lease_seconds:45,sessions:[{id:line,number},...(wrong?[{id:'other',number}]:[])]}:null;},
  signal:async args=>{calls.push('signal');assert.notEqual(args.p_qr,'secret-never-logged');return {habilitada:true,numero:number,revision:rev,piloto:args.p_estado==='conectado'?{ensayos:jobs.length?[grant]:[],recepcion_entrante:reception,hora_servidor:new Date(now).toISOString()}:null};},
  rpc:async(name,a)=>{
   calls.push(name+':'+(a.p_accion||''));
@@ -133,5 +133,19 @@ test('manual publicity image is loaded only on explicit queued work, then text, 
   assert.deepEqual(h.sent,[[jid,'<imagen>'],[jid,'Publicidad ficticia']]);
   assert.deepEqual(h.mediaLoads,['https://example.invalid/publicidad.jpg']);
   assert.equal(h.calls.filter(c=>/auth|respaldo/.test(c)).length,0);
+ }finally{await h.engine.stop();}
+});
+
+test('a suspended process loses the local lease before its next server request and cannot dispatch',async()=>{
+ const h=harness({onlyTester:true});
+ try{
+  await h.engine.tick();h.events[0].emit('connection.update',{connection:'open'});
+  await settle(()=>h.engine.active());await settle(()=>h.engine.idle());
+  const before=h.calls.length;
+  h.advance(45000);
+  assert.equal(h.engine.active(),false);
+  h.events[0].emit('messages.upsert',{type:'notify',messages:[h.message('after-lease')]});
+  await settle(()=>h.engine.idle());assert.equal(h.calls.length,before);assert.equal(h.sent.length,0);
+  h.deny();await h.engine.tick();await h.engine.stop();assert.equal(h.engine.stopped(),true);
  }finally{await h.engine.stop();}
 });

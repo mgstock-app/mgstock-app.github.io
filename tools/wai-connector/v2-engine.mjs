@@ -9,11 +9,11 @@ const numberFrom=id=>{const m=/^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(id||'');r
 export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,auth,menuImage,allowedTester=null,onQr=()=>{},newMessageId=()=>null,now=Date.now,deadline,report=()=>{},workerFactory=multiPilotTransport}){
  if(allowedTester!==null&&(!phoneKey(allowedTester)||phoneKey(allowedTester)===phoneKey(number)))throw Error('Contacto de ensayo inválido');
  if(!uuid.test(lineId)||!phoneKey(number)||!Number.isFinite(deadline)||deadline<=now()||deadline-now()>300000)throw Error('Ventana de QA inválida');
- let socket=null,worker=null,granted=false,revision=null,ready=false,dispatchReady=false,connected=false,ended=false,busy=null,closing=null,qr=null,qrAt=0,retry=false,scheduled=false,queue=[],draining=null,retryAt=0,attempts=0,epoch=0,disconnecting=null;
+ let leaseUntil=0,socket=null,worker=null,granted=false,revision=null,ready=false,dispatchReady=false,connected=false,ended=false,busy=null,closing=null,qr=null,qrAt=0,retry=false,scheduled=false,queue=[],draining=null,retryAt=0,attempts=0,epoch=0,disconnecting=null;
  const grantIds=new Set();
  const testerPhone=allowedTester===null?null:phoneKey(allowedTester);
  const jidPhone=jid=>phoneKey(numberFrom(jid));
- const active=()=>!ended&&granted&&connected&&ready&&!!socket&&socket.ws?.isOpen===true&&now()<deadline;
+ const active=()=>!ended&&granted&&connected&&ready&&!!socket&&socket.ws?.isOpen===true&&now()<deadline&&now()<leaseUntil;
  function note(stage){report(stage);}
  const restricted=(name,args)=>{
   if(!active()||!permitted.has(name)||name==='gestlok_chat_wai_piloto_motor'&&!actions.has(args?.p_accion)||args?.p_revision!==revision)return Promise.resolve(null);
@@ -41,7 +41,7 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
  function soon(){if(ended)return;retry=true;if(busy||scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;if(retry&&!ended)void tick();});}
  function disconnect(){
   if(disconnecting)return disconnecting;
-  granted=false;ready=false;dispatchReady=false;connected=false;qr=null;queue=[];grantIds.clear();epoch++;
+  granted=false;leaseUntil=0;ready=false;dispatchReady=false;connected=false;qr=null;queue=[];grantIds.clear();epoch++;
   const old=socket;socket=null;const w=worker;worker=null;w?.reset();
   if(old){try{old.end(undefined);}catch{}}
   disconnecting=auth.flush().finally(()=>{disconnecting=null;});return disconnecting;
@@ -52,7 +52,7 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
   socket=await openSocket(auth.state);if(ended||epoch!==mine){socket?.end(undefined);socket=null;return;}
   const current=socket;
   worker=workerFactory({socket:current,active,rpc:restricted,now,lightweight:true,immediate:true,initialOpen:false,initialRevision:revision,centralAllowed:true,menuImage,newMessageId:()=>newMessageId(current.user?.id),diagnostic:stage=>note(stage),ownJids:()=>[current.user?.id,current.user?.lid,auth.state.creds.me?.id,auth.state.creds.me?.lid]});
-  const valid=()=>!ended&&socket===current&&epoch===mine;
+  const valid=()=>!ended&&socket===current&&epoch===mine&&now()<deadline&&now()<leaseUntil;
   current.ev.on('creds.update',()=>{if(valid())void auth.saveCreds().catch(()=>{note('auth_local_error');void stop();});});
   current.ev.on('messages.upsert',e=>{if(valid())enqueue(e);});
   current.ev.on('messages.update',e=>{if(valid()&&active())void worker.receipt(e).catch(()=>note('recibo_error'));});
@@ -78,9 +78,16 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
   if(now()>=deadline){void stop();return;}
   if(disconnecting)await disconnecting;
   if(ended)return;
+  const leaseStarted=now();
   const l=await lease();
   if(ended)return;
   if(l?.ok!==true||!Array.isArray(l.sessions)||l.sessions.length!==1||l.sessions[0].id!==lineId||phoneKey(l.sessions[0].number)!==phoneKey(number)){note('turno_denegado');void stop();return;}
+  // The authority grants at most 45s. Count from BEFORE the RPC, with a safety margin.
+  // A paused or slow process must not send from a locally expired lease.
+  const leaseSeconds=Number(l.lease_seconds);
+  if(!Number.isFinite(leaseSeconds)||leaseSeconds<=1||leaseSeconds>45){note('turno_invalido');void stop();return;}
+  leaseUntil=Math.min(deadline,leaseStarted+leaseSeconds*1000-1000);
+  if(now()>=leaseUntil){note('turno_vencido');void stop();return;}
   granted=true;
   // Verify actual authenticated transport; process alive or stale open is insufficient.
   let verified=false;
@@ -90,6 +97,7 @@ export function createFreshEngine({lineId,number,lease,signal,rpc,openSocket,aut
   if(qr&&now()-qrAt>=40000)qr=null;
   const s=await signal({p_revision:revision,p_estado:verified?'conectado':qr?'qr':socket?'reconectando':null,p_numero:verified?number:null,p_qr:qr});
   if(ended)return;
+  if(now()>=leaseUntil){note('turno_vencido');void stop();return;}
   if(!s||s.habilitada!==true||phoneKey(s.numero)!==phoneKey(number)||!uuid.test(s.revision)){note('control_denegado');void stop();return;}
   if(revision&&revision!==s.revision){note('revision_cambiada');void stop();return;}
   revision=s.revision;

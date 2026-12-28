@@ -9,7 +9,7 @@ import pino from 'pino';
 import {loadConfig,PROD_URL,createPilotBudget,protectDirectory} from './config.mjs';
 import {localEncryptedAuth} from './v2-auth.mjs';
 import {createFreshEngine} from './v2-engine.mjs';
-import {createMenuImageCache} from './menu-media.mjs';
+import {createMenuImageCache,createPilotImageLoader} from './menu-media.mjs';
 import {phoneKey} from './session.mjs';
 import qrcode from './v2-qr.cjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -32,7 +32,8 @@ async function main(){
  const base=await protectDirectory(join(homedir(),'.gestlok-wai-v2-pilotos'));
  const budget=createPilotBudget({maxCalls:59,maxTotalCalls:59,maxWindowBytes:1024*1024,maxTotalBytes:1024*1024});
  let engine,timer,cutoff,key=null,stopping=false,owned=false,calls=0,bytes=0,reason='fin',auth;
- const summary=()=>console.log('[WAI v2] FIN | RPC '+calls+' / 60 | bytes de respuesta '+bytes+' | autenticación Supabase 0 | '+reason);
+ const media=createPilotImageLoader({maxBytes:512*1024,maxDownloads:1,allowed:()=>!stopping&&Date.now()<deadline});
+ const summary=()=>console.log('[WAI v2] FIN | RPC '+calls+' / 60 | bytes de respuesta '+bytes+' | imagen descargas '+media.stats().downloads+' / 1 · bytes '+media.stats().bytes+' / 524288 | autenticación Supabase 0 | '+reason);
  async function end(why='fin'){
   if(stopping)return;stopping=true;reason=why;clearInterval(timer);clearTimeout(cutoff);
   const stopped=engine?.stop(); // Disable receipt and send immediately, before cutoff RPC.
@@ -57,7 +58,7 @@ async function main(){
  try{
   engine=createFreshEngine({lineId:line,number,allowedTester:tester,deadline,auth,newMessageId:generateMessageIDV2,report:stage=>console.log('[WAI v2]',stage),
    onQr:qr=>{console.log('Escaneá con WhatsApp del local → Dispositivos vinculados. No compartas este QR.');console.log(drawQr(qr));},
-   menuImage:createMenuImageCache({environment:'produccion'}),lease:async()=>{
+   menuImage:createMenuImageCache({environment:'produccion',loader:media.load,maxEntries:1,maxBytes:512*1024}),lease:async()=>{
     const result=await call('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:'sincronizar_v3'});
     if(result?.sessions?.length===1&&result.sessions[0].id===line&&phoneKey(result.sessions[0].number)===phoneKey(number)&&/^[a-f0-9]{64}$/.test(result.sessions[0].key||'')){key=result.sessions[0].key;owned=true;}else key=null;
     return key?result:null;

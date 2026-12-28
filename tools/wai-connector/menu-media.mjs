@@ -67,3 +67,41 @@ export function createMenuImageCache({environment='prueba',loader=loadMenuImage,
   pending.set(url,promise);const result=await promise;return {...result,image:Buffer.from(result.image)};
  };
 }
+
+// Separate bounded pilot budget for storage egress, independent of Supabase RPC bodies.
+// One explicit image load per window; failed requests also consume that attempt.
+export function createPilotImageLoader({fetcher=fetch,maxBytes=512*1024,maxDownloads=1,allowed=()=>true}={}){
+ if(!Number.isSafeInteger(maxBytes)||maxBytes<=0||maxBytes>MAX||!Number.isSafeInteger(maxDownloads)||maxDownloads<1||maxDownloads>4)throw Error('Presupuesto imagen inválido');
+ let bytes=0,downloads=0;
+ async function bounded(url,options){
+  if(!allowed()||downloads>=maxDownloads||bytes>=maxBytes)throw Error('Límite de imágenes del ensayo');
+  downloads++;
+  const res=await fetcher(url,options);
+  const length=Number(res.headers.get('content-length'));
+  if(!res.ok||res.redirected||!res.body||length>maxBytes-bytes){
+   await res.body?.cancel().catch(()=>{});
+   throw Error('Imagen fuera del presupuesto de ensayo');
+  }
+  const reader=res.body.getReader();
+  let closed=false;
+  async function close(cancel){
+   if(closed)return;closed=true;
+   try{if(cancel)await reader.cancel();}catch{}finally{reader.releaseLock();}
+  }
+  const body=new ReadableStream({
+   async pull(controller){
+    try{
+     if(!allowed()){await close(true);controller.error(Error('Ventana cerrada'));return;}
+     const {value,done}=await reader.read();
+     if(done){await close(false);controller.close();return;}
+     bytes+=value.byteLength;
+     if(!allowed()||bytes>maxBytes){await close(true);controller.error(Error('Límite de bytes de imágenes'));return;}
+     controller.enqueue(value);
+    }catch(e){await close(true);controller.error(e);}
+   },
+   cancel:()=>close(true)
+  });
+  return {ok:res.ok,redirected:res.redirected,headers:res.headers,body};
+ }
+ return {load:(url,options)=>loadMenuImage(url,{...options,fetcher:bounded}),stats:()=>({downloads,bytes})};
+}
