@@ -20,7 +20,7 @@ function controls(){
 }
 function expire(){
  clearTimeout(timer);timer=null;state=null;deadline=0;hideDialog();mustRefresh=true;
- $('mensajes').replaceChildren();$('local').textContent='Contacto de prueba';$('publicidad-estado').textContent='';
+ $('mensajes').replaceChildren();$('local').textContent='Contacto de prueba';$('publicidad-estado').textContent='';$('texto').value='';$('confirmacion-texto').textContent='';
  status('Ensayo finalizado o sin autorización. No se hacen más consultas automáticas.');controls();
 }
 function paint(){
