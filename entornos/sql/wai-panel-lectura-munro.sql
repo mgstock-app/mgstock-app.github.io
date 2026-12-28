@@ -1,5 +1,19 @@
 -- Borrador de diagnóstico. NO aplicar a producción hasta aprobar el panel de solo lectura.
 begin;
+-- Ventana independiente del motor. Por defecto: sin autorización; ningún RPC público puede abrirla.
+create table if not exists gestlok_chat_private.wai_panel_lectura_munro_control (
+ id boolean primary key default true check(id),
+ sucursal_id uuid,
+ usuario_id uuid,
+ desde timestamptz,
+ hasta timestamptz,
+ check ((sucursal_id is null and usuario_id is null and desde is null and hasta is null)
+    or (sucursal_id is not null and usuario_id is not null and desde is not null and hasta is not null
+      and hasta>desde and hasta-desde<=interval '15 minutes'))
+);
+alter table gestlok_chat_private.wai_panel_lectura_munro_control enable row level security;
+revoke all on gestlok_chat_private.wai_panel_lectura_munro_control from public,anon,authenticated;
+insert into gestlok_chat_private.wai_panel_lectura_munro_control(id) values(true) on conflict do nothing;
 create or replace function public.gestlok_chat_wai_historial_munro_lectura(
  p_sucursal uuid,p_antes timestamptz default null,p_antes_id uuid default null,p_limite integer default 25)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
@@ -7,7 +21,11 @@ declare salida jsonb; cantidad integer;
 begin
  if auth.uid() is null
     or not exists(select 1 from gestlok_chat_private.sucursales s where s.id=p_sucursal and s.slug='mi-gusto-munro')
-    or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('gestionar','configurar') then
+    or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('gestionar','configurar')
+    or not exists(select 1 from gestlok_chat_private.wai_panel_lectura_munro_control c
+       where c.id and c.sucursal_id=p_sucursal and c.usuario_id=auth.uid()
+         and c.desde<=statement_timestamp() and c.hasta>statement_timestamp()
+         and c.hasta-c.desde<=interval '15 minutes') then
   raise exception 'Sin permiso' using errcode='42501';
  end if;
  if (p_antes is null) <> (p_antes_id is null) then raise exception 'Cursor inválido' using errcode='22023'; end if;

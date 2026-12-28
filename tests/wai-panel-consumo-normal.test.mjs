@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const src=readFileSync('public/chat/wai/wai.js','utf8');
 const segment=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+1));
 const ctx={};vm.createContext(ctx);
-vm.runInContext(segment('function isExplicitPanelPause(', 'let diagnosticCursor=null;'),ctx);
+vm.runInContext(segment('function isExplicitPanelPause(', 'let diagnosticCursor=null,'),ctx);
 const disconnected=[{habilitada:true,estado:'desconectado'}],connected=[{habilitada:true,estado:'conectado'}];
 function count5min(rows,known,paused,visible=true,alerts=false){
  const count={connection:0,inbox:0};let lastC=0,lastI=0;
@@ -46,8 +46,19 @@ test('normal panel: lazy private image on click, concurrent requests deduped and
 });
 test('diagnostic gate cannot activate motor and only explicitly scoped Munro reads',()=>{
  assert.match(src,/if\(globalPause&&!panelDiagnostic&&/);
- assert.match(src,/const panelDiagnostic=.*waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&params.get\('diagnostico'\)==='1'/);
- assert.match(src,/if\(panelDiagnostic\)\{void refreshDiagnosticHistory\(\);return;\}/);
+ assert.match(src,/const panelDiagnostic=.*waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&requestedDiagnostic&&diagnosticWindowActive\(\)/);
+ assert.match(src,/if\(requestedDiagnostic&&!panelDiagnostic\)\{access/);
+ assert.match(src,/if\(panelDiagnostic\)\{diagnosticExpiryTimer=setTimeout\(endPanelDiagnostic,Math.max\(0,diagnosticEnd-Date.now\(\)\)\);void refreshDiagnosticHistory\(\);return;\}/);
  assert.match(src,/if\(!readPortal&&!readHistory\)throw Error\('Diagnóstico sin sincronización: sólo lectura'\)/);
  assert.match(src,/if\(mine!==generation\|\|destroyed\)return false;\s+if\(panelHardPaused\(\)\)\{showPausedPanel\(\);return false;\}\s+loadCanal\(\);loadPublicidad\(\);\s+const b=await rpc\('wai_bandeja'/);
+});
+
+test('normal-shell diagnosis expiry checks duration and time before auth; closes without backend requests',()=>{
+ const now=1000000,env={diagnosticStart:now,diagnosticEnd:now+600000};vm.createContext(env);
+ vm.runInContext(segment('function diagnosticWindowActive(', 'const panelDiagnostic='),env);
+ assert.equal(env.diagnosticWindowActive(now-1),false);assert.equal(env.diagnosticWindowActive(now),true);assert.equal(env.diagnosticWindowActive(now+600000),false);
+ env.diagnosticEnd=now+900001;assert.equal(env.diagnosticWindowActive(now),false);
+ const calls=[],close={panelDiagnostic:true,destroyed:false,diagnosticExpiryTimer:1,sb:{auth:{stopAutoRefresh(){calls.push('stop-auth');}}},clearTimeout(){calls.push('stop-timer');},clearPrivate(){close.destroyed=true;calls.push('clear');},access(){calls.push('closed');},node(){}};
+ vm.createContext(close);vm.runInContext(segment('function endPanelDiagnostic(', 'async function refreshDiagnosticHistory('),close);
+ close.endPanelDiagnostic();assert.deepEqual(calls,['stop-timer','stop-auth','clear','closed']);
 });

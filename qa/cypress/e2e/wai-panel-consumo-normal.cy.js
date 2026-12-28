@@ -40,7 +40,7 @@ describe('WAI · panel normal ahorro y diagnóstico',()=>{
   cy.tick(300000);cy.window().then(w=>expect(w.waiCalls).to.have.length(initial));
  });
  it('normal shell diagnostic: only portal + read-only history; no connection, writes or polling at 5 min',()=>{
-  cy.intercept({pathname:'/chat/config.js'},{headers:{'content-type':'application/javascript'},body:'window.GESTLOK_CHAT_CONFIG={waiPanelLecturaMunro:true,serviciosPausados:true};'});
+  cy.intercept({pathname:'/chat/config.js'},{headers:{'content-type':'application/javascript'},body:'window.GESTLOK_CHAT_CONFIG='+JSON.stringify({waiPanelLecturaMunro:true,serviciosPausados:true,waiPanelLecturaMunroDesde:new Date(Date.now()-1000).toISOString(),waiPanelLecturaMunroHasta:new Date(Date.now()+600000).toISOString()})});
   cy.clock(Date.now(),['Date','setTimeout','clearTimeout','setInterval','clearInterval']);
   cy.visit('/wai/?local=mi-gusto-munro&diagnostico=1');
   cy.contains('button','Cliente ficticio').click();cy.contains('Texto de diagnóstico').should('be.visible');
@@ -51,5 +51,6 @@ describe('WAI · panel normal ahorro y diagnóstico',()=>{
   cy.window().then(w=>expect(w.waiCalls).to.have.length(2));
   cy.contains('button','Actualizar historial').click();
   cy.window().then(w=>expect(w.waiCalls.map(x=>x.name)).to.deep.equal(['gestlok_chat_wai_portal_inicio','gestlok_chat_wai_historial_munro_lectura','gestlok_chat_wai_historial_munro_lectura']));
+  cy.tick(301000);cy.contains('Diagnóstico WAI cerrado').should('be.visible');cy.window().then(w=>expect(w.waiCalls).to.have.length(3));
  });
 });
