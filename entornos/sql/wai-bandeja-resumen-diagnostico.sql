@@ -78,7 +78,12 @@ begin
  insert into gestlok_chat_private.wai_diag_resumen_sesiones(ventana_id,sesion,usuario_id,lecturas,ultimo_at)
  values(w.id,p_sesion,u,1,t) on conflict(ventana_id,sesion) do update set lecturas=gestlok_chat_private.wai_diag_resumen_sesiones.lecturas+1,ultimo_at=excluded.ultimo_at;
  comienzo:=clock_timestamp();
- r:=gestlok_chat_private.wai_bandeja_resumen_diag_core(w.sucursal_id,'activas','',false,25,null,null,null,p_etag,null,false);
+ begin
+  r:=gestlok_chat_private.wai_bandeja_resumen_diag_core(w.sucursal_id,'activas','',false,25,null,null,null,p_etag,null,false);
+ exception when others then
+  -- Do not pass underlying SQL error/detail to browser; quota remains charged.
+  return jsonb_build_object('ok',false,'detenido',true,'mensaje','Diagnóstico no disponible');
+ end;
  ms:=round(extract(epoch from (clock_timestamp()-comienzo))*1000,2);
  -- No actual conversation JSON, line ID, phone, aliases, messages, photo links or auth material.
  return jsonb_build_object('ok',true,'senal','pausada_ficticia','sin_cambios',coalesce((r->>'sin_cambios')::boolean,false),
