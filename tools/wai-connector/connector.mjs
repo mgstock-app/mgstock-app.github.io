@@ -23,6 +23,19 @@ process.umask(0o077);
 // INICIAR-WAI.cmd → Prueba · INICIAR-WAI-PRODUCCION.cmd → gestlok.com.ar. También acepta la ruta de un JSON importado.
 const arg=process.argv[2];
 const localMode=/^local:(produccion|prueba)$/.exec(arg||'');
+// The obsolete local/respaldo worker is retired, including old trial installers.
+// Stay idle and acknowledge the official updater: exiting immediately would make
+// its legacy supervisor restart endlessly. Never load a legacy profile, open a
+// socket, start telemetry or query Supabase. The new v2 engine is independent.
+if(localMode){
+ console.log('GESTLOK WAI · respaldo anterior retirado. Instalación y datos conservados.');
+ const idleLegacy=setInterval(()=>{},60000);
+ const stopLegacy=code=>{clearInterval(idleLegacy);process.exit(code);};
+ const signalLegacy=()=>stopLegacy(0),updateLegacy=msg=>{if(msg?.type==='wai-update')stopLegacy(75);};
+ process.on('SIGINT',signalLegacy);process.on('SIGTERM',signalLegacy);
+ if(process.send){process.on('message',updateLegacy);process.send({type:'wai-ready'},()=>{});}
+ await new Promise(()=>{});
+}
 const configFile=resolve(arg==='produccion'?defaultConfig('produccion'):!arg||arg==='prueba'?defaultConfig('prueba'):arg);
 const config=localMode?await loadLocalConfig(localMode[1]):await loadConfig(configFile);
 // Pausa de producción solicitada: no iniciar sockets, telemetría, inventario ni RPC.
