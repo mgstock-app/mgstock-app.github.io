@@ -38,13 +38,18 @@ test("Conteo: no solicita estado hasta abrir el módulo en ninguna de las dos su
 
 test("pausa productiva: no inicia cliente WAI ni solicita permisos o APIs push",async()=>{
  const url="https://vgsepaaewbctjsjcpeta.supabase.co";
- class NodeMock{constructor(){this.children=[]} append(x){this.children.push(x)}setAttribute(){}addEventListener(){}replaceChildren(...x){this.children=x}}
+ class NodeMock{constructor(tag=''){this.tag=tag;this.children=[];this.attrs={};} append(x){this.children.push(x)}setAttribute(k,v){this.attrs[k]=v;}addEventListener(){}replaceChildren(...x){this.children=x}}
  const root=new NodeMock();const window={GESTLOK_CHAT_CONFIG:{url,serviciosPausados:true},SPM_CONFIG:{url,serviciosPausados:true},alert(){}};
- const doc={getElementById:()=>root,createElement:()=>new NodeMock(),createTextNode:x=>x,addEventListener(){}};
+ const doc={documentElement:{dataset:{}},getElementById:()=>root,createElement:tag=>new NodeMock(tag),createTextNode:x=>x,addEventListener(){}};
  let calls=0;
+ window.supabase={createClient(){calls++;throw Error("No debe iniciar cliente")}};
  const ctx={window,document:doc,location:{pathname:"/wai/",search:"",hostname:"gestlok.com.ar",protocol:"https:"},URLSearchParams,Node:NodeMock,navigator:{clearAppBadge:async()=>{}},fetch(){calls++;throw Error("No debe llamar API")},supabase:{createClient(){calls++;throw Error("No debe iniciar cliente")}}};
  vm.runInNewContext(read("public/chat/wai/wai.js"),ctx);
- assert.equal(root.children.length,1);assert.equal(calls,0);
+ assert.equal(root.children.length,1);assert.equal(doc.documentElement.dataset.waiVisualPreview,'true');
+ const flat=n=>n instanceof NodeMock?[n,...n.children.flatMap(flat)]:[];
+ const controls=flat(root).filter(n=>['button','input','textarea'].includes(n.tag));
+ assert.ok(controls.length>=10);assert.ok(controls.every(n=>Object.hasOwn(n.attrs,'disabled')));
+ assert.equal(calls,0);
  vm.runInNewContext(read("public/stock/gestlok-push.js"),ctx);
  window.GestLokPush.attach({miRol:()=>"dueno",S:{local:"munro",me:{email:"ficticio"}}});
  assert.equal(window.GestLokPush.homePrompt(),"");
