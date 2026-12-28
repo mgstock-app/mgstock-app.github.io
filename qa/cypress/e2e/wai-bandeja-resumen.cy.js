@@ -75,9 +75,16 @@ describe('WAI · bandeja resumida opt-in',()=>{
   calls().should(c=>expect(c.some(([n,a])=>n==='gestlok_chat_wai_bandeja_resumen'&&a.p_buscar_mensajes===true)).to.equal(true));
   calls().should(c=>expect(c.filter(([n])=>n==='gestlok_chat_wai_bandeja'||n==='gestlok_chat_wai_conexiones')).to.have.length(0));
  });
+ it('móvil corto: los filtros no tapan las conversaciones y se puede abrir un hilo',()=>{
+  open(375);
+  cy.get('.chat-list').then($list=>expect($list[0].getBoundingClientRect().height).to.be.at.least(70));
+  cy.get('.chat-row').first().scrollIntoView().should('be.visible').click();
+  cy.contains('.thread','Historial de Cliente 0').should('be.visible');
+ });
  it('hilo seleccionado, refresco incremental y fallo sin fallback',()=>{
   open();
-  cy.contains('.chat-row','Cliente 0').click();
+  cy.get('.chat-list').scrollTo('top');
+  cy.contains('.chat-row','Cliente 0').scrollIntoView().should('be.visible').click();
   cy.contains('.thread','Historial de Cliente 0').should('be.visible');
   calls().should(c=>expect(c.filter(([n,a])=>n==='gestlok_chat_wai_bandeja'&&a.p_accion==='hilo')).to.have.length(1));
   cy.contains('button','Actualizar bandeja').click();
