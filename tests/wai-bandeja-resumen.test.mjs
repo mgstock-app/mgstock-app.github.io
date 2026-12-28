@@ -108,6 +108,7 @@ test('Bandeja resumida WAI: prioridad global, paginación sin huecos, permiso, b
  const staleSignal=await get({etag:first.etag});assert.equal(staleSignal.conexion[0].estado,'verificando');assert.equal(staleSignal.sin_cambios,true);
  await q("select set_config('test.enabled','off',false)");const stopped=await get();assert.equal(stopped.piloto_pausado,true);assert.ok(!('chats' in stopped));assert.deepEqual(stopped.conexion,[]);
  await q("select set_config('test.enabled','on',false)");
+ await q('delete from test_lineas where id=$1',[id(10)]);const noLine=await get();assert.equal(noLine.piloto_pausado,true);assert.ok(!('chats' in noLine));await q('insert into test_lineas values($1,$2,$3)',[id(10),'+5491100000000',id(1)]);
  const noUnread=await get({busqueda:'0009'});assert.equal(noUnread.chats.find(c=>c.id===hilo(9)).sin_leer,0);
  assert.ok(!(await get({vista:'sin_leer',busqueda:'0009'})).chats.some(c=>c.id===hilo(9)));
  await q("select set_config('test.uid',$1,false)",[id(98)]);
