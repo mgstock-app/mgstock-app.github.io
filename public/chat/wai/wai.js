@@ -630,7 +630,7 @@ function renderShell(){
  orderBoard=buildOrderBoard();
  workspace=node('div',{class:'workspace'},node('aside',{class:'inbox'},node('div',{class:'inbox-head'},node('p',{class:'eyebrow'},'Bandeja del local'),node('h2',{class:'inbox-title'},'Conversaciones',unreadSummary),puedeOperarChat()?button('+ Nuevo chat',()=>openDrawer('nuevo_chat'),'btn primary',{'aria-label':'Nuevo chat'}):null,search,archivedToggle=button('Archivadas',()=>{if((typeof summaryMode!=='undefined'&&summaryMode)){void changeSummaryView(summaryView==='archivadas'?'activas':'archivadas');return;}showArchived=!showArchived;renderList();},'btn wai-archived-toggle',{hidden:true,'aria-pressed':'false'}),(typeof summaryMode!=='undefined'&&summaryMode)?buildSummaryControls():null),list),
   node('section',{class:'chat','aria-label':'Conversación seleccionada'},head,historyNotice,thread,messageActionHost,orderHost,orderStatus,compose));
- shell=node('main',{class:'shell'},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
+ shell=node('main',{class:'shell'+((typeof summaryMode!=='undefined'&&summaryMode)?' wai-summary':'')},node('header',{class:'topbar'},brand(label),node('div',{class:'top-actions'},
   portal?.administradora?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Ver el estado de todos los locales'},'Conexiones'):(portal?.locales||[]).filter(l=>['gestionar','configurar'].includes(l.nivel)).length>1?node('a',{class:'toolbar-btn',href:hostSlug?'https://gestlok.com.ar/wai/':portalBase,title:'Cambiar de local'},'Mis locales'):null,
   orderAlertButton,
   button('📱 Vincular',()=>openDrawer('conexion'),'toolbar-btn',{'aria-label':'Vincular WhatsApp'}),
@@ -1675,7 +1675,7 @@ async function changeSummaryView(v){
  summaryView=v;showArchived=v==='archivadas';summaryHistory=false;search.value='';return resetSummary();
 }
 async function resetSummary(){
- clearTimeout(summaryTimer);summaryCursor=null;summaryPrevious=[];summaryEtag=null;summaryEpoch++;summaryStale=true;summaryReadError=false;renderSummaryControls();
+ clearTimeout(summaryTimer);summaryCursor=null;summaryPrevious=[];summaryEtag=null;summaryEpoch++;summaryStale=true;summaryReadError=false;if(typeof list!=='undefined'&&list)list.scrollTop=0;renderSummaryControls();
  return refreshSummary(false,true);
 }
 async function stepSummary(next){
@@ -1688,7 +1688,7 @@ async function stepSummary(next){
   if(!summaryPrevious.length)return;
   summaryCursor=summaryPrevious.pop();
  }
- summaryEpoch++;summaryEtag=null;summaryStale=true;return refreshSummary(false,true);
+ summaryEpoch++;summaryEtag=null;summaryStale=true;if(typeof list!=='undefined'&&list)list.scrollTop=0;return refreshSummary(false,true);
 }
 async function loadSummaryDetail(id,refreshSignal=true){
  if(!id||!(typeof summaryMode!=='undefined'&&summaryMode)||selected!==id)return;
