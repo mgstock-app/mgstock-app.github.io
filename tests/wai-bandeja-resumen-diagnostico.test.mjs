@@ -17,6 +17,8 @@ test('Diagnóstico de WAI apagado: tres roles, 3 sesiones, límites y datos priv
  create function wai_pedidos_internos(uuid) returns boolean language sql as $$select false$$;
  create table wai_piloto_entorno(id boolean primary key,habilitado boolean);insert into wai_piloto_entorno values(true,true);
  create table sucursales(id uuid primary key);insert into sucursales values('${id(1)}'),('${id(2)}');
+ create table wai_piloto_ambito_v2(id boolean primary key,desde timestamptz,hasta timestamptz);insert into wai_piloto_ambito_v2 values(true,null,null);
+ create function wai_respaldo_habilitado() returns boolean language sql as $$select coalesce(current_setting('test.backup',true),'')='on'$$;
  create table test_lineas(id uuid primary key,numero text,sucursal uuid);
  create table wai_sesiones(habilitacion_id uuid primary key,estado text,senal_at timestamptz,wa_verificada_at timestamptz,qr text);
  create function wai_central_lineas() returns table(id uuid,numero text,sucursal uuid) language sql as $$select * from gestlok_chat_private.test_lineas$$;
@@ -91,6 +93,10 @@ test('Diagnóstico de WAI apagado: tres roles, 3 sesiones, límites y datos priv
  await q("select set_config('test.enabled','off',false)");
  await assert.rejects(get(id(201)),/no autorizado/); // global environment still enabled
  await q('update wai_piloto_entorno set habilitado=false');
+ await q("select set_config('test.backup','on',false)");await assert.rejects(get(id(201)),/no autorizado/);await q("select set_config('test.backup','off',false)");
+ await q("update wai_piloto_ambito_v2 set desde=now()-interval '1 minute',hasta=now()+interval '4 minutes'");await assert.rejects(get(id(201)),/no autorizado/);
+ await q("update wai_piloto_ambito_v2 set desde=now()+interval '1 minute',hasta=now()+interval '4 minutes'");await assert.rejects(get(id(201)),/no autorizado/); // armed, not yet active
+ await q("update wai_piloto_ambito_v2 set desde=null,hasta=null");
  const a=await get(id(201));assert.equal(a.senal,'pausada_ficticia');assert.equal(a.filas,25);assert.ok(a.metadata_bytes>1000);assert.equal(a.restantes_ventana,95);assert.equal(a.restantes_sesion,31);assert.ok(a.vence_en_ms>0&&a.vence_en_ms<=900000);
  assert.ok(!('chats' in a));assert.ok(!('conexion' in a));assert.ok(!JSON.stringify(a).includes('foto-privada'));assert.ok(!JSON.stringify(a).includes('QR-SECRETO'));assert.ok(!JSON.stringify(a).includes('+549'));
  await assert.rejects(get(id(201)),/Límite/); // no repeated queries
