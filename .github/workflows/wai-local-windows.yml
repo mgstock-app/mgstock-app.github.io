@@ -39,6 +39,8 @@ jobs:
         with:
           node-version: '24'
           architecture: 'x64'
+      - name: Instalar dependencias fijadas para probar Baileys real
+        run: npm --prefix tools/wai-connector ci --no-audit --no-fund
       - name: Pruebas de conector, vinculación y cifrado
         run: node --test tools/wai-connector/*.test.mjs tools/wai-connector/windows/*.test.mjs
       - name: Preparar runtime privado, lanzador gráfico y configuración pública

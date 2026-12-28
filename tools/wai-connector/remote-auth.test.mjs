@@ -146,3 +146,20 @@ test('demand hints reduce serial startup metadata calls without using stale or p
   db.turno='other';await assert.rejects(()=>useRemoteAuthState(make(),{deps,batchKeys:true}),/turno/);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('QA: credenciales y claves concurrentes se persisten juntas, sin confirmar ni sobrescribir antes del acuse',async()=>{
+ const db=fakeDb(),auth=await useRemoteAuthState(createRemoteStore({call:db.call('pc'),lineId:line,centralKey:central}),{deps,batchKeys:true});
+ for(let i=0;i<29;i++){
+  auth.state.creds.me={id:'ficticio',counter:i};
+  await Promise.all([auth.state.keys.set({session:{['k'+i]:{i}}}),auth.saveCreds()]);
+ }
+ assert.equal(db.calls,30,'una lectura + 29 escrituras durables (antes 59 RPC)');
+ assert.equal(db.rows.size,30);
+ const reopened=await useRemoteAuthState(createRemoteStore({call:db.call('pc'),lineId:line,centralKey:central}),{deps,batchKeys:true});
+ assert.deepEqual(reopened.state.creds.me,{id:'ficticio',counter:28});
+ assert.deepEqual((await reopened.state.keys.get('session',['k28'])).k28,{i:28});
+ const before=db.calls;await reopened.saveCreds();assert.equal(db.calls,before);
+ db.turno='otro';reopened.state.creds.me.counter=29;
+ await assert.rejects(()=>reopened.saveCreds(),/turno/);
+ await assert.rejects(()=>reopened.state.keys.get('session',['k28']),/turno/);
+});

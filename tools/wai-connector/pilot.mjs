@@ -18,7 +18,11 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
  let pilot=null,inbox=[],working=false,epoch=0,replyRoute=null,lookup=null,lookupAt=0,serverOffset=0,lastLog=new Map(),pendingName=null,lastName=null,readyLogged=false,syncRequested=false;
  const known=new Map(),delivered=new Set(),alerts=new Set(),pendingDelivery=new Map(),invitationKeys=new Set(),pendingConfirmations=new Map();
  let lastRevision=null,rerun=false,scheduled=false,waitTimer=null;
- const pendingImages=new Set();
+ const pendingImages=new Set(),acceptedIncoming=new Set();
+ // The same upsert can arrive as append and notify. Only suppress live inbound
+ // events after server acknowledgement (or while already in the retry queue).
+ const duplicateIncoming=id=>lightweight&&(acceptedIncoming.has(id)||inbox.some(x=>x.action==='recibir'&&x.args.p_evento===id));
+ function acceptIncoming(id){if(!lightweight)return;acceptedIncoming.add(id);if(acceptedIncoming.size>512)acceptedIncoming.delete(acceptedIncoming.values().next().value);}
  // A fresh authorized event, confirmed send or explicit unreserved wait wakes this worker.
  // Keep the regular verified heartbeat; never spin or retry an uncertain send.
  function wake(){
@@ -48,7 +52,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
  function note(code,message){const t=now();if(!lastLog.has(code)||t-lastLog.get(code)>=15000){lastLog.set(code,t);logger(message);}}
  function report(code){monitor(code);alerts.add(code);wake();}
  function matches(jid){return valid()&&phone(jid)!==null&&phone(jid)===phoneKey(pilot.tester);}
- function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingDelivery.clear();invitationKeys.clear();pendingConfirmations.clear();pendingImages.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
+ function reset(){cancelWait();rerun=false;pilot=null;inbox=[];replyRoute=null;lookup=null;lookupAt=0;known.clear();delivered.clear();alerts.clear();pendingDelivery.clear();invitationKeys.clear();pendingConfirmations.clear();pendingImages.clear();acceptedIncoming.clear();pendingName=null;lastName=null;readyLogged=false;syncRequested=false;epoch++;}
  async function expectedLid(tester){
   const mapping=socket.signalRepository?.lidMapping;
   if(typeof mapping?.getLIDForPN!=='function')return null;
@@ -120,6 +124,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
    if(!active()||mine!==epoch||pilot?.id!==p.id||!valid())return;
    if(!sender||!matches(sender.pn)){note('identity','Evento omitido: WhatsApp no confirmó que sea del contacto de ensayo.');continue;}
    const content=m.message?.ephemeralMessage?.message??m.message;
+   if(!fromPhone&&duplicateIncoming(m.key.id))continue;
    // rc14 exposes the authenticated encrypted poll update through upsert.
    // Only decrypt our own saved poll, from the same consenting contact.
    if(content?.pollUpdateMessage){
@@ -272,7 +277,7 @@ export function pilotTransport({rpc,socket,active,now=Date.now,logger=()=>{},mon
     if(Number.isFinite(item.queuedAt)&&now()-item.queuedAt>20000)monitor('incoming_sync_slow');
     if(args.p_piloto===pilot.id&&matches(args.p_jid)){
      const result=item.action==='imagen'?await rpc('gestlok_chat_wai_recibir_imagen',{p_revision:revision,...args}):await call(item.action,args);
-     if(result?.ok)logger(item.action==='voto'?'Selección de WhatsApp registrada.':item.action==='recibir_salida'?'Mensaje del teléfono sincronizado.':'Mensaje de ensayo recibido por GESTLOK WAI.');else {note('server','El servidor no admitió este mensaje de ensayo; se avisará al gerente.');report(item.action==='voto'?'voto_no_registrado':'entrada_no_registrada');}
+     if(result?.ok){if(item.action==='recibir')acceptIncoming(args.p_evento);logger(item.action==='voto'?'Selección de WhatsApp registrada.':item.action==='recibir_salida'?'Mensaje del teléfono sincronizado.':'Mensaje de ensayo recibido por GESTLOK WAI.');}else {note('server','El servidor no admitió este mensaje de ensayo; se avisará al gerente.');report(item.action==='voto'?'voto_no_registrado':'entrada_no_registrada');}
     }
     inbox.shift();
    }

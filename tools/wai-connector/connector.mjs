@@ -57,7 +57,8 @@ const telemetry=createWaiMonitor({environment:config.entorno,role:config.local?'
 const monitor=telemetry.report;
 const loadCachedMenuImage=createMenuImageCache({environment:config.entorno});
 const pairingVersion=createPairingVersion({lookup:baileys.fetchLatestWaWebVersion});
-const requestBudget=productionDeadline?createPilotBudget({maxCalls:100,maxTotalCalls:100,maxWindowBytes:2*1024*1024,maxTotalBytes:2*1024*1024}):null;
+// Leave one of the 100 attempts available for the authenticated cutoff RPC.
+const requestBudget=productionDeadline?createPilotBudget({maxCalls:99,maxTotalCalls:99,maxWindowBytes:2*1024*1024,maxTotalBytes:2*1024*1024}):null;
 async function remote(name,args,bypassBudget=false){
  if(requestBudget&&!bypassBudget&&productionStopped)throw Error('Piloto WAI detenido para proteger el consumo');
  const ticket=requestBudget&&!bypassBudget?requestBudget.begin():null;
@@ -235,7 +236,13 @@ const log=msg=>console.log(config.local?'[WAI Local] '+msg:'[WAI Central] '+msg)
 const create=s=>createSession({monitor,id:s.id,number:s.number,immediate:true,transport:transportFor(s),logger:m=>console.log('[WAI '+s.id.slice(0,8)+'] '+m),exchange:report=>rpc(s,productionCentral?'gestlok_chat_wai_senal_ligera_v3':'gestlok_chat_wai_senal_v2',report)});
 const instance=randomUUID();
 let provisionAt=0,productionStopped=false;
-const localInventory=async action=>decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action==='sincronizar'?'sincronizar_v2':action}),config.privateKey);
+const localInventory=async action=>{
+ // Defense in depth: even if a future startup path reaches this function,
+ // production backup is parked until a separately reviewed authorization.
+ // Never call the historical sync/release endpoint, even at shutdown.
+ if(config.entorno==='produccion')return null;
+ return decodeLocalInventory(await remote('gestlok_chat_wai_respaldo_sync',{p_token:config.token,p_instancia:instance,p_accion:action==='sincronizar'?'sincronizar_v2':action}),config.privateKey);
+};
 const centralInventory=async action=>{
  const call=p_accion=>remote('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion});
  if(productionDeadline&&productionStopped)return null;

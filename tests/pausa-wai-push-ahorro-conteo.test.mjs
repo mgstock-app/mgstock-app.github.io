@@ -85,6 +85,19 @@ test('la ventana publicada para el panel y motor es idéntica, sin activar push'
  const window={};vm.runInNewContext(read('public/chat/config.js'),{window});
  assert.equal(window.GESTLOK_CHAT_CONFIG.serviciosPausados,true);
  assert.equal(JSON.stringify(window.GESTLOK_CHAT_CONFIG.waiPiloto),JSON.stringify(PRODUCTION_PILOT));
- assert.deepEqual(PRODUCTION_PILOT.locales,['mi-gusto-munro']);
- assert.equal(Date.parse(PRODUCTION_PILOT.hasta)-Date.parse(PRODUCTION_PILOT.desde),300000);
+ assert.equal(PRODUCTION_PILOT,null,'no se conserva ninguna futura ventana automática');
+});
+
+
+test('respaldo Windows y Android productivos no hacen sincronización ni liberación; Prueba no cambia',async()=>{
+ const code=read('tools/wai-connector/connector.mjs');
+ const start=code.indexOf('const localInventory=async action=>{'),end=code.indexOf('const centralInventory=',start);
+ assert.ok(start>0&&end>start);
+ for(const entorno of ['produccion','prueba']){
+  const calls=[],config={entorno,token:'synthetic',privateKey:'synthetic'};
+  const sandbox={config,instance:'synthetic',remote:async(name,args)=>{calls.push([name,args.p_accion]);return {ok:true,sessions:[]};},decodeLocalInventory:x=>x};
+  const inventory=vm.runInNewContext(code.slice(start,end)+'localInventory',sandbox);
+  await inventory('sincronizar');await inventory('liberar');
+  assert.deepEqual(calls,entorno==='produccion'?[]:[['gestlok_chat_wai_respaldo_sync','sincronizar_v2'],['gestlok_chat_wai_respaldo_sync','liberar']]);
+ }
 });
