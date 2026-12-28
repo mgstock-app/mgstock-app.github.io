@@ -1660,7 +1660,8 @@ function renderSummaryControls(){
  summaryStatus.textContent=summaryReadError?'No se pudo actualizar. Datos anteriores; tocá Actualizar bandeja.':summaryStale?'La bandeja cambió o está consultando. Actualizá para continuar.':summaryData?'Página '+page+' · '+summaryRows.length+' de '+summaryData.total_vista+' conversaciones'+(summaryHistory?' · búsqueda histórica manual':''):'Cargando conversaciones…';
  if(humanAlertHost&&summaryData){
   const u=summaryData.urgencias||{},n=(u.reclamos||0)+(u.pedidos||0)+(u.humanos||0);
-  humanAlertHost.hidden=!n;humanAlertHost.replaceChildren(node('strong',{},'Reclamos: '+(u.reclamos||0)+' · Pedidos: '+(u.pedidos||0)+' · Atención humana: '+(u.humanos||0)+(summaryStale?' (sin actualizar)':'')),button('Ver urgentes',()=>void changeSummaryView('urgentes'),'btn'));
+  const label='Reclamos: '+(u.reclamos||0)+' · Pedidos: '+(u.pedidos||0)+' · Atención humana: '+(u.humanos||0)+(summaryStale?' (sin actualizar)':'');
+  humanAlertHost.hidden=!n;if(humanAlertHost.dataset.summaryLabel!==label){humanAlertHost.dataset.summaryLabel=label;humanAlertHost.replaceChildren(node('strong',{},label),button('Ver urgentes',()=>void changeSummaryView('urgentes'),'btn'));}
  }
  if(orderBoardButton&&summaryData)orderBoardButton.hidden=summaryData.modo_ligero!==false||summaryData.listado_pedidos_habilitado!==true;
 }
@@ -1719,9 +1720,9 @@ async function refreshSummary(withConnection=true,explicit=false){
    }
   }else if(!summaryData)throw Error('Bandeja inválida');
   else summaryData={...summaryData,snapshot:b.snapshot,siguiente:b.siguiente,revision_orden:b.revision_orden};
-  summaryEtag=b.etag;summaryStale=false;summaryReadError=false;renderList();return true;
+  summaryEtag=b.etag;summaryStale=false;summaryReadError=false;if(!b.sin_cambios)renderList();return true;
  }catch{
-  if(mine===generation&&epoch===summaryEpoch&&!destroyed){summaryReadError=true;summaryStale=true;summaryEtag=null;}
+  if(mine===generation&&epoch===summaryEpoch&&!destroyed){summaryReadError=true;summaryStale=true;summaryEtag=null;if(selected){summaryDetailReady=false;summaryDetailError=true;renderThread(true);}}
   return false;
  }finally{
   if(mine===generation){running=false;refreshPromise=null;renderSummaryControls();}
