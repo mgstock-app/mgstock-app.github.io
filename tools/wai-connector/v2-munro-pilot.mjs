@@ -21,6 +21,9 @@ export function drawQr(value){
  // Explicit black/white, quiet zone four modules; one printed cell per module pair.
  return '\x1b[37m\x1b[40m'+q.createASCII(1,4)+'\x1b[0m';
 }
+export function signalV4(call,line,key,args){
+ return call('gestlok_chat_wai_senal_ligera_v4',{...args,p_id:line,p_clave:key,p_capacidad:'manual_imagen_v1'});
+}
 async function main(){
  const [flag,file,line,number,tester,instance,until]=process.argv.slice(2);
  if(flag!=='--piloto-unico'||!file)throw Error('Se requiere autorización de ensayo');
@@ -58,7 +61,7 @@ async function main(){
     const result=await call('gestlok_chat_wai_central_sync',{p_clave:config.centralKey,p_instancia:instance,p_accion:'sincronizar_v3'});
     if(result?.sessions?.length===1&&result.sessions[0].id===line&&phoneKey(result.sessions[0].number)===phoneKey(number)&&/^[a-f0-9]{64}$/.test(result.sessions[0].key||'')){key=result.sessions[0].key;owned=true;}else key=null;
     return key?result:null;
-   },signal:args=>call('gestlok_chat_wai_senal_ligera_v3',{p_id:line,p_clave:key,...args}),rpc:(name,args)=>call(name,{p_id:line,p_clave:key,...args}),
+   },signal:args=>signalV4(call,line,key,args),rpc:(name,args)=>call(name,{p_id:line,p_clave:key,...args}),
    openSocket:async state=>{
     const ver=await fetchLatestWaWebVersion({signal:AbortSignal.timeout(4000)}).catch(()=>null);
     if(stopping||Date.now()>=deadline)throw Error('Ventana cerrada');
