@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 const js=fs.readFileSync('public/wai/panel-lectura/lectura.js','utf8');
 const sql=fs.readFileSync('entornos/sql/wai-panel-lectura-munro.sql','utf8');
+const stateSql=fs.readFileSync('entornos/sql/wai-panel-lectura-estado.sql','utf8');
 const fake=(tag)=>({tag,textContent:'',children:[],disabled:false,events:{},replaceChildren(...c){this.children=c;},append(...c){this.children.push(...c)},addEventListener(e,fn){this.events[e]=fn;}});
 async function boot({enabled=true,scope='mi-gusto-munro',user=true,local=true,expired=false,denied=false}={}){
  const root=fake('root'),calls=[];let expiry;
@@ -34,6 +35,13 @@ test('stable SQL: isolated data, role scope, cursor, cap, no writes',async()=>{
  const db=new PGlite();try{
  await db.exec(`create role anon;create role authenticated;create schema auth;create schema gestlok_chat_private;
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+ create table gestlok_chat_private.wai_piloto_entorno(habilitado boolean);
+ create table gestlok_chat_private.wai_piloto_consumo(habilitado boolean);
+ create table gestlok_chat_private.wai_respaldo_control_test(habilitado boolean);
+ insert into gestlok_chat_private.wai_piloto_entorno values(false);
+ insert into gestlok_chat_private.wai_piloto_consumo values(false);
+ insert into gestlok_chat_private.wai_respaldo_control_test values(false);
+ create function gestlok_chat_private.wai_respaldo_habilitado() returns boolean language sql stable as $select habilitado from gestlok_chat_private.wai_respaldo_control_test limit 1$;
  create table gestlok_chat_private.sucursales(id uuid primary key,slug text);
  create table gestlok_chat_private.wai_pilotos(id uuid primary key,sucursal_id uuid,tester text,habilitacion_id uuid default gen_random_uuid());
  create table gestlok_chat_private.wai_mensajes(id uuid primary key,piloto_id uuid,creado_at timestamptz,direccion text,texto text,estado text,eliminado_at timestamptz);
@@ -45,20 +53,26 @@ test('stable SQL: isolated data, role scope, cursor, cap, no writes',async()=>{
  insert into gestlok_chat_private.wai_pilotos(id,sucursal_id,tester) values ('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001','ficticio'),('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000002','otro');
  insert into gestlok_chat_private.wai_mensajes(id,piloto_id,creado_at,direccion,texto,estado) select gen_random_uuid(),'00000000-0000-0000-0000-000000000003',now(),'entrada','mensaje '||n,'recibido' from generate_series(1,55) n;
  insert into gestlok_chat_private.wai_mensajes(id,piloto_id,creado_at,direccion,texto,estado) values(gen_random_uuid(),'00000000-0000-0000-0000-000000000004',now(),'entrada','otro local','recibido');`);
- await db.exec(sql);const f='select public.gestlok_chat_wai_historial_munro_lectura($1,$2,$3,$4) as v';
+ await db.exec(sql);await db.exec(stateSql);const g='select public.gestlok_chat_wai_panel_lectura_estado() as v';const f='select public.gestlok_chat_wai_historial_munro_lectura($1,$2,$3,$4) as v';
  const m='00000000-0000-0000-0000-000000000001',t='00000000-0000-0000-0000-000000000002';
- await db.exec('set role anon');await assert.rejects(db.query(f,[m,null,null,25]),/permission denied/i);
+ await db.exec('set role anon');await assert.rejects(db.query(f,[m,null,null,25]),/permission denied/i);await assert.rejects(db.query(g),/permission denied/i);
  await db.exec("set role authenticated;set test.uid='00000000-0000-0000-0000-000000000098'");await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);
  await db.exec("set test.uid='00000000-0000-0000-0000-000000000099'");await assert.rejects(db.query(f,[t,null,null,25]),/Sin permiso/);
  // Default closed, even authorized operator. Control table only writable by server operator.
- await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);
+ await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);await assert.rejects(db.query(g),/Sin permiso/);
  await assert.rejects(db.exec("update gestlok_chat_private.wai_panel_lectura_munro_control set hasta=now()"),/permission denied/i);
  await db.exec("reset role;update gestlok_chat_private.wai_panel_lectura_munro_control set sucursal_id='00000000-0000-0000-0000-000000000001',usuario_id='00000000-0000-0000-0000-000000000099',desde=now()-interval '15 minutes',hasta=now()-interval '5 minutes';set role authenticated");
  await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);
  await db.exec('reset role');await assert.rejects(db.exec("update gestlok_chat_private.wai_panel_lectura_munro_control set desde=now(),hasta=now()+interval '16 minutes'"),/check constraint/i);
  await db.exec("update gestlok_chat_private.wai_panel_lectura_munro_control set desde=now(),hasta=now()+interval '10 minutes';set role authenticated");
- await db.exec("set test.uid='00000000-0000-0000-0000-000000000098'");await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);
+ await db.exec("set test.uid='00000000-0000-0000-0000-000000000098'");await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);await assert.rejects(db.query(g),/Sin permiso/);
  await db.exec("set test.uid='00000000-0000-0000-0000-000000000099'");
+ const gate=(await db.query(g)).rows[0].v;assert.equal(gate.sucursal_id,m);assert.ok(gate.restante_ms>0&&gate.restante_ms<=600000);
+ for(const table of ['wai_piloto_entorno','wai_piloto_consumo','wai_respaldo_control_test']){
+  await db.exec('reset role;update gestlok_chat_private.'+table+' set habilitado=true;set role authenticated');
+  await assert.rejects(db.query(g),/Sin permiso/);await assert.rejects(db.query(f,[m,null,null,25]),/Sin permiso/);
+  await db.exec('reset role;update gestlok_chat_private.'+table+' set habilitado=false;set role authenticated');
+ }
  const a=(await db.query(f,[m,null,null,100])).rows[0].v;assert.equal(a.length,50);assert.ok(a.every(x=>x.cliente==='ficticio'));
  const b=(await db.query(f,[m,a.at(-1).fecha,a.at(-1).id,50])).rows[0].v;assert.equal(b.length,5);assert.ok(b.every(x=>!a.some(y=>y.id===x.id)));
  await db.exec('reset role');assert.equal((await db.query('select count(*)::int as n from gestlok_chat_private.wai_mensajes')).rows[0].n,56);
