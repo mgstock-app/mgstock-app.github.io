@@ -6,22 +6,42 @@ create or replace function public.gestlok_chat_wai_bandeja_resumen(
  p_sucursal uuid,p_vista text default 'activas',p_busqueda text default '',
  p_buscar_mensajes boolean default false,p_limite integer default 25,
  p_snapshot timestamptz default null,p_cursor jsonb default null,
- p_revision_orden text default null,p_etag text default null,p_hilo_activo uuid default null)
+ p_revision_orden text default null,p_etag text default null,p_hilo_activo uuid default null,p_solo_senal boolean default false)
 returns jsonb language plpgsql stable security definer set search_path='' as $f$
 declare u uuid:=auth.uid(); corte timestamptz:=coalesce(p_snapshot,statement_timestamp());
  termino text:=translate(lower(btrim(coalesce(p_busqueda,''))),'áéíóúüñ','aeiouun');
  digitos text:=''; prioridad_cursor integer; fecha_cursor timestamptz; id_cursor uuid;
- internos boolean; habilitado boolean; rev text; payload jsonb; siguiente jsonb; etiqueta text;
+ internos boolean; habilitado boolean; rev text; payload jsonb; siguiente jsonb; etiqueta text;conexion jsonb;
 begin
  if u is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'')='' then raise exception 'Sin permiso' using errcode='42501';end if;
- if p_vista is null or p_vista not in ('activas','archivadas','sin_leer','urgentes')
+ -- The same real-turn check as incoming WhatsApp, not mere Node process signal.
+ if not coalesce(gestlok_chat_private.wai_piloto_consumo_vigente(),false)
+    or not coalesce((select x.habilitado from gestlok_chat_private.wai_piloto_entorno x where x.id),false) then
+  return jsonb_build_object('piloto_pausado',true,'conexion','[]'::jsonb);
+ end if;
+ -- Whitelisted metadata only. No QR, phone, key, session, token, user or turn ID.
+ select coalesce(jsonb_agg(jsonb_build_object('id',a.id,'habilitada',true,'recepcion_prueba',true,
+  'estado',case when coalesce(gestlok_chat_private.wai_recepcion_activa(a.id),false) then 'conectado'
+   when w.habilitacion_id is null then 'sin_conector'
+   when w.senal_at is null or w.senal_at<=statement_timestamp()-interval '30 seconds' then 'sin_senal'
+   when w.estado='conectado' then 'verificando'
+   when w.estado in ('qr','reconectando','verificando','qr_vencido','desconectado') then w.estado else 'sin_senal' end,
+  'senal_at',w.senal_at,'wa_verificada_at',w.wa_verificada_at,
+  'valida_hasta',least(w.senal_at+interval '30 seconds',w.wa_verificada_at+interval '35 seconds'),
+  'vigencia_ms',case when w.senal_at is not null and w.wa_verificada_at is not null then greatest(0,floor(extract(epoch from (least(w.senal_at+interval '30 seconds',w.wa_verificada_at+interval '35 seconds')-statement_timestamp()))*1000))::integer else 0 end)
+  order by a.id),'[]'::jsonb) into conexion
+ from gestlok_chat_private.wai_central_lineas() a
+ left join gestlok_chat_private.wai_sesiones w on w.habilitacion_id=a.id
+ where a.sucursal=p_sucursal;
+ if p_solo_senal is true then return jsonb_build_object('conexion',conexion,'solo_senal',true);end if;
+ if p_solo_senal is null or p_vista is null or p_vista not in ('activas','archivadas','sin_leer','urgentes')
  or p_limite is null or p_limite not between 1 and 30 or length(termino)>120
  or p_buscar_mensajes is null
  or (p_buscar_mensajes and (length(termino)<3 or p_etag is not null))
  or (p_etag is not null and p_etag !~ '^[a-f0-9]{32}$')
  then raise exception 'Consulta inválida' using errcode='22023';end if;
  if corte>statement_timestamp() or corte<statement_timestamp()-interval '15 minutes' then
-  return jsonb_build_object('reiniciar',true,'motivo','La página venció. Volvé a consultar las conversaciones.');end if;
+  return jsonb_build_object('reiniciar',true,'motivo','La página venció. Volvé a consultar las conversaciones.','conexion',conexion);end if;
  if p_cursor is not null then
   if p_snapshot is null or p_revision_orden is null or p_revision_orden !~ '^[a-f0-9]{32}$'
     or jsonb_typeof(p_cursor)<>'object' then raise exception 'Cursor inválido' using errcode='22023';end if;
@@ -173,13 +193,13 @@ begin
    from metas x where x.alerta_sync_at is not null order by x.alerta_sync_at desc,x.id limit 1))),
   case when (select count(*) from ventana)>p_limite then (select jsonb_build_object('hilo',p.id,'prioridad',p.prioridad,'fecha',p.fecha) from pagina p order by p.prioridad asc,p.fecha asc,p.id desc limit 1) end
  into rev,payload,siguiente from orden o cross join encabezado e cross join lista l;
- if p_cursor is not null and rev is distinct from p_revision_orden then return jsonb_build_object('reiniciar',true,'motivo','La bandeja cambió. Volvé a empezar para no perder conversaciones.');end if;
+ if p_cursor is not null and rev is distinct from p_revision_orden then return jsonb_build_object('reiniciar',true,'motivo','La bandeja cambió. Volvé a empezar para no perder conversaciones.','conexion',conexion);end if;
  etiqueta:=md5(rev||payload::text||coalesce(siguiente::text,''));
  if p_etag=etiqueta then
-  return jsonb_build_object('sin_cambios',true,'etag',etiqueta,'revision_orden',rev,'snapshot',corte,'siguiente',siguiente);
+  return jsonb_build_object('sin_cambios',true,'etag',etiqueta,'revision_orden',rev,'snapshot',corte,'siguiente',siguiente,'conexion',conexion);
  end if;
- return payload||jsonb_build_object('sin_cambios',false,'etag',etiqueta,'revision_orden',rev,'snapshot',corte,'siguiente',siguiente);
+ return payload||jsonb_build_object('sin_cambios',false,'etag',etiqueta,'revision_orden',rev,'snapshot',corte,'siguiente',siguiente,'conexion',conexion);
 end$f$;
-revoke all on function public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid) from public,anon,authenticated;
-grant execute on function public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid) to authenticated;
+revoke all on function public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid,boolean) from public,anon,authenticated;
+grant execute on function public.gestlok_chat_wai_bandeja_resumen(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid,boolean) to authenticated;
 commit;
