@@ -1495,9 +1495,9 @@ function showNotice(error){
  if(error){connectionNotice('notice bad',boardError&&connectionKnown&&!connectionReadError?'No se pudo actualizar la bandeja. La vinculación de WhatsApp se comprueba por separado. '+(rows.some(r=>r.habilitada&&r.estado==='conectado'&&r.wa_verificada_at)?'WhatsApp vinculado y verificado. ':'WhatsApp sin señal verificada. ')+'No se pueden enviar respuestas desde este panel.':'Sin acceso o sin señal verificable. No se pueden enviar respuestas.');return;}
  if(selected&&pendingUnknown.has(selected)){connectionNotice('notice bad','Verificando una respuesta incierta. No la repitas hasta comprobar el estado.');return;}
  const disconnected=rows.filter(r=>r.habilitada&&r.estado!=='conectado');
- if(disconnected.length){const waiting=disconnected.some(r=>['qr','reconectando','verificando'].includes(r.estado));connectionNotice('notice bad','⚠ WhatsApp sin señal verificada en '+disconnected.length+' número(s). '+(waiting?'Si ya escaneaste el QR, esperá la confirmación automática. No vuelvas a escanear mientras se confirma.':'Revisá Vincular; pueden quedar mensajes o selecciones sin sincronizar.'));return;}
+ if(disconnected.length){if((typeof summaryMode!=='undefined'&&summaryMode)&&drawerKind!=='conexion'){connectionNotice('notice bad','La señal comprobada de WhatsApp venció o todavía no está disponible. Tocá Actualizar conexión para volver a consultarla. No se reinicia ni vincula el motor.');return;}const waiting=disconnected.some(r=>['qr','reconectando','verificando'].includes(r.estado));connectionNotice('notice bad','⚠ WhatsApp sin señal verificada en '+disconnected.length+' número(s). '+(waiting?'Si ya escaneaste el QR, esperá la confirmación automática. No vuelvas a escanear mientras se confirma.':'Revisá Vincular; pueden quedar mensajes o selecciones sin sincronizar.'));return;}
  const live=rows.filter(r=>r.habilitada&&r.estado==='conectado').length;
- const warnings=((typeof summaryMode!=='undefined'&&summaryMode)?(summaryData?.incidencias?.ultima?[{alerta_sync:summaryData.incidencias.ultima.estado,alerta_sync_at:summaryData.incidencias.ultima.fecha}]:[]):chats).filter(c=>c.alerta_sync&&c.alerta_sync_at).sort((a,b)=>Date.parse(b.alerta_sync_at)-Date.parse(a.alerta_sync_at));
+ const warnings=((typeof summaryMode!=='undefined'&&summaryMode)?(summaryData?.incidencias?.ultima?[{id:summaryData.incidencias.ultima.hilo,alerta_sync:summaryData.incidencias.ultima.estado,alerta_sync_at:summaryData.incidencias.ultima.fecha}]:[]):chats).filter(c=>c.alerta_sync&&c.alerta_sync_at).sort((a,b)=>Date.parse(b.alerta_sync_at)-Date.parse(a.alerta_sync_at));
  const warning=warnings[0];
  if(warning){
   const when=new Date(warning.alerta_sync_at).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' '+time(warning.alerta_sync_at);
@@ -1767,7 +1767,7 @@ async function refreshSummary(withConnection=true,explicit=false){
    }
   }else if(!summaryData)throw Error('Bandeja inválida');
   else summaryData={...summaryData,snapshot:b.snapshot,siguiente:b.siguiente,revision_orden:b.revision_orden};
-  summaryEtag=b.etag;summaryStale=false;summaryReadError=false;if(!b.sin_cambios)renderList();return true;
+  summaryEtag=b.etag;summaryStale=false;summaryReadError=false;if(!b.sin_cambios){renderList();showNotice(false);}return true;
  }catch{
   if(mine===generation&&epoch===summaryEpoch&&!destroyed){summaryReadError=true;summaryStale=true;summaryEtag=null;signalInvalid();if(selected){summaryDetailReady=false;summaryDetailError=true;renderThread(true);}}
   return false;
