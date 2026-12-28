@@ -1690,9 +1690,9 @@ async function stepSummary(next){
  }
  summaryEpoch++;summaryEtag=null;summaryStale=true;return refreshSummary(false,true);
 }
-async function loadSummaryDetail(id){
+async function loadSummaryDetail(id,refreshSignal=true){
  if(!id||!(typeof summaryMode!=='undefined'&&summaryMode)||selected!==id)return;
- if(!rows.some(r=>summarySignalDeadline.get(r.id)>Date.now())&&drawerKind!=='conexion')await refreshSummarySignal();
+ if(refreshSignal&&!rows.some(r=>summarySignalDeadline.get(r.id)>Date.now())&&drawerKind!=='conexion')await refreshSummarySignal();
  if(selected!==id||destroyed)return;
  const result=await refreshScopedChat('hilo',id);
  if(selected!==id||destroyed)return result;
@@ -1776,7 +1776,7 @@ async function refreshSummary(withConnection=true,explicit=false){
  }})();
  refreshPromise=task;const ok=await task;
  // The detail is fetched once when a selected thread changes, never by its own timer.
- if(ok&&refreshDetail&&active===selected&&!document.hidden&&!drawerKind&&!boardOpen&&mine===generation)void loadSummaryDetail(active);
+ if(ok&&refreshDetail&&active===selected&&!document.hidden&&!drawerKind&&!boardOpen&&mine===generation)void loadSummaryDetail(active,false);
  return ok;
 }
 async function refreshExplicitBoard(withConnection=true){
