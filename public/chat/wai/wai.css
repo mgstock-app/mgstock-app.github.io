@@ -501,3 +501,20 @@ html.wai-install-on .overlay{bottom:var(--wai-install-h,0px)}
 .wai-new-chat-consent{display:flex;align-items:flex-start;gap:8px}
 .wai-new-chat-consent input{flex:none;margin-top:5px}
 .wai-new-chat-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+
+/* Caja 1: vista estática, misma identidad del panel operativo. */
+.wai-visual-shell .top-actions button:disabled,.wai-visual-shell .chat-row:disabled,.wai-visual-shell .wai-visual-actions button:disabled{opacity:.72;cursor:not-allowed}
+.wai-visual-shell .inbox-head .search{margin:10px 0}
+.wai-visual-shell .chat-list{padding-bottom:8px}
+.wai-visual-shell .wai-visual-actions{background:#fff;border-top:1px solid #dce7ee;display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px}
+.wai-visual-shell .wai-visual-actions .btn{font-size:13px}
+@media(max-width:800px){
+ .wai-visual-shell .workspace{display:flex;flex-direction:column;overflow:auto;min-height:0}
+ .wai-visual-shell .inbox{min-height:auto;border-right:0;border-bottom:1px solid #dce7ee}
+ .wai-visual-shell .inbox-head{padding:12px 15px 6px}
+ .wai-visual-shell .chat-list{overflow:visible}
+ .shell.wai-visual-shell:not(.selected) .chat{display:flex;min-height:300px;flex:none}
+ .wai-visual-shell .thread{min-height:145px}
+ .wai-visual-shell .wai-visual-actions{padding:10px}
+}
