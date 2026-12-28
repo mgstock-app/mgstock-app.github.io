@@ -5,8 +5,8 @@ window.GESTLOK_CHAT_CONFIG = {
   serviciosPausados: true,
   // Diagnóstico de lectura exclusivo Munro; no habilita WhatsApp ni otros servicios.
   waiPanelLecturaMunro: true,
-  waiPanelLecturaMunroDesde: '2026-12-28T15:24:00Z',
-  waiPanelLecturaMunroHasta: '2026-12-28T15:39:00Z',
+  waiPanelLecturaMunroDesde: '2026-12-28T16:30:00Z',
+  waiPanelLecturaMunroHasta: '2026-12-28T16:45:00Z',
   waiPiloto: null, // Ventana independiente; no activa push ni otros servicios.
   url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
   funcion: 'https://vgsepaaewbctjsjcpeta.supabase.co/functions/v1/gestlok-chat',
