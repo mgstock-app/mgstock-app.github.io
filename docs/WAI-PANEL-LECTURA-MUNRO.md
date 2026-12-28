@@ -1,0 +1,10 @@
+# Diagnóstico separado del panel WAI · Munro
+**Borrador sin publicar, sin activar conexión ni tocar producción.** No reemplaza el panel normal. La ruta auxiliar queda cerrada por defecto; exige la bandera explícita `waiPanelLecturaMunro=true` y `?local=mi-gusto-munro`, sesión autenticada, permiso de gestión de Munro y nuevo RPC SQL de lectura revisado. No se modifica ninguna configuración ni gate en main. El SQL no está aplicado.
+
+La función `wai_bandeja('listar')` versionada se apoya en `wai_cierre_tick`: no sirve como historial puro. El panel actual repite bandeja (3 s recientes/15 s estable), conexiones (4 s desconectada/15 s conectada), canal y publicidad (120 s). También puede solicitar enlace PC automáticamente y carga imágenes privadas al renderizar un hilo.
+
+La nueva ruta no tiene temporizadores, escucha de eventos de visibilidad, enrolamiento, estado QR, motor, acciones de envío, mark read o descarga de imagen. Muestra 25 textos recientes (hasta 50 por RPC) con cursor estable fecha/id, sólo bajo petición manual. No presenta todo el flujo operativo ni carga adjuntos. Validar aislamiento y coste SQL sobre datos ficticios antes de aplicar.
+
+Simulación con funciones reales del panel actual (init/refreshConnection/inboxPollDelay/refresh/loadCanal/loadPublicidad; auth/RPC y DOM simulados; sin red): primera carga 6 llamadas incluida auth; 5 min reposo con línea habilitada desconectada 106 adicionales (75 conexión, 27 bandeja, 2 canal, 2 publicidad). Total 112. Con línea conectada 57 totales, 51 reposo. No se simuló enrolamiento, adjuntos ni latencias/fallos; estos números no son tráfico medido ni GB.
+
+Próximos pasos: probar con endpoint auténtico sólo en entorno separado, confirmar permisos y ausencia de mutación, revisar plan de ejecución e índices; después aprobación específica para aplicar RPC y habilitar temporalmente SÓLO ruta auxiliar. Nunca reactivar WhatsApp para medir. Con una sesión ya abierta, registrar ventana de arranque y cinco minutos en reposo por endpoint en logs Supabase, separar los intentos de respaldo antiguo, medir bytes egress reales donde estén disponibles, y deshabilitar ruta al terminar.
