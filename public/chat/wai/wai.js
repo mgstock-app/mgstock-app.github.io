@@ -130,6 +130,7 @@ async function init(){
   // The single-flight guards prevent overlapping requests on slower networks.
   clearInterval(navigatorTimer);let lastConn=Date.now();
   navigatorTimer=setInterval(()=>{
+   const enabled=!document.hidden||orderAlertsEnabled();if(!enabled)return;
    const t=Date.now(),plan=operatorPollPlan(t,!document.hidden,orderAlertsEnabled(),drawerKind,rows,connectionKnown,panelHardPaused(),inboxPollDelay(t,!document.hidden),pendingUnknown.size>0);
    if(plan.connection!==null&&t-lastConn>=plan.connection&&!connectionPoll){lastConn=t;void refreshConnection();}
    if(plan.inbox!==null&&!running&&t-lastInboxRequest>=plan.inbox)void refresh(false);
