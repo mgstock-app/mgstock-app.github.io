@@ -41,7 +41,7 @@ test('stable SQL: isolated data, role scope, cursor, cap, no writes',async()=>{
  insert into gestlok_chat_private.wai_piloto_entorno values(false);
  insert into gestlok_chat_private.wai_piloto_consumo values(false);
  insert into gestlok_chat_private.wai_respaldo_control_test values(false);
- create function gestlok_chat_private.wai_respaldo_habilitado() returns boolean language sql stable as $select habilitado from gestlok_chat_private.wai_respaldo_control_test limit 1$;
+ create function gestlok_chat_private.wai_respaldo_habilitado() returns boolean language sql stable as $fn$select habilitado from gestlok_chat_private.wai_respaldo_control_test limit 1$fn$;
  create table gestlok_chat_private.sucursales(id uuid primary key,slug text);
  create table gestlok_chat_private.wai_pilotos(id uuid primary key,sucursal_id uuid,tester text,habilitacion_id uuid default gen_random_uuid());
  create table gestlok_chat_private.wai_mensajes(id uuid primary key,piloto_id uuid,creado_at timestamptz,direccion text,texto text,estado text,eliminado_at timestamptz);
