@@ -102,6 +102,7 @@ test('Diagnóstico de WAI apagado: tres roles, 3 sesiones, límites y datos priv
  await assert.rejects(get(id(201)),/Límite/);
  await login(id(98));await assert.rejects(get(id(204)),/no autorizado/); // even explicit grant cannot give a viewer operator access
  await login(id(97));await assert.rejects(get(id(204)),/no autorizado/);
+ await q("select set_config('test.uid','',false)");await assert.rejects(get(id(204)),/no autorizado/);
  await login(id(99));await assert.rejects(get(id(204),null,other),/no autorizado/);await assert.rejects(get(id(204),null,expired),/no autorizado/);
  const unchanged=await get(id(201),a.etag);assert.equal(unchanged.sin_cambios,true);assert.equal(unchanged.filas,0);assert.ok(unchanged.metadata_bytes<a.metadata_bytes/10);
  const [counts]=await q("select (select lecturas from wai_diag_resumen_ventanas where id=$1) n,(select count(*)::integer from wai_diag_resumen_sesiones where ventana_id=$1) sesiones",[win]);assert.deepEqual(counts,{n:4,sesiones:3});
@@ -111,6 +112,13 @@ test('Diagnóstico de WAI apagado: tres roles, 3 sesiones, límites y datos priv
  await login(id(96));await assert.rejects(get(id(202)),/finalizado/);
  const [priv]=await q("select has_function_privilege('anon','public.gestlok_chat_wai_diagnostico_resumen(uuid,uuid,text)','execute') anon,has_function_privilege('authenticated','public.gestlok_chat_wai_diagnostico_resumen(uuid,uuid,text)','execute') authd,has_function_privilege('authenticated','gestlok_chat_private.wai_bandeja_resumen_diag_core(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid,boolean)','execute') core,has_table_privilege('authenticated','gestlok_chat_private.wai_diag_resumen_ventanas','update') tabla");
  assert.deepEqual(priv,{anon:false,authd:true,core:false,tabla:false});
+ // A failure inside the read core is sanitized and charges the QA quota, not the business records.
+ await login(id(99));const ewin=id(780);
+ await q("insert into wai_diag_resumen_ventanas(id,sucursal_id,desde,hasta) values($1,$2,now()-interval '1 minute',now()+interval '4 minutes')",[ewin,id(1)]);
+ await q("insert into wai_diag_resumen_autorizados values($1,$2)",[ewin,id(99)]);
+ await db.exec(`do $a$ declare d text; begin d:=pg_get_functiondef('gestlok_chat_private.wai_bandeja_resumen_diag_core(uuid,text,text,boolean,integer,timestamptz,jsonb,text,text,uuid,boolean)'::regprocedure);execute replace(d,'conexion:=jsonb_build_array','raise exception ''SECRETO FICTICIO''; conexion:=jsonb_build_array');end $a$;`);
+ const bad=await get(id(206),null,ewin);assert.deepEqual(bad,{ok:false,detenido:true,mensaje:'Diagnóstico no disponible'});assert.ok(!JSON.stringify(bad).includes('SECRETO'));
+ assert.equal((await q('select lecturas from wai_diag_resumen_ventanas where id=$1',[ewin]))[0].lecturas,1);
  assert.equal((await q('select count(*)::integer n from wai_mensajes'))[0].n,totalBefore);
  console.log('Diagnóstico tres usuarios ficticios: agregado '+a.metadata_bytes+' bytes, sin cambios '+unchanged.metadata_bytes+' bytes; '+a.consulta_ms+' ms de lectura local. Sólo cuota QA modificada.');
  }finally{await db.close();}
