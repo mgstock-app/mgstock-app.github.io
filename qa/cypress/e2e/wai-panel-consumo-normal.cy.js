@@ -4,7 +4,7 @@ window.waiCalls=[];
 window.supabase={createClient(){return {auth:{getUser:async()=>({data:{user:{id:'ficticio'}}}),onAuthStateChange(){}},rpc:async(name,args)=>{
  window.waiCalls.push({name,args});
  const outputs={
- gestlok_chat_wai_portal_inicio:{locales:[{id:'munro-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Ensayo',nivel:'configurar'}],piloto_disponible:window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro!==true},
+ gestlok_chat_wai_portal_inicio:{locales:[{id:'munro-ficticio',slug:'mi-gusto-munro',nombre:'Munro',empresa:'Ensayo',nivel:'configurar'}],piloto_disponible:new URLSearchParams(window.location.search).get('diagnostico')!=='1'},
  gestlok_chat_wai_conexiones:[{id:'linea',estado:window.waiDisabled?'conectado':'desconectado',habilitada:!window.waiDisabled}],
  gestlok_chat_wai_bandeja:{chats:[{id:'chat',cliente:'Cliente ficticio',mensajes:[{id:'img',direccion:'entrada',texto:'Adjunto',estado:'recibido',leido:true,adjunto_estado:'imagen',fecha:'2026-01-01T12:00:00Z'}],pedidos:[]}]},
  gestlok_chat_wai_historial_munro_lectura:[{id:'msg',hilo:'hilo-ficticio',cliente:'Cliente ficticio',direccion:'entrada',texto:'Texto de diagnóstico',fecha:'2026-01-01T12:00:00Z'}],
