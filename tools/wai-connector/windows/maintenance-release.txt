@@ -1,1 +1,2 @@
 2026-12-13 · recuperar automáticamente el motor que no confirma el arranque (base y cacheado)
+2026-12-27 · publicar instalador comercial actualizado del motor #842: respaldo productivo pausado, ahorro RPC y QA permanente; actualización sin borrar vinculaciones.
