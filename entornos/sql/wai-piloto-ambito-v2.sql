@@ -69,5 +69,11 @@ begin
   d:=replace(d,'fecha+interval ''6 hours''','least(fecha+interval ''6 hours'',(select hasta from gestlok_chat_private.wai_piloto_ambito_v2 where id))');
   execute d;
  end if;
+ d:=pg_get_functiondef('public.gestlok_chat_wai_aviso_humano(uuid,text,uuid,text,text,bigint)'::regprocedure);
+ if position('wai_piloto_ambito_contacto' in d)=0 then
+  a:='fecha=least(to_timestamp(p_fecha),clock_timestamp());';
+  if position(a in d)=0 then raise exception 'WAI scope: human alert guard changed';end if;
+  execute replace(d,a,a||' if not gestlok_chat_private.wai_piloto_ambito_contacto(p_id,''+''||split_part(p_jid,''@'',1),fecha) then return null;end if;');
+ end if;
 end$migration$;
 commit;
