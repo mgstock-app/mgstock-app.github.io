@@ -167,7 +167,7 @@ begin
    coalesce(bool_or(d.sin_leer>100),false) sin_leer_pagina_mas from detalle d
  )
  select o.revision,jsonb_build_object('chats',l.filas,'total_vista',o.total,'sin_leer_pagina',l.sin_leer_pagina,
-  'sin_leer_pagina_mas',l.sin_leer_pagina_mas,'sin_leer_alcance','pagina','modo_ligero',gestlok_chat_private.wai_web_ligero(p_sucursal),'archivadas',e.archivadas,'seleccion',(select marcador from seleccion),
+  'sin_leer_pagina_mas',l.sin_leer_pagina_mas,'sin_leer_alcance','pagina','modo_ligero',gestlok_chat_private.wai_web_ligero(p_sucursal),'listado_pedidos_habilitado',internos,'archivadas',e.archivadas,'seleccion',(select marcador from seleccion),
   'urgencias',jsonb_build_object('reclamos',e.reclamos,'pedidos',e.pedidos,'humanos',e.humanos),
   'incidencias',jsonb_build_object('total',e.incidencias,'ultima',(select jsonb_build_object('hilo',x.id,'estado',x.alerta_sync,'fecha',x.alerta_sync_at)
    from metas x where x.alerta_sync_at is not null order by x.alerta_sync_at desc,x.id limit 1))),
