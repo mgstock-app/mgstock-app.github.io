@@ -29,7 +29,12 @@ const globalPause=!(typeof location!=='undefined' && ['localhost','127.0.0.1','[
 const pilot=window.GESTLOK_CHAT_CONFIG?.waiPiloto;
 let pilotClosed=false;
 // Diagnóstico voluntario, exclusivo Munro. No cambia la pausa ni habilita WAI.
-const panelDiagnostic=(globalPause||['localhost','127.0.0.1','[::1]'].includes(location.hostname))&&!trialPanel&&window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&params.get('diagnostico')==='1';
+const requestedDiagnostic=params.get('diagnostico')==='1';
+const diagnosticStart=Date.parse(window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunroDesde);
+const diagnosticEnd=Date.parse(window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunroHasta);
+function diagnosticWindowActive(now=Date.now()){return Number.isFinite(diagnosticStart)&&Number.isFinite(diagnosticEnd)&&diagnosticEnd>diagnosticStart&&diagnosticEnd-diagnosticStart<=900000&&now>=diagnosticStart&&now<diagnosticEnd;}
+const panelDiagnostic=(globalPause||['localhost','127.0.0.1','[::1]'].includes(location.hostname))&&!trialPanel&&window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&requestedDiagnostic&&diagnosticWindowActive();
+if(requestedDiagnostic&&!panelDiagnostic){access('Diagnóstico WAI cerrado','No hay una ventana autorizada y vigente para este local.',node('a',{href:'/'},'Volver a GESTLOK'));return;}
 const pilotSlugs=Array.isArray(pilot?.locales)?pilot.locales.filter(s=>['mi-gusto-munro','mi-gusto-torcuato'].includes(s)):['mi-gusto-munro','mi-gusto-torcuato'];
 const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
 const validPilotWindow=Number.isFinite(pilotStart)&&Number.isFinite(pilotEnd)&&pilotEnd>pilotStart&&pilotEnd-pilotStart<=86400000;
@@ -49,6 +54,7 @@ try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.u
 catch{monitorWai('web_start_failed');access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
 async function rpc(name,args={},signal=null){
  if(panelDiagnostic){
+   if(!diagnosticWindowActive()){endPanelDiagnostic();throw Error('Ventana de diagnóstico vencida');}
    const readPortal=name==='wai_portal_inicio'&&args.p_slug==='mi-gusto-munro';
    const readHistory=name==='wai_historial_munro_lectura'&&!!sessionLocal&&args.p_sucursal===sessionLocal.id;
    if(!readPortal&&!readHistory)throw Error('Diagnóstico sin sincronización: sólo lectura');
@@ -123,7 +129,7 @@ async function init(){
   if(!sessionLocal){access('Sin acceso a este local',viaGoogle&&!locals.length?'Esta cuenta de Google no está vinculada a un usuario de GESTLOK WAI. Cerrá sesión e ingresá con tu usuario y contraseña; después podés vincular Google desde Configuración → Mi cuenta.':'Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
   lastInboxChange=Date.now();renderShell();
-  if(panelDiagnostic){void refreshDiagnosticHistory();return;}
+  if(panelDiagnostic){diagnosticExpiryTimer=setTimeout(endPanelDiagnostic,Math.max(0,diagnosticEnd-Date.now()));void refreshDiagnosticHistory();return;}
   if(panelHardPaused()){showPausedPanel();return;}
   void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
   // Keep the lightweight connection check separate from live chat refreshes.
@@ -1494,13 +1500,21 @@ function operatorPollPlan(now,visible,alerts,drawer,lineStates,known,paused,norm
  if(!known||!live)return {connection:visible?30000:60000,inbox:uncertain?normalInbox:visible?60000:null};
  return {connection:visible?15000:60000,inbox:visible?normalInbox:30000};
 }
-let diagnosticCursor=null;
+let diagnosticCursor=null,diagnosticExpiryTimer=null;
+function endPanelDiagnostic(){
+ if(!panelDiagnostic||destroyed)return;
+ if(diagnosticExpiryTimer!==null){clearTimeout(diagnosticExpiryTimer);diagnosticExpiryTimer=null;}
+ sb.auth.stopAutoRefresh?.();clearPrivate();
+ access('Diagnóstico WAI cerrado','La ventana de prueba finalizó. WhatsApp permanece suspendido.',node('a',{href:'/'},'Volver a GESTLOK'));
+}
 async function refreshDiagnosticHistory(append=false){
  if(!panelDiagnostic||!sessionLocal||destroyed||running||(append&&!diagnosticCursor))return;
+ if(!diagnosticWindowActive()){endPanelDiagnostic();return;}
  running=true;const mine=generation,local=sessionLocal.id,c=append?diagnosticCursor:null;
  try{
   const data=await rpc('wai_historial_munro_lectura',{p_sucursal:local,p_antes:c?.fecha??null,p_antes_id:c?.id??null,p_limite:25});
   if(mine!==generation||destroyed)return;
+  if(!diagnosticWindowActive()){endPanelDiagnostic();return;}
   if(!Array.isArray(data))throw Error('Historial no disponible');
   const byClient=new Map(append?chats.map(chat=>[chat.id,chat]):[]);
   for(const m of data){
@@ -1511,7 +1525,7 @@ async function refreshDiagnosticHistory(append=false){
   chats=[...byClient.values()];diagnosticCursor=data.length===25?data.at(-1):null;
   renderList();renderThread(true);
   notice.replaceChildren(node('strong',{},'WhatsApp suspendido · historial manual · '+data.length+' mensajes consultados'));
- }catch{if(mine===generation&&!destroyed)notice.replaceChildren(node('strong',{},'No se pudo consultar el historial. No hay reintento automático.'));}
+ }catch(e){if(mine===generation&&!destroyed){if(e?.waiRejected||!diagnosticWindowActive())endPanelDiagnostic();else notice.replaceChildren(node('strong',{},'No se pudo consultar el historial. No hay reintento automático.'));}}
  finally{if(mine===generation)running=false;}
 }
 function refresh(withConnection=true){
