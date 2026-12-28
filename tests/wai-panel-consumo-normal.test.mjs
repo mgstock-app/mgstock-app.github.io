@@ -46,17 +46,19 @@ test('normal panel: lazy private image on click, concurrent requests deduped and
 });
 test('diagnostic gate cannot activate motor and only explicitly scoped Munro reads',()=>{
  assert.match(src,/if\(globalPause&&!panelDiagnostic&&/);
- assert.match(src,/const panelDiagnostic=.*waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&requestedDiagnostic&&diagnosticWindowActive\(\)/);
+ assert.match(src,/const panelDiagnostic=.*waiPanelLecturaMunro===true&&!pilot&&slug==='mi-gusto-munro'&&requestedDiagnostic/);
  assert.match(src,/if\(requestedDiagnostic&&!panelDiagnostic\)\{access/);
- assert.match(src,/if\(panelDiagnostic\)\{diagnosticExpiryTimer=setTimeout\(endPanelDiagnostic,Math.max\(0,diagnosticEnd-Date.now\(\)\)\);void refreshDiagnosticHistory\(\);return;\}/);
- assert.match(src,/if\(!readPortal&&!readHistory\)throw Error\('Diagnóstico sin sincronización: sólo lectura'\)/);
+ assert.match(src,/diagnosticExpiryTimer=setTimeout\(endPanelDiagnostic,Math.max\(0,diagnosticEnd-Date.now\(\)\)\);\s+void refreshDiagnosticHistory\(\);return;/);
+ assert.match(src,/if\(readState\)diagnosticStateAttempted=true;\s+else if\(!readHistory\)throw Error\('Diagnóstico sin sincronización: sólo lectura'\)/);
+ assert.match(src,/const state=await rpc\('wai_panel_lectura_estado'\)/);
+ assert.match(src,/diagnosticEnd=started\+remaining/);
  assert.match(src,/if\(mine!==generation\|\|destroyed\)return false;\s+if\(panelHardPaused\(\)\)\{showPausedPanel\(\);return false;\}\s+loadCanal\(\);loadPublicidad\(\);\s+const b=await rpc\('wai_bandeja'/);
 });
 
-test('normal-shell diagnosis expiry checks duration and time before auth; closes without backend requests',()=>{
- const now=1000000,env={diagnosticStart:now,diagnosticEnd:now+600000};vm.createContext(env);
+test('normal-shell diagnosis expiry checks server duration and closes locally; closes without backend requests',()=>{
+ const now=1000000,env={diagnosticEnd:0};vm.createContext(env);
  vm.runInContext(segment('function diagnosticWindowActive(', 'const panelDiagnostic='),env);
- assert.equal(env.diagnosticWindowActive(now-1),false);assert.equal(env.diagnosticWindowActive(now),true);assert.equal(env.diagnosticWindowActive(now+600000),false);
+ assert.equal(env.diagnosticWindowActive(now),false);env.diagnosticEnd=now+600000;assert.equal(env.diagnosticWindowActive(now),true);assert.equal(env.diagnosticWindowActive(now+600000),false);
  env.diagnosticEnd=now+900001;assert.equal(env.diagnosticWindowActive(now),false);
  const calls=[],close={panelDiagnostic:true,destroyed:false,diagnosticExpiryTimer:1,sb:{auth:{stopAutoRefresh(){calls.push('stop-auth');}}},clearTimeout(){calls.push('stop-timer');},clearPrivate(){close.destroyed=true;calls.push('clear');},access(){calls.push('closed');},node(){}};
  vm.createContext(close);vm.runInContext(segment('function endPanelDiagnostic(', 'async function refreshDiagnosticHistory('),close);
