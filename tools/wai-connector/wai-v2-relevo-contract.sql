@@ -83,7 +83,7 @@ begin
   return jsonb_build_object('estado','espera','retry_ms',25000);
  end if;
  -- Only a provisioned Windows PC signals interest; merely installing does not reserve the local.
- if e.tipo='pc' and ((p_accion='solicitar' and p_generacion is null) or (p_accion='renovar' and t.vence_at>ahora and t.equipo_id=p_equipo and t.instancia=p_instancia and t.generacion=p_generacion)) then
+ if e.tipo='pc' and ((p_accion='solicitar' and p_generacion is null and not coalesce(t.vence_at>ahora and t.equipo_id=p_equipo and t.instancia<>p_instancia,false)) or (p_accion='renovar' and t.vence_at>ahora and t.equipo_id=p_equipo and t.instancia=p_instancia and t.generacion=p_generacion)) then
   insert into gestlok_chat_private.wai_v2_relevo_interes_pc values(p_sucursal,p_equipo,p_instancia,ahora+interval '35 seconds')
   on conflict(sucursal_id) do update set equipo_id=excluded.equipo_id,instancia=excluded.instancia,hasta=excluded.hasta;
  end if;
