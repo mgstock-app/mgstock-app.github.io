@@ -1,6 +1,6 @@
 /* GESTLOK WAI · instalar como app (Android/PC con el aviso del navegador; iPhone con Compartir → Agregar a inicio). */
 (()=>{
-  if(document.documentElement.dataset.waiVisualPreview==='true')return;
+  if(document.documentElement.dataset.waiVisualPreview==='true'||document.documentElement.dataset.waiReadOnly==='true')return;
   const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/wai/sw.js',{scope:'/wai/'}).catch(()=>{});
   if(standalone())return;
