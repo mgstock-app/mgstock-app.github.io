@@ -48,9 +48,9 @@ test('diagnostic gate cannot activate motor and only explicitly scoped Munro rea
  assert.match(src,/if\(globalPause&&!panelDiagnostic&&/);
  assert.match(src,/const panelDiagnostic=.*waiPanelLecturaMunro===true&&!pilot&&slug==='mi-gusto-munro'&&requestedDiagnostic/);
  assert.match(src,/if\(requestedDiagnostic&&!panelDiagnostic\)\{access/);
- assert.match(src,/diagnosticExpiryTimer=setTimeout\(endPanelDiagnostic,Math.max\(0,diagnosticEnd-Date.now\(\)\)\);\s+void refreshDiagnosticHistory\(\);return;/);
- assert.match(src,/if\(readState\)diagnosticStateAttempted=true;\s+else if\(!readHistory\)throw Error\('Diagnóstico sin sincronización: sólo lectura'\)/);
- assert.match(src,/const state=await rpc\('wai_panel_lectura_estado'\)/);
+ assert.match(src,/diagnosticExpiryTimer=setTimeout\(endPanelDiagnostic,Math.max\(0,diagnosticEnd-Date.now\(\)\)\);\s+if\(!settingsDiagnostic\)void refreshDiagnosticHistory\(\);return;/);
+ assert.match(src,/if\(readState\)diagnosticStateAttempted=true;\s+else if\(!readHistory&&!readSettings\)throw Error\('Diagnóstico sin sincronización: función no autorizada'\)/);
+ assert.match(src,/const state=await rpc\(settingsDiagnostic\?'wai_panel_ajustes_estado':'wai_panel_lectura_estado'\)/);
  assert.match(src,/diagnosticEnd=started\+remaining/);
  assert.match(src,/if\(mine!==generation\|\|destroyed\)return false;\s+if\(panelHardPaused\(\)\)\{showPausedPanel\(\);return false;\}\s+const b=await rpc\('wai_bandeja'/);
 });
