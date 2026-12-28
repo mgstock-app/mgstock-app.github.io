@@ -96,7 +96,7 @@ async function rpc(name,args={},signal=null){
  if(r.error){if(!signal?.aborted&&(r.status===0||r.status>=500||r.status===429))monitorWai('web_control_unavailable');const error=Error(r.error.message||'No se pudo completar la consulta');error.waiRejected=[400,401,403,404,409,422].includes(r.status);throw error;}return r.data;
 }
 let sessionLocal=null,portal=null,rows=[],chats=[],selected=null,claimed=false,running=false,destroyed=false,navigatorTimer=0,settingsPanel=null,drawerKind='',lastSignature='',lastThreadSignature='',drafts=new Map(),pendingUnknown=new Map(),generation=0;
-let summaryRows=[],summaryData=null,summaryView='activas',summaryHistory=false,summaryCursor=null,summaryPrevious=[],summaryEtag=null,summaryEpoch=0,summaryTimer=null,summaryStatus=null,summaryNext=null,summaryPrev=null,summaryControls=null,summaryStale=false,summaryReadError=false,summaryDetailReady=false,summaryDetailError=false,summaryMarker=null,summaryMarkerOwner=null,boardChats=[];
+let summaryRows=[],summaryData=null,summaryView='activas',summaryHistory=false,summaryCursor=null,summaryPrevious=[],summaryEtag=null,summaryEpoch=0,summaryTimer=null,summaryStatus=null,summaryNext=null,summaryPrev=null,summaryControls=null,summaryStale=false,summaryReadError=false,summaryDetailReady=false,summaryDetailError=false,summaryMarker=null,summaryMarkerOwner=null,boardChats=[],summarySignalDeadline=new Map(),summarySignalPromise=null,summarySignalEpoch=0;
 const puedeEditarLocal=()=>portal?.administradora===true||sessionLocal?.edicion_local===true;
 let canalConfig=null,canalFetchedAt=0,canalFetch=null;
 const canalPending=new Map();
@@ -186,9 +186,14 @@ async function init(){
   navigatorTimer=setInterval(()=>{
    const enabled=!document.hidden||orderAlertsEnabled();if(!enabled)return;
    const t=Date.now(),plan=operatorPollPlan(t,!document.hidden,orderAlertsEnabled(),drawerKind,rows,connectionKnown,panelHardPaused(),inboxPollDelay(t,!document.hidden),pendingUnknown.size>0);
-   if(plan.connection!==null&&t-lastConn>=plan.connection&&!connectionPoll){lastConn=t;void refreshConnection();}
-   if((typeof summaryMode!=='undefined'&&summaryMode)){if(!document.hidden&&!drawerKind&&!boardOpen&&!summaryCursor&&!summaryHistory&&!search?.value.trim()&&!summaryStale&&plan.inbox!==null&&!running&&!scopedRefreshes.size&&t-lastInboxRequest>=Math.max(30000,plan.inbox))void refresh(false);}
-   else if(plan.inbox!==null&&!running&&!scopedRefreshes.size&&t-lastInboxRequest>=plan.inbox)void refresh(false);
+   if((typeof summaryMode!=='undefined'&&summaryMode)){
+    expireSummarySignal();
+    if(drawerKind==='conexion'&&!document.hidden&&t-lastConn>=10000&&!connectionPoll){lastConn=t;void refreshConnection();}
+    else if(!document.hidden&&!drawerKind&&!boardOpen&&!summaryCursor&&!summaryHistory&&!search?.value.trim()&&!summaryStale&&!running&&!scopedRefreshes.size&&t-lastInboxRequest>=summaryPollDelay(t,!!selected,lastInboxChange))void refresh(false);
+   }else{
+    if(plan.connection!==null&&t-lastConn>=plan.connection&&!connectionPoll){lastConn=t;void refreshConnection();}
+    if(plan.inbox!==null&&!running&&!scopedRefreshes.size&&t-lastInboxRequest>=plan.inbox)void refresh(false);
+   }
   },500);
  }catch{if(mine===generation&&panelDiagnostic){endPanelDiagnostic();return;}if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
@@ -545,7 +550,7 @@ async function registerTrial(box){
 }
 function clearPrivate(){
  cancelPanelConfirmation?.();drawerOpener=null;drawerKind='';
- generation++;clearTimeout(summaryTimer);summaryRows=[];summaryData=null;summaryView='activas';summaryHistory=false;summaryCursor=null;summaryPrevious=[];summaryEtag=null;summaryEpoch++;summaryStale=false;summaryReadError=false;summaryDetailReady=false;summaryDetailError=false;summaryMarker=null;summaryMarkerOwner=null;boardChats=[];canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;scopedRefreshes.clear();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;clearTimeout(summaryTimer);summaryRows=[];summaryData=null;summaryView='activas';summaryHistory=false;summaryCursor=null;summaryPrevious=[];summaryEtag=null;summaryEpoch++;summaryStale=false;summaryReadError=false;summaryDetailReady=false;summaryDetailError=false;summaryMarker=null;summaryMarkerOwner=null;boardChats=[];summarySignalDeadline.clear();summarySignalPromise=null;summarySignalEpoch++;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;scopedRefreshes.clear();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function confirmInPanel(message,{title='Confirmar acción',accept='Confirmar',danger=false}={}){
@@ -1022,9 +1027,9 @@ function openAlias(c){
  actionDraft={id:'alias:'+c.id,chat:c.id,kind:'alias'};messageActionHost.replaceChildren(form);input.focus();
 }
 const orderLabels={preparacion:'Recibido · en preparación',listo:'Listo para retirar',en_camino:'En camino',entregado:'Entregado al cliente'};
-function orderReady(c){return c?.puede_responder===true&&rows.some(r=>r.id===c.linea&&r.estado==='conectado')&&Date.parse(c.vence_at)>Date.now();}
+function orderReady(c){return c?.puede_responder===true&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&(!(typeof summaryMode!=='undefined'&&summaryMode)||summarySignalDeadline.get(r.id)>Date.now()))&&Date.parse(c.vence_at)>Date.now();}
 function canReopenConversation(c){
- return !!(c&&(c.archivado||c.cerrado_at)&&['gestionar','configurar'].includes(sessionLocal?.nivel)&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&r.recepcion_prueba)&&(c.mensajes||[]).some(m=>m.direccion==='entrada'));
+ return !!(c&&(c.archivado||c.cerrado_at)&&['gestionar','configurar'].includes(sessionLocal?.nivel)&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&r.recepcion_prueba&&(!(typeof summaryMode!=='undefined'&&summaryMode)||summarySignalDeadline.get(r.id)>Date.now()))&&(c.mensajes||[]).some(m=>m.direccion==='entrada'));
 }
 const retiraPreviewPending=new Set();
 function puedeOperarChat(){return !!sessionLocal?.id&&['gestionar','configurar'].includes(sessionLocal?.nivel);}
@@ -1452,7 +1457,7 @@ function renderThread(force=false){
  }
  compose.hidden=false;updateComposer();
 }
-function updateComposer(){const c=chats.find(x=>x.id===selected);const ready=(!(typeof summaryMode!=='undefined'&&summaryMode)||summaryDetailReady)&&c?.puede_responder===true&&rows.some(r=>r.id===c.linea&&r.estado==='conectado')&&Date.parse(c.vence_at)>Date.now();const unknown=pendingUnknown.get(selected);textarea.placeholder=c&&(c.cerrado_at||c.archivado)?(canReopenConversation(c)?'Tocá Reabrir chat para escribirle':'Historial guardado · esperando conexión o mensaje'):c&&c.conexion_activa===false?'Historial guardado · esperando conexión':'Escribí un mensaje';textarea.disabled=!ready||claimed||!!unknown;send.disabled=!ready||claimed||!!unknown||!textarea.value.trim();}
+function updateComposer(){const c=chats.find(x=>x.id===selected);const ready=(!(typeof summaryMode!=='undefined'&&summaryMode)||summaryDetailReady)&&c?.puede_responder===true&&rows.some(r=>r.id===c.linea&&r.estado==='conectado'&&(!(typeof summaryMode!=='undefined'&&summaryMode)||summarySignalDeadline.get(r.id)>Date.now()))&&Date.parse(c.vence_at)>Date.now();const unknown=pendingUnknown.get(selected);textarea.placeholder=c&&(c.cerrado_at||c.archivado)?(canReopenConversation(c)?'Tocá Reabrir chat para escribirle':'Historial guardado · esperando conexión o mensaje'):c&&c.conexion_activa===false?'Historial guardado · esperando conexión':'Escribí un mensaje';textarea.disabled=!ready||claimed||!!unknown;send.disabled=!ready||claimed||!!unknown||!textarea.value.trim();}
 async function respond(){
  const id=selected,txt=textarea.value.trim();
  if(claimed||!id||!txt||send.disabled)return;
@@ -1477,7 +1482,7 @@ async function manualConnectionRefresh(){
  showNotice(connectionReadError||!connectionKnown||boardError);paintConnectionRefresh();
  const ok=await refreshConnection(true);
  if(mine!==generation||destroyed)return;
- connectionManualBusy=false;connectionFeedback=ok?'Estado consultado · '+time(Date.now()):'No se pudo consultar. Reintentando automáticamente.';
+ connectionManualBusy=false;connectionFeedback=ok?'Estado consultado · '+time(Date.now()):((typeof summaryMode!=='undefined'&&summaryMode)?'No se pudo consultar. Volvé a actualizar.':'No se pudo consultar. Reintentando automáticamente.');
  showNotice(connectionReadError||!connectionKnown||boardError);paintConnectionRefresh();
 }
 function connectionNotice(cls,message,live=false,warningId=null){
@@ -1505,6 +1510,7 @@ function showNotice(error){
 // The QR is a control-plane read, not an inbox read. An expensive or failed inbox
 // must never block the next WhatsApp confirmation or erase a verified connection.
 function refreshConnection(fresh=false){
+ if((typeof summaryMode!=='undefined'&&summaryMode)&&drawerKind!=='conexion')return refreshSummarySignal();
  if(destroyed||!sessionLocal||connectionBusy)return Promise.resolve(false);
  const mine=generation,id=sessionLocal.id;
  if(connectionPoll?.mine===mine&&connectionPoll.epoch===connectionEpoch&&!fresh)return connectionPoll.promise;
@@ -1548,7 +1554,7 @@ function refreshConnection(fresh=false){
 // Volver desde WhatsApp o reabrir la pestaña confirma sin esperar el próximo intervalo.
 // Las reentradas se deduplican; nunca reanudan un motor detenido.
 let lastPanelReturn=0;
-function refreshOnReturn(visibility=false){if(!sessionLocal||destroyed||document.hidden||drawerKind==='nuevo_chat'||scopedRefreshes.size||panelDiagnostic||panelHardPaused()||(!visibility&&Date.now()-lastPanelReturn<15000))return;lastPanelReturn=Date.now();if((typeof summaryMode!=='undefined'&&summaryMode)){if(boardOpen||summaryCursor||summaryHistory||search?.value.trim()||summaryStale)return;if(Date.now()-lastInboxRequest<30000)return;}void refresh();}
+function refreshOnReturn(visibility=false){if((typeof summaryMode!=='undefined'&&summaryMode)&&sessionLocal&&!destroyed&&!document.hidden)expireSummarySignal();if(!sessionLocal||destroyed||document.hidden||drawerKind==='nuevo_chat'||scopedRefreshes.size||panelDiagnostic||panelHardPaused()||(!visibility&&Date.now()-lastPanelReturn<15000))return;lastPanelReturn=Date.now();if((typeof summaryMode!=='undefined'&&summaryMode)){if(boardOpen||summaryCursor||summaryHistory||search?.value.trim()||summaryStale)return;if(Date.now()-lastInboxRequest<summaryPollDelay(Date.now(),!!selected,lastInboxChange))return;}void refresh();}
 window.addEventListener('focus',()=>refreshOnReturn(false));
 // Mantener la atención activa rápida y bajar las consultas completas cuando no hay cambios.
 function inboxPollDelay(now,visible){
@@ -1686,11 +1692,52 @@ async function stepSummary(next){
 }
 async function loadSummaryDetail(id){
  if(!id||!(typeof summaryMode!=='undefined'&&summaryMode)||selected!==id)return;
+ if(!rows.some(r=>summarySignalDeadline.get(r.id)>Date.now())&&drawerKind!=='conexion')await refreshSummarySignal();
+ if(selected!==id||destroyed)return;
  const result=await refreshScopedChat('hilo',id);
  if(selected!==id||destroyed)return result;
  summaryDetailReady=!!result?.some(c=>c.id===id);summaryDetailError=!summaryDetailReady;
  if(!summaryDetailReady){renderThread(true);return result;}
  renderThread();void markVisibleRead();return result;
+}
+// No separate status polling on observer PCs. Verification expires locally without an RPC.
+function summaryPollDelay(now,active,lastChange){return active||now-lastChange<60000?30000:60000;}
+function signalInvalid(){
+ rows=[];summarySignalDeadline.clear();connectionKnown=false;connectionReadError=true;
+ showNotice(true);if(selected&&!boardOpen)renderThread();updateComposer();
+}
+function applySummarySignal(b,elapsed=0,epoch=summarySignalEpoch){
+ if(b?.piloto_pausado===true){rows=[{piloto_pausado:true}];connectionKnown=true;connectionReadError=false;showPausedPanel();return false;}
+ if(epoch!==summarySignalEpoch||drawerKind==='conexion')return true;
+ if(!Array.isArray(b?.conexion)||b.conexion.some(r=>!r?.id||typeof r.habilitada!=='boolean'||typeof r.estado!=='string'||'qr' in r||'numero' in r||'clave' in r))throw Error('Señal inválida');
+ const before=JSON.stringify(rows.map(r=>[r.id,r.estado,r.habilitada,r.recepcion_prueba]));
+ summarySignalDeadline.clear();
+ rows=b.conexion.map(r=>{
+  const validity=Math.max(0,Math.min(30000,Number(r.vigencia_ms)||0)-Math.max(0,elapsed));
+  if(r.estado==='conectado'&&validity>0)summarySignalDeadline.set(r.id,Date.now()+validity);
+  // Never cache extra properties from a future server response.
+  return {id:r.id,estado:r.estado==='conectado'&&validity<=0?'verificando':r.estado,habilitada:r.habilitada,recepcion_prueba:r.recepcion_prueba===true,senal_at:r.senal_at,wa_verificada_at:r.wa_verificada_at};
+ });
+ connectionKnown=true;connectionReadError=false;const after=JSON.stringify(rows.map(r=>[r.id,r.estado,r.habilitada,r.recepcion_prueba]));
+ if(before!==after&&selected&&!boardOpen)renderThread();showNotice(false);updateComposer();return true;
+}
+function expireSummarySignal(){
+ if(drawerKind==='conexion'||!summarySignalDeadline.size)return;
+ let changed=false;const now=Date.now();
+ for(const r of rows)if(r.estado==='conectado'&&(!summarySignalDeadline.has(r.id)||summarySignalDeadline.get(r.id)<=now)){r.estado='verificando';summarySignalDeadline.delete(r.id);changed=true;}
+ if(changed){showNotice(false);if(selected&&!boardOpen)renderThread();updateComposer();}
+}
+async function refreshSummarySignal(){
+ if(destroyed||!sessionLocal||panelHardPaused())return false;
+ if(summarySignalPromise)return summarySignalPromise;
+ const mine=generation,id=sessionLocal.id,started=Date.now(),epoch=++summarySignalEpoch;
+ const task=(async()=>{try{
+  const b=await rpc('wai_bandeja_resumen',{p_sucursal:id,p_solo_senal:true});
+  if(mine!==generation||destroyed)return false;
+  return applySummarySignal(b,Date.now()-started,epoch);
+ }catch{if(mine===generation&&!destroyed&&epoch===summarySignalEpoch)signalInvalid();return false;}
+ finally{if(mine===generation)summarySignalPromise=null;}})();
+ summarySignalPromise=task;return task;
 }
 async function refreshSummary(withConnection=true,explicit=false){
  if(destroyed||!sessionLocal||panelHardPaused()||boardOpen)return false;
@@ -1701,16 +1748,16 @@ async function refreshSummary(withConnection=true,explicit=false){
  const markerBefore=summaryMarkerOwner===active?summaryMarker:null;
  let refreshDetail=false;
  const task=(async()=>{try{
-  if(withConnection||!connectionKnown)await refreshConnection();
   if(mine!==generation||epoch!==summaryEpoch||destroyed||panelHardPaused())return false;
   const args={p_sucursal:id,p_vista:view,p_busqueda:query,p_buscar_mensajes:history,p_limite:25,p_snapshot:cursor?.snapshot||null,p_cursor:cursor?.cursor||null,p_revision_orden:cursor?.rev||null,p_etag:!history&&!cursor?summaryEtag:null,p_hilo_activo:active};
-  const b=await rpc('wai_bandeja_resumen',args);
+  const started=Date.now(),signalEpoch=++summarySignalEpoch,b=await rpc('wai_bandeja_resumen',args);
   if(mine!==generation||epoch!==summaryEpoch||destroyed)return false;
+  if(!applySummarySignal(b,Date.now()-started,signalEpoch))return false;
   if(b?.reiniciar===true){summaryStale=true;summaryReadError=false;summaryEtag=null;return false;}
   if(!b||typeof b.etag!=='string'||(!b.sin_cambios&&!Array.isArray(b.chats)))throw Error('Bandeja inválida');
   if(!b.sin_cambios){
    if(b.chats.length>25||b.chats.some(c=>!c?.id||'mensajes' in c))throw Error('Bandeja inválida');
-   summaryRows=b.chats;summaryData=b;
+   summaryRows=b.chats;summaryData=b;lastInboxChange=Date.now();
    const current=active===selected?chats.find(c=>c.id===active):null;
    if(active&&selected===active){
     const marker=JSON.stringify(b.seleccion);
@@ -1722,7 +1769,7 @@ async function refreshSummary(withConnection=true,explicit=false){
   else summaryData={...summaryData,snapshot:b.snapshot,siguiente:b.siguiente,revision_orden:b.revision_orden};
   summaryEtag=b.etag;summaryStale=false;summaryReadError=false;if(!b.sin_cambios)renderList();return true;
  }catch{
-  if(mine===generation&&epoch===summaryEpoch&&!destroyed){summaryReadError=true;summaryStale=true;summaryEtag=null;if(selected){summaryDetailReady=false;summaryDetailError=true;renderThread(true);}}
+  if(mine===generation&&epoch===summaryEpoch&&!destroyed){summaryReadError=true;summaryStale=true;summaryEtag=null;signalInvalid();if(selected){summaryDetailReady=false;summaryDetailError=true;renderThread(true);}}
   return false;
  }finally{
   if(mine===generation){running=false;refreshPromise=null;renderSummaryControls();}
@@ -1806,11 +1853,11 @@ function openDrawer(kind,section=''){
   drawerBody.append(tabs,slot);
   (section==='sincronizacion'?sync:section==='cuenta'&&account?account:bot||menu).click();
  }
- else{renderConnection();void refreshConnection();}
+ else{if((typeof summaryMode!=='undefined'&&summaryMode)){rows=[];connectionKnown=false;summarySignalDeadline.clear();}renderConnection();void refreshConnection();}
 }
 // First contact is a single explicitly authorized transactional message.
 const normalizeNewChatNumber=value=>{const n=String(value||'').trim().replace(/[\s()-]/g,'');return /^\+[1-9]\d{7,14}$/.test(n)&&String(value||'').length<=40?n:null;};
-const newChatOnline=()=>rows.some(r=>r.habilitada!==false&&r.estado==='conectado');
+const newChatOnline=()=>rows.some(r=>r.habilitada!==false&&r.estado==='conectado'&&(!(typeof summaryMode!=='undefined'&&summaryMode)||summarySignalDeadline.get(r.id)>Date.now()));
 function newChatContactDigits(value){
  const raw=String(value||'').trim().replace(/[\s()+.\-]/g,'');
  if(!/^\d{8,15}$/.test(raw))return '';
@@ -2808,7 +2855,7 @@ async function renderAttentionSettings(host){
   void renderOrderLinkSettings(linkHost);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
-function closeDrawer(){if(drawerKind==='nuevo_chat')lastInboxRequest=Date.now();settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
+function closeDrawer(){const wasConnection=drawerKind==='conexion';if(drawerKind==='nuevo_chat')lastInboxRequest=Date.now();settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;if((typeof summaryMode!=='undefined'&&summaryMode)&&wasConnection){signalInvalid();void refreshSummarySignal();}void markVisibleRead();}
 let connectionBusy=false;
 // Only the installed PC may enroll. Never replace another PC or reset WhatsApp.
 async function localPCRequest(path,payload={}){
