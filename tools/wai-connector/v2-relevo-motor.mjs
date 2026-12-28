@@ -20,7 +20,7 @@ export async function createRelevoMotor({assignment,scope,fence,deadline,allowed
  if(auth?.state?.creds?.registered!==true){await auth?.close?.();throw Error('Vinculación previa requerida, sin QR automático');}
  if(!allowed()||!fence.check()){await auth.close();throw Error('Turno no vigente');}
  const currentScope=Object.freeze({...scope});
- let shutdown=false,closingPromise=null,engine;
+ let shutdown=false,closingPromise=null,engine,fatal=false;
  const active=()=>!shutdown&&allowed()&&fence.check();
  const rawSockets=new Set(),closes=new Map(),pending=new Set();
  function tracked(call){
@@ -97,8 +97,8 @@ export async function createRelevoMotor({assignment,scope,fence,deadline,allowed
    // Handover QA is text-only. Image budget remains in #862; future shared
    // supervisor budget must span generations and devices before enabling media here.
    menuImage:async()=>{throw Error('Imágenes deshabilitadas en ensayo de relevo');},newMessageId,
-   onQr:()=>{shutdown=true;report('vinculación_previa_requerida');void engine.stop();},
-   report
+   onQr:()=>{fatal=true;shutdown=true;report('vinculación_previa_requerida');void engine.stop();},
+   report:stage=>{if(['sesion_revocada','numero_incorrecto','auth_local_error','qr_nuevo'].includes(stage))fatal=true;report(stage);}
   });
  }catch(e){await auth.close();throw e;}
  function stop(){
@@ -117,5 +117,5 @@ export async function createRelevoMotor({assignment,scope,fence,deadline,allowed
   })();
   return closingPromise;
  }
- return {tick:()=>engine.tick(),stop,stopped:()=>shutdown||engine.stopped(),idle:()=>engine.idle()&&pending.size===0};
+ return {tick:()=>engine.tick(),stop,stopped:()=>shutdown||engine.stopped(),permanentFailure:()=>fatal,idle:()=>engine.idle()&&pending.size===0};
 }
