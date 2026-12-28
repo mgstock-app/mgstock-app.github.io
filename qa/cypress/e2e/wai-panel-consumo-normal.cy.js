@@ -63,4 +63,17 @@ describe('WAI · panel normal ahorro y diagnóstico',()=>{
   cy.tick(300000);
   cy.window().then(w=>expect(w.waiCalls.map(x=>x.name)).to.deep.equal(['gestlok_chat_wai_panel_lectura_estado']));
  });
+ it('Canal and Publicidad are loaded only when choosing a chat; no periodic config reads',()=>{
+  cy.clock(Date.now(),['Date','setTimeout','clearTimeout','setInterval','clearInterval']);
+  cy.visit('/wai/?local=mi-gusto-munro');
+  cy.contains('button','Cliente ficticio').should('be.visible');
+  const settings=w=>w.waiCalls.filter(x=>x.name.endsWith('wai_canal_config')||x.name.endsWith('wai_publicidad_config'));
+  cy.window().then(w=>expect(settings(w)).to.have.length(0));
+  cy.tick(300000);
+  cy.window().then(w=>expect(settings(w)).to.have.length(0));
+  cy.contains('button','Cliente ficticio').click();
+  cy.window().then(w=>expect(settings(w).map(x=>x.name)).to.deep.equal(['gestlok_chat_wai_canal_config','gestlok_chat_wai_publicidad_config']));
+  cy.tick(300000);
+  cy.window().then(w=>expect(settings(w)).to.have.length(2));
+ });
 });
