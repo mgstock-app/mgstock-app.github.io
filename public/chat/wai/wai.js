@@ -618,6 +618,8 @@ function selection(id){
  cancelMessageAction();
  if(selected&&textarea)drafts.set(selected,textarea.value);
  selected=id;orderSignature='';orderMenuOpen=false;if(orderStatus){orderStatus.hidden=true;orderStatus.textContent='';}shell.classList.toggle('selected',!!id);textarea.value=drafts.get(id)||'';lastThreadSignature='';renderList();renderThread(true);void markVisibleRead();
+ // Configuración manual: sólo al elegir un chat, nunca en el sondeo de bandeja.
+ if(id&&!panelDiagnostic&&!panelHardPaused()){loadCanal();loadPublicidad();}
 }
 // Solo IDs y transiciones del local abierto; nunca nombres ni teléfonos en avisos del sistema.
 function pendingOrderAlerts(list){
@@ -1573,7 +1575,6 @@ function refresh(withConnection=true){
   const connected=await connection;
   if(mine!==generation||destroyed)return false;
   if(panelHardPaused()){showPausedPanel();return false;}
-  loadCanal();loadPublicidad();
   const b=await rpc('wai_bandeja',{p_sucursal:id});
   if(mine!==generation||destroyed)return false;
   chats=Array.isArray(b?.chats)?b.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])})):[];if(orderBoardButton){orderBoardButton.hidden=b?.listado_pedidos_habilitado===false;if(orderBoardButton.hidden&&boardOpen)closeOrderBoard(false);}boardLoaded=true;boardError=false;updateOrderAlerts();renderOrderBoard();
@@ -2475,7 +2476,7 @@ async function renderPublicidadSettings(host){
     const result=await rpc('wai_publicidad_config',{p_sucursal:id,p_accion:'guardar',p_texto:text,p_imagen_url:url,p_modo:canalActivo.checked?'ambos':'publicidad'});
     if(result?.sucursal_id!==id)throw Error('No se confirmó el guardado.');
     if(mine!==generation||sessionLocal?.id!==id)return;
-    publicidadFetch=null;publicidadFetchedAt=Date.now();publicidadConfig=result;renderCanalState();renderList();void refresh(false);
+    publicidadFetch=null;publicidadFetchedAt=Date.now();publicidadConfig=result;renderCanalState();renderList();
     if(current()){answer.value=result.texto;canalActivo.checked=result.modo!=='publicidad';status.textContent=result.configurado?'Publicidad guardada con éxito para '+sessionLocal.nombre+'.':'Guardado con éxito. Publicidad sin contenido (desactivada).';}
    }catch(err){if(current())status.textContent=err.message||'No se pudo guardar.';}
    finally{save.disabled=answer.disabled=canalActivo.disabled=false;photo.view.querySelectorAll('input,button').forEach(el=>el.disabled=false);}
