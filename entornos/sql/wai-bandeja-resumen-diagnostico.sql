@@ -54,6 +54,8 @@ begin
  -- While any real WAI pilot or its global environment is on, diagnostic is closed.
  if coalesce(gestlok_chat_private.wai_piloto_consumo_vigente(),true)
   or coalesce((select e.habilitado from gestlok_chat_private.wai_piloto_entorno e where e.id),true)
+  or coalesce(gestlok_chat_private.wai_respaldo_habilitado(),true)
+  or exists(select 1 from gestlok_chat_private.wai_piloto_ambito_v2 p where p.id and p.hasta>clock_timestamp())
  then raise exception 'Diagnóstico no autorizado' using errcode='42501';end if;
  select x.* into w from gestlok_chat_private.wai_diag_resumen_ventanas x
  where x.id=p_ventana and not x.revocada and x.desde<=t and x.hasta>t
@@ -63,7 +65,9 @@ begin
  then raise exception 'Diagnóstico no autorizado' using errcode='42501';end if;
  -- Recheck after acquiring the window lock so the fourth concurrent browser cannot enter.
  t:=clock_timestamp();
- if coalesce(gestlok_chat_private.wai_piloto_consumo_vigente(),true) or coalesce((select e.habilitado from gestlok_chat_private.wai_piloto_entorno e where e.id),true) then raise exception 'Diagnóstico no autorizado' using errcode='42501';end if;
+ if coalesce(gestlok_chat_private.wai_piloto_consumo_vigente(),true) or coalesce((select e.habilitado from gestlok_chat_private.wai_piloto_entorno e where e.id),true)
+  or coalesce(gestlok_chat_private.wai_respaldo_habilitado(),true)
+  or exists(select 1 from gestlok_chat_private.wai_piloto_ambito_v2 p where p.id and p.hasta>clock_timestamp()) then raise exception 'Diagnóstico no autorizado' using errcode='42501';end if;
  if w.hasta<=t or w.lecturas>=w.max_lecturas then raise exception 'Diagnóstico finalizado' using errcode='42501';end if;
  select x.* into v from gestlok_chat_private.wai_diag_resumen_sesiones x where x.ventana_id=w.id and x.sesion=p_sesion;
  existe_sesion:=found;
