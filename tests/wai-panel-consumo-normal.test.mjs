@@ -52,7 +52,7 @@ test('diagnostic gate cannot activate motor and only explicitly scoped Munro rea
  assert.match(src,/if\(readState\)diagnosticStateAttempted=true;\s+else if\(!readHistory\)throw Error\('Diagnóstico sin sincronización: sólo lectura'\)/);
  assert.match(src,/const state=await rpc\('wai_panel_lectura_estado'\)/);
  assert.match(src,/diagnosticEnd=started\+remaining/);
- assert.match(src,/if\(mine!==generation\|\|destroyed\)return false;\s+if\(panelHardPaused\(\)\)\{showPausedPanel\(\);return false;\}\s+loadCanal\(\);loadPublicidad\(\);\s+const b=await rpc\('wai_bandeja'/);
+ assert.match(src,/if\(mine!==generation\|\|destroyed\)return false;\s+if\(panelHardPaused\(\)\)\{showPausedPanel\(\);return false;\}\s+const b=await rpc\('wai_bandeja'/);
 });
 
 test('normal-shell diagnosis expiry checks server duration and closes locally; closes without backend requests',()=>{
@@ -63,4 +63,11 @@ test('normal-shell diagnosis expiry checks server duration and closes locally; c
  const calls=[],close={panelDiagnostic:true,destroyed:false,diagnosticExpiryTimer:1,sb:{auth:{stopAutoRefresh(){calls.push('stop-auth');}}},clearTimeout(){calls.push('stop-timer');},clearPrivate(){close.destroyed=true;calls.push('clear');},access(){calls.push('closed');},node(){}};
  vm.createContext(close);vm.runInContext(segment('function endPanelDiagnostic(', 'async function refreshDiagnosticHistory('),close);
  close.endPanelDiagnostic();assert.deepEqual(calls,['stop-timer','stop-auth','clear','closed']);
+});
+
+test('settings read only on choosing chat, never on idle inbox refresh',()=>{
+ assert.match(src,/if\(id&&!panelDiagnostic&&!panelHardPaused\(\)\)\{loadCanal\(\);loadPublicidad\(\);\}/);
+ const refresh=segment('function refresh(withConnection=true)','function openDrawer(');
+ assert.doesNotMatch(refresh,/loadCanal\(|loadPublicidad\(/);
+ assert.doesNotMatch(src,/publicidadConfig=result;renderCanalState\(\);renderList\(\);void refresh\(false\)/);
 });
