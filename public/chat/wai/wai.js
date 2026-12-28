@@ -112,6 +112,7 @@ let lastInboxChange=0,lastInboxRequest=0;
 let shell,notice,list,search,unreadSummary,thread,head,historyNotice,compose,textarea,send,overlay,drawerBody,drawerTitle,drawerStatus;
 let workspace,orderBoard,orderBoardButton,orderBoardBadge,orderBoardGrid,orderBoardStatus,orderBoardPeriod,orderBoardMode,orderBoardState,orderBoardSearch,orderBoardSummary;
 let boardOpen=false,boardLoaded=false,boardError=false,boardSignature='',boardBusyKey=null,refreshPromise=null;
+const scopedRefreshes=new Map();
 const boardEvents=new Map();
 let connectionPoll=null,connectionEpoch=0,connectionKnown=false,connectionReadError=false,connectionManualBusy=false,connectionFeedback='';
 let connectionRefreshHost=null;
@@ -184,7 +185,7 @@ async function init(){
    const enabled=!document.hidden||orderAlertsEnabled();if(!enabled)return;
    const t=Date.now(),plan=operatorPollPlan(t,!document.hidden,orderAlertsEnabled(),drawerKind,rows,connectionKnown,panelHardPaused(),inboxPollDelay(t,!document.hidden),pendingUnknown.size>0);
    if(plan.connection!==null&&t-lastConn>=plan.connection&&!connectionPoll){lastConn=t;void refreshConnection();}
-   if(plan.inbox!==null&&!running&&t-lastInboxRequest>=plan.inbox)void refresh(false);
+   if(plan.inbox!==null&&!running&&!scopedRefreshes.size&&t-lastInboxRequest>=plan.inbox)void refresh(false);
   },500);
  }catch{if(mine===generation&&panelDiagnostic){endPanelDiagnostic();return;}if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
@@ -541,7 +542,7 @@ async function registerTrial(box){
 }
 function clearPrivate(){
  cancelPanelConfirmation?.();drawerOpener=null;drawerKind='';
- generation++;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
+ generation++;canalConfig=null;canalFetchedAt=0;canalFetch=null;canalPending.clear();publicidadConfig=null;publicidadFetchedAt=0;publicidadFetch=null;publicidadPending.clear();connectionPoll?.controller.abort();connectionPoll=null;connectionEpoch++;connectionKnown=false;connectionReadError=false;connectionManualBusy=false;connectionFeedback='';connectionRefreshHost=null;closeConversationMenu();closePhotoViewer();showArchived=false;resetOrderAlerts();resetOrderBoard();running=false;refreshPromise=null;scopedRefreshes.clear();for(const u of photoUrls.values())URL.revokeObjectURL(u);photoUrls.clear();photoRequests.clear();destroyed=true;clearInterval(navigatorTimer);settingsPanel?.destruir();settingsPanel=null;sessionLocal=null;rows=[];chats=[];drafts.clear();pendingUnknown.clear();readBusy.clear();actionDraft=null;actionBusy=false;orderBusy=false;orderSignature='';lastSignature='';lastThreadSignature='';selected=null;root.replaceChildren();
 }
 async function logout(){clearPrivate();await sb.auth.signOut({scope:'local'});login();}
 function confirmInPanel(message,{title='Confirmar acción',accept='Confirmar',danger=false}={}){
@@ -805,7 +806,7 @@ function openConversationMenu(c,row){
    closeConversationMenu();
    if(action!=='restaurar'&&selected===c.id)selection(null);
    if(refreshPromise)await refreshPromise;
-   if(mine===generation)await refresh();
+   if(mine===generation)await refreshScopedChat('hilo',c.id);
   }catch(e){
    if(mine!==generation||!dialog.isConnected)return;
    delete dialog.dataset.busy;for(const b of dialog.querySelectorAll('button'))b.disabled=b.dataset.locked==='1';
@@ -982,7 +983,7 @@ function openMessageAction(chat,m,kind){
   try{
    const ok=await rpc('wai_mensaje_accion',{p_sucursal:sessionLocal.id,p_piloto:m.piloto||chat,p_mensaje:m.id,p_accion:kind,p_texto:text});
    if(ok!==true)throw Error('No se confirmó la solicitud.');
-   if(mine===generation){cancelMessageAction();await refresh();}
+   if(mine===generation){cancelMessageAction();await refreshScopedChat('hilo',chat);}
   }catch(e){if(mine===generation&&form.isConnected)status.textContent=e.message;}
   finally{if(mine===generation){actionBusy=false;submit.disabled=false;}}
  }},node('strong',{},kind==='editar'?'Editar mensaje':'Eliminar mensaje'),input||node('p',{class:'hint'},'Se solicitará la eliminación para todos en WhatsApp. La otra persona puede haber leído el mensaje.'),status,node('div',{class:'message-action-buttons'},submit,button('Cancelar',()=>cancelMessageAction(),'btn')));
@@ -1002,7 +1003,7 @@ function openAlias(c){
    if(ok!==true)throw Error('No se confirmó el alias.');
    if(mine!==generation)return;
    const current=chats.find(x=>x.id===c.id);if(current)current.alias=value||null;
-   cancelMessageAction();renderList();renderThread(true);await refresh();
+   cancelMessageAction();renderList();renderThread(true);await refreshScopedChat('hilo',c.id);
   }catch(e){if(mine===generation&&status.isConnected)status.textContent=e.message;}
   finally{if(mine===generation){actionBusy=false;submit.disabled=false;}}
  };
@@ -1089,18 +1090,18 @@ async function sendPublicidad(c){
  if(!await confirmInPanel('Confirmá que este cliente aceptó recibir publicidad. Se enviará únicamente el contenido guardado para este local.',{title:'¿Enviar publicidad?',accept:'Enviar publicidad'}))return;
  const current=chats.find(x=>x.id===c.id);
  if(mine!==generation||sessionLocal?.id!==id||selected!==c.id||!current||orderBusy||claimed||publicidadConfig?.version!==version||publicidadBlockedReason(current))return;
- const event=crypto.randomUUID();
+ const event=crypto.randomUUID();let comprobar=true;
  orderBusy=true;publicidadPending.set(c.id,event);renderCanalState();orderMessage('Preparando publicidad…');
  try{
   if(await rpc('wai_publicidad_enviar',{p_sucursal:id,p_piloto:c.id,p_evento:event,p_version:version})!==true)throw Error('No confirmado');
   if(mine===generation&&selected===c.id)orderMessage('Publicidad en cola. Verificá el envío en el chat.');
  }catch(e){
   if(mine===generation){
-   if(e.waiRejected){publicidadPending.delete(c.id);publicidadFetchedAt=0;loadPublicidad();if(selected===c.id)orderMessage(e.message);}
+   if(e.waiRejected){comprobar=false;publicidadPending.delete(c.id);if(/versi[oó]n|configuraci[oó]n/i.test(e.message||'')){publicidadFetchedAt=0;loadPublicidad();}if(selected===c.id)orderMessage(e.message);}
    else if(selected===c.id)orderMessage('No se confirmó la publicidad. No la repitas hasta verificar el chat.');
   }
  }finally{
-  if(mine===generation){orderBusy=false;renderCanalState();void refresh();}
+  if(mine===generation){orderBusy=false;renderCanalState();if(comprobar)void refreshScopedChat('hilo',c.id);}
  }
 }
 async function inviteCanal(c){
@@ -1109,17 +1110,17 @@ async function inviteCanal(c){
  if(!await confirmInPanel('Se enviará la invitación al canal de WhatsApp de este local únicamente a este cliente.',{title:'¿Invitar al canal?',accept:'Enviar invitación'}))return;
  const current=chats.find(x=>x.id===c.id);
  if(mine!==generation||sessionLocal?.id!==id||selected!==c.id||orderBusy||claimed||pendingUnknown.has(c.id)||canalPending.has(c.id)||!canalReady()||!orderReady(current)||current.cerrado_at||canalLabel(current))return;
- const event=crypto.randomUUID();orderBusy=true;renderCanalState();orderMessage('Enviando invitación…');
+ const event=crypto.randomUUID();let comprobar=true;orderBusy=true;renderCanalState();orderMessage('Enviando invitación…');
  try{
   if(await rpc('wai_canal_invitar',{p_sucursal:id,p_piloto:c.id,p_evento:event})!==true)throw Error('No confirmado');
   if(mine===generation){const target=chats.find(x=>x.id===c.id);if(target)target.canal_invitacion_estado=target.canal_invitacion_estado||'pendiente';if(selected===c.id)orderMessage('Invitación en cola. Verificá el envío en el chat.');}
  }catch(e){
   if(mine===generation){
-   if(e.waiRejected){if(selected===c.id)orderMessage(e.message);}
+   if(e.waiRejected){comprobar=false;if(selected===c.id)orderMessage(e.message);}
    else{canalPending.set(c.id,event);if(selected===c.id)orderMessage('No se confirmó la invitación. No la repitas hasta verificar el chat.');}
   }
  }finally{
-  if(mine===generation){orderBusy=false;renderCanalState();void refresh();}
+  if(mine===generation){orderBusy=false;renderCanalState();if(comprobar)void refreshScopedChat('hilo',c.id);}
  }
 }
 function orderMessage(text){if(orderStatus){orderStatus.hidden=!text;orderStatus.textContent=text;}}
@@ -1131,7 +1132,7 @@ async function orderAction(c,accion,pedido=null,extra={}){
   const ok=await rpc('wai_pedido',{p_sucursal:sessionLocal.id,p_hilo:chat,p_accion:accion,p_pedido:pedido?.id||null,p_evento:crypto.randomUUID(),...extra});
   if(ok!==true)throw Error('No se confirmó la solicitud.');
   if(mine===generation&&selected===chat)orderMessage(accion==='resolver'?'Reclamo resuelto.':accion==='entregar'?'Pedido finalizado. No se envió ningún aviso al cliente.':accion==='listo'?'Pedido marcado '+(pedido?.modalidad==='retiro'?'listo para retirar':'en camino')+'. Verificá el aviso al cliente en el chat.':'Solicitud registrada. El aviso figurará en el chat.');
-  if(mine===generation)await refresh();
+  if(mine===generation)await refreshScopedChat('hilo',chat);
  }catch(e){if(mine===generation&&selected===chat)orderMessage(e.message||'No se confirmó la solicitud. Actualizá el chat antes de repetir.');}
  finally{if(mine===generation){orderBusy=false;orderSignature='';const x=chats.find(v=>v.id===selected);if(x)renderOrder(x);}}
 }
@@ -1149,7 +1150,7 @@ async function showOrderPhoto(c,o){
 async function attentionAction(c,a){
  if(orderBusy||selected!==c.id||!sessionLocal)return;
  const me=generation,chat=c.id;orderBusy=true;orderSignature='';renderOrder(c);
- try{const ok=await rpc('wai_atencion_accion',{p_sucursal:sessionLocal.id,p_hilo:chat,p_accion:a,p_evento:crypto.randomUUID()});if(ok!==true)throw Error('No se confirmó la solicitud.');if(me===generation){if(selected===chat)orderMessage(a==='reabrir'?'Chat reabierto. Ya podés escribirle.':a==='sync_revisado'?'Incidencia marcada como revisada.':a==='finalizar'?'Conversación finalizada. Verificá el estado del aviso al cliente.':a==='descartar_pedido'?'Pedido pendiente descartado. El historial se conserva.':a==='enviar'?'Opciones en cola para WhatsApp.':a==='manual'?'Atención manual. Respuestas del menú pausadas.':a==='asistido'?'Atención asistida reactivada.':'Solicitud atendida.');await refresh();}}
+ try{const ok=await rpc('wai_atencion_accion',{p_sucursal:sessionLocal.id,p_hilo:chat,p_accion:a,p_evento:crypto.randomUUID()});if(ok!==true)throw Error('No se confirmó la solicitud.');if(me===generation){if(selected===chat)orderMessage(a==='reabrir'?'Chat reabierto. Ya podés escribirle.':a==='sync_revisado'?'Incidencia marcada como revisada.':a==='finalizar'?'Conversación finalizada. Verificá el estado del aviso al cliente.':a==='descartar_pedido'?'Pedido pendiente descartado. El historial se conserva.':a==='enviar'?'Opciones en cola para WhatsApp.':a==='manual'?'Atención manual. Respuestas del menú pausadas.':a==='asistido'?'Atención asistida reactivada.':'Solicitud atendida.');await refreshScopedChat('hilo',chat);}}
  catch(e){if(me===generation&&selected===chat)orderMessage(e.message);}
  finally{if(me===generation){orderBusy=false;orderSignature='';const x=chats.find(v=>v.id===selected);if(x)renderOrder(x);}}
 }
@@ -1448,7 +1449,7 @@ async function respond(){
  const id=selected,txt=textarea.value.trim();
  if(claimed||!id||!txt||send.disabled)return;
  claimed=true;updateComposer();const event=crypto.randomUUID();const mine=generation;
- try{await rpc('wai_bandeja',{p_sucursal:sessionLocal.id,p_accion:'responder',p_piloto:id,p_texto:txt,p_evento:event});if(mine!==generation)return;drafts.delete(id);if(selected===id)textarea.value='';await refresh();}
+ try{await rpc('wai_bandeja',{p_sucursal:sessionLocal.id,p_accion:'responder',p_piloto:id,p_texto:txt,p_evento:event});if(mine!==generation)return;drafts.delete(id);if(selected===id)textarea.value='';if(await refreshScopedChat('hilo',id)===null&&mine===generation&&selected===id)orderMessage('Mensaje registrado. No se pudo actualizar el chat todavía.');}
  catch{if(mine===generation){pendingUnknown.set(id,event);connectionNotice('notice bad','No se confirmó la respuesta. El envío queda bloqueado hasta que se verifique en la bandeja.');}}
  finally{claimed=false;if(!destroyed)updateComposer();}
 }
@@ -1539,7 +1540,7 @@ function refreshConnection(fresh=false){
 // Volver desde WhatsApp o reabrir la pestaña confirma sin esperar el próximo intervalo.
 // Las reentradas se deduplican; nunca reanudan un motor detenido.
 let lastPanelReturn=0;
-function refreshOnReturn(visibility=false){if(!sessionLocal||destroyed||document.hidden||panelDiagnostic||panelHardPaused()||(!visibility&&Date.now()-lastPanelReturn<15000))return;lastPanelReturn=Date.now();void refresh();}
+function refreshOnReturn(visibility=false){if(!sessionLocal||destroyed||document.hidden||drawerKind==='nuevo_chat'||scopedRefreshes.size||panelDiagnostic||panelHardPaused()||(!visibility&&Date.now()-lastPanelReturn<15000))return;lastPanelReturn=Date.now();void refresh();}
 window.addEventListener('focus',()=>refreshOnReturn(false));
 // Mantener la atención activa rápida y bajar las consultas completas cuando no hay cambios.
 function inboxPollDelay(now,visible){
@@ -1559,6 +1560,8 @@ function showPausedPanel(){
 }
 function operatorPollPlan(now,visible,alerts,drawer,lineStates,known,paused,normalInbox,uncertain){
  if(paused||(!visible&&!alerts))return {connection:null,inbox:null};
+ // A draft is not a reason to poll the entire inbox. Explicit alerts retain slow checks.
+ if(drawer==='nuevo_chat')return alerts?{connection:60000,inbox:30000}:{connection:null,inbox:null};
  const pairing=visible&&(drawer==='conexion'||lineStates.some(r=>r.habilitada===true&&['qr','reconectando','verificando','qr_vencido'].includes(r.estado)));
  const live=lineStates.some(r=>r.habilitada!==false&&r.estado==='conectado');
  if(pairing)return {connection:1000,inbox:live?normalInbox:null};
@@ -1592,6 +1595,39 @@ async function refreshDiagnosticHistory(append=false){
   notice.replaceChildren(node('strong',{},'WhatsApp suspendido · historial manual · '+data.length+' mensajes consultados'));
  }catch(e){if(mine===generation&&!destroyed){if(e?.waiRejected||!diagnosticWindowActive())endPanelDiagnostic();else notice.replaceChildren(node('strong',{},'No se pudo consultar el historial. No hay reintento automático.'));}}
  finally{if(mine===generation)running=false;}
+}
+// An explicit action reads its conversation only. Never fallback to full inbox.
+function refreshScopedChat(accion,value){
+ if(destroyed||!sessionLocal||panelHardPaused()||!['hilo','contacto'].includes(accion)||!value)return Promise.resolve(null);
+ const mine=generation,local=sessionLocal.id,key=mine+':'+accion+':'+value;
+ if(scopedRefreshes.has(key))return scopedRefreshes.get(key);
+ const alive=()=>mine===generation&&!destroyed&&sessionLocal?.id===local&&!panelHardPaused();
+ const task=(async()=>{try{
+  // An already-started global read may finish first; this function never starts one.
+  if(refreshPromise)await refreshPromise;
+  if(!alive())return null;
+  const args={p_sucursal:local,p_accion:accion,...(accion==='hilo'?{p_piloto:value}:{p_texto:value})};
+  const data=await rpc('wai_bandeja',args);
+  if(!alive()||!Array.isArray(data?.chats)||data.chats.some(c=>!c?.id||!Array.isArray(c.mensajes??[])||(accion==='hilo'?c.id!==value:![c.numero,c.cliente].some(v=>newChatContactDigits(v)===newChatContactDigits(value)))))return null;
+  if(accion==='hilo'&&data.chats.length>1)return null;
+  const fresh=data.chats.map(c=>({...c,mensajes:orderedMessages(c.mensajes||[])}));
+  lastInboxRequest=Date.now(); // Do not immediately duplicate the just-completed explicit read.
+  for(const c of fresh){
+   const pos=chats.findIndex(x=>x.id===c.id);
+   if(pos>=0)chats[pos]=c;else chats.unshift(c);
+   const seen=event=>event&&c.mensajes.some(m=>m.evento===event);
+   if(seen(canalPending.get(c.id))){canalPending.delete(c.id);if(selected===c.id)orderMessage('Invitación registrada. Verificá el envío en el chat.');}
+   if(seen(publicidadPending.get(c.id))){publicidadPending.delete(c.id);if(selected===c.id)orderMessage('Publicidad registrada. Verificá el envío en el chat.');}
+   if(seen(pendingUnknown.get(c.id))){pendingUnknown.delete(c.id);drafts.delete(c.id);if(selected===c.id)textarea.value='';}
+  }
+  const sig=JSON.stringify(chats);if(lastSignature!==sig){lastInboxChange=Date.now();lastSignature=sig;renderList();}
+  updateOrderAlerts();renderOrderBoard();
+  if(!boardOpen){renderThread();void markVisibleRead();}
+  return fresh;
+ }catch{return null;}
+ })();
+ scopedRefreshes.set(key,task);void task.finally(()=>{if(scopedRefreshes.get(key)===task)scopedRefreshes.delete(key);});
+ return task;
 }
 function refresh(withConnection=true){
  if(destroyed||!sessionLocal||panelHardPaused())return Promise.resolve(false);
@@ -1691,10 +1727,15 @@ function renderNewChat(host){
   preparing=true;publicidad.disabled=true;status.textContent='Buscando la conversación…';
   try{
    if(refreshPromise)await refreshPromise;
-   await refresh();
    if(!alive()||busy||pending||normalizeNewChatNumber(tel.value)!==numero||msg.value.trim()||consent.checked)return;
    const target=newChatContactDigits(numero);
-   const matches=chats.filter(c=>[c.numero,c.cliente].some(v=>newChatContactDigits(v)===target));
+   let matches=chats.filter(c=>[c.numero,c.cliente].some(v=>newChatContactDigits(v)===target));
+   if(matches.length===0){
+    const found=await refreshScopedChat('contacto',numero);
+    if(found===null)throw Error('Consulta de contacto no confirmada');
+    matches=found;
+   }
+   if(!alive()||busy||pending||normalizeNewChatNumber(tel.value)!==numero||msg.value.trim()||consent.checked)return;
    if(matches.length!==1){
     status.textContent='Para enviar publicidad, abrí una conversación existente con un contacto autorizado. No se envió nada.';return;
    }
@@ -1703,12 +1744,18 @@ function renderNewChat(host){
   }catch{if(alive())status.textContent='No se pudo abrir la conversación. No se envió nada.';}
   finally{preparing=false;publicidad.disabled=false;}
  },'btn');
+ const verificar=button('Actualizar conexión',async()=>{
+  if(!alive()||busy||pending||preparing)return;
+  preparing=true;verificar.disabled=true;
+  try{const ok=await refreshConnection();if(alive())status.textContent=ok&&newChatOnline()?'WhatsApp conectado.':'Sin conexión verificada. No se envió nada.';}
+  finally{preparing=false;verificar.disabled=false;}
+ },'btn');
  const form=node('form',{class:'connection-card wai-new-chat-form',onsubmit:async e=>{
-  e.preventDefault();if(busy||!alive())return;
+  e.preventDefault();if(busy||preparing||!alive())return;
   if(!pending){
    const number=normalizeNewChatNumber(tel.value),text=msg.value.trim();
    if(!number||!text||text.length>1000||!consent.checked){status.textContent='Ingresá el número internacional, un mensaje y confirmá la autorización.';return;}
-   if(!newChatOnline()){status.textContent='Esperá que el WhatsApp de este local esté conectado.';return;}
+   if(!newChatOnline()){status.textContent='Consultá la conexión con el botón Actualizar conexión antes de enviar.';return;}
    busy=true;submit.disabled=true;
    const ok=await confirmInPanel('Se enviará un único mensaje al número '+number+'. Confirmá que autorizó este contacto.',{title:'¿Iniciar un chat?',accept:'Enviar mensaje'});
    if(!alive()||!ok){busy=false;submit.disabled=false;return;}
@@ -1720,11 +1767,10 @@ function renderNewChat(host){
    if(result?.registrado!==true||!result.hilo)throw Error('No se confirmó la solicitud');
    if(!alive())return;
    status.textContent='Mensaje en cola. Verificá su estado en la conversación.';
-   if(refreshPromise)await refreshPromise;
-   await refresh();
+   const found=await refreshScopedChat('hilo',result.hilo);
    if(!alive())return;
-   if(chats.some(c=>c.id===result.hilo)){search.value='';showArchived=false;closeDrawer();selection(result.hilo);}
-   else{submit.textContent='Mensaje registrado';submit.disabled=true;}
+   if(found?.some(c=>c.id===result.hilo)){search.value='';showArchived=false;closeDrawer();selection(result.hilo);}
+   else{status.textContent='Mensaje registrado. No se pudo abrir el chat todavía; no lo vuelvas a enviar.';submit.textContent='Mensaje registrado';submit.disabled=true;}
   }catch(err){
    if(!alive())return;
    if(err.waiRejected){pending=null;tel.disabled=msg.disabled=consent.disabled=false;submit.textContent='Enviar primer mensaje';status.textContent=err.message;}
@@ -1732,7 +1778,7 @@ function renderNewChat(host){
    submit.disabled=false;
   }finally{busy=false;}
  }},node('label',{class:'wai-new-chat-field'},'Número de WhatsApp (formato internacional)',tel),
- node('div',{class:'wai-new-chat-actions',role:'group','aria-label':'Accesos para el mensaje'},retira,publicidad),
+ node('div',{class:'wai-new-chat-actions',role:'group','aria-label':'Accesos para el mensaje'},retira,publicidad,verificar),
  node('label',{class:'wai-new-chat-field'},'Primer mensaje',msg),
  node('label',{class:'wai-new-chat-consent'},consent,' El contacto autorizó recibir este mensaje.'),
  node('p',{class:'hint'},'Después del primer mensaje, esperá la respuesta del contacto para continuar desde WAI.'),submit,status);
@@ -2643,7 +2689,7 @@ async function renderAttentionSettings(host){
   void renderOrderLinkSettings(linkHost);
  }catch(e){if(host.isConnected)host.replaceChildren(node('p',{class:'error'},e.message));}
 }
-function closeDrawer(){settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
+function closeDrawer(){if(drawerKind==='nuevo_chat')lastInboxRequest=Date.now();settingsPanel?.destruir();settingsPanel=null;drawerKind='';authorizationDraft=null;authorizationHost=null;connectionList=null;connectionRefreshHost=null;drawerBody.replaceChildren();overlay.hidden=true;workspace.inert=false;orderBoard.inert=false;shell.querySelector('.topbar').inert=false;if(drawerOpener?.isConnected)drawerOpener.focus();drawerOpener=null;void markVisibleRead();}
 let connectionBusy=false;
 // Only the installed PC may enroll. Never replace another PC or reset WhatsApp.
 async function localPCRequest(path,payload={}){

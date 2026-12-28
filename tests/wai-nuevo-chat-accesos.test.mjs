@@ -8,7 +8,7 @@ const start=source.indexOf('const normalizeNewChatNumber');
 const stop=source.indexOf('/* Editor del bot:',start);
 assert.ok(start>=0&&stop>start);
 function scenario({slug='mi-gusto-munro',nivel='gestionar',chats=[],consent=true}={}){
- const controls=[],requests=[],selected=[],notice=[];
+ const controls=[],requests=[],selected=[],notice=[],scoped=[];
  const node=(tag,attrs,...children)=>{
   const e={tag,...attrs,children,value:'',checked:false,isConnected:true,focus(){},replaceChildren(...c){this.children=c;}};
   controls.push(e);return e;
@@ -16,12 +16,12 @@ function scenario({slug='mi-gusto-munro',nivel='gestionar',chats=[],consent=true
  const env={sessionLocal:{id:'local-de-prueba',slug,nivel},node,
   button:(label,onclick,className)=>node('button',{type:'button',onclick,class:className},label),
   rows:[{estado:'conectado'}],chats,search:{value:'buscado'},showArchived:false,drawerKind:'nuevo_chat',generation:0,destroyed:false,refreshPromise:null,
-  refresh:async()=>true,closeDrawer:()=>{env.drawerKind='';},selection:id=>selected.push(id),
+  refresh:async()=>{assert.fail('bandeja completa no permitida');},refreshScopedChat:async(a,v)=>{scoped.push([a,v]);return [];},closeDrawer:()=>{env.drawerKind='';},selection:id=>selected.push(id),
   orderMessage:msg=>notice.push(msg),RETIRA_MUNRO_TEXT:'Aviso configurado de Munro',crypto:{randomUUID:()=> 'evento-prueba'},
   confirmInPanel:async()=>consent,rpc:async(name,args)=>{requests.push([name,args]);return name==='wai_aviso_retira'?'Aviso de esta sucursal':{registrado:true,hilo:'otro'};}};
  new Script(source.slice(start,stop)+'\nthis.renderNewChat=renderNewChat;').runInContext(createContext(env));
  const host=node('div',{});env.renderNewChat(host);
- return {env,host,controls,requests,selected,notice,tel:controls.find(e=>e.type==='tel'),msg:controls.find(e=>e.tag==='textarea'),
+ return {env,host,controls,requests,selected,notice,scoped,tel:controls.find(e=>e.type==='tel'),msg:controls.find(e=>e.tag==='textarea'),
   check:controls.find(e=>e.type==='checkbox'),form:controls.find(e=>e.tag==='form'),
   action:label=>controls.find(e=>e.type==='button'&&e.children.includes(label)).onclick(),
   submit:()=>controls.find(e=>e.tag==='form').onsubmit({preventDefault(){}})};
@@ -45,6 +45,12 @@ test('Publicidad abre el contacto existente exacto, incluso en archivo, sin envi
 test('Publicidad no inicia chat con un número nuevo o ambiguo; sin permiso no hay botones',async()=>{
  const a=scenario({chats:[{id:'a',numero:'541112345678'},{id:'b',numero:'5491112345678'}]});
  a.tel.value='+5491112345678';await a.action('Publicidad');a.tel.value='+5491112345670';await a.action('Publicidad');
- assert.equal(a.selected.length,0);assert.equal(a.requests.length,0);
+ assert.equal(a.selected.length,0);assert.equal(a.requests.length,0);assert.deepEqual(a.scoped,[['contacto','+5491112345670']]);
  assert.equal(scenario({nivel:'ver'}).form,undefined);
+});
+
+test('Publicidad encuentra un contacto no cacheado con una sola consulta específica',async()=>{
+ const a=scenario();a.tel.value='+12025550123';
+ let n=0;a.env.refreshScopedChat=async(action,value)=>{n++;assert.equal(action,'contacto');assert.equal(value,'+12025550123');return [{id:'nuevo',cliente:value,visibilidad:'archivada'}];};
+ await a.action('Publicidad');assert.equal(n,1);assert.deepEqual(a.selected,['nuevo']);assert.equal(a.requests.length,0);
 });
