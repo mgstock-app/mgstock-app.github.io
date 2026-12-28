@@ -3,6 +3,7 @@
 window.GESTLOK_CHAT_CONFIG = {
   // Pausa operativa reversible de WAI y notificaciones; no afecta datos.
   serviciosPausados: true,
+  waiPanelLecturaMunro: true, // La tabla privada impone acceso y ventana; nunca activa el motor.
   waiPiloto: null, // Ventana independiente; no activa push ni otros servicios.
   url: 'https://vgsepaaewbctjsjcpeta.supabase.co',
   funcion: 'https://vgsepaaewbctjsjcpeta.supabase.co/functions/v1/gestlok-chat',

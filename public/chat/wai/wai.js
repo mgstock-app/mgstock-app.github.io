@@ -30,10 +30,10 @@ const pilot=window.GESTLOK_CHAT_CONFIG?.waiPiloto;
 let pilotClosed=false;
 // Diagnóstico voluntario, exclusivo Munro. No cambia la pausa ni habilita WAI.
 const requestedDiagnostic=params.get('diagnostico')==='1';
-const diagnosticStart=Date.parse(window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunroDesde);
-const diagnosticEnd=Date.parse(window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunroHasta);
-function diagnosticWindowActive(now=Date.now()){return Number.isFinite(diagnosticStart)&&Number.isFinite(diagnosticEnd)&&diagnosticEnd>diagnosticStart&&diagnosticEnd-diagnosticStart<=900000&&now>=diagnosticStart&&now<diagnosticEnd;}
-const panelDiagnostic=(globalPause||['localhost','127.0.0.1','[::1]'].includes(location.hostname))&&!trialPanel&&window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro===true&&slug==='mi-gusto-munro'&&requestedDiagnostic&&diagnosticWindowActive();
+let diagnosticEnd=0,diagnosticStateAttempted=false;
+function diagnosticWindowActive(now=Date.now()){return Number.isFinite(diagnosticEnd)&&diagnosticEnd>now&&diagnosticEnd-now<=900000;}
+const panelDiagnostic=(globalPause||['localhost','127.0.0.1','[::1]'].includes(location.hostname))&&!trialPanel&&!hostSlug&&!direct&&!params.has('aprobar_qr')&&window.GESTLOK_CHAT_CONFIG?.waiPanelLecturaMunro===true&&!pilot&&slug==='mi-gusto-munro'&&requestedDiagnostic;
+if(panelDiagnostic)document.documentElement.dataset.waiReadOnly='true';
 if(requestedDiagnostic&&!panelDiagnostic){access('Diagnóstico WAI cerrado','No hay una ventana autorizada y vigente para este local.',node('a',{href:'/'},'Volver a GESTLOK'));return;}
 const pilotSlugs=Array.isArray(pilot?.locales)?pilot.locales.filter(s=>['mi-gusto-munro','mi-gusto-torcuato'].includes(s)):['mi-gusto-munro','mi-gusto-torcuato'];
 const pilotStart=Date.parse(pilot?.desde),pilotEnd=Date.parse(pilot?.hasta);
@@ -76,10 +76,11 @@ try{const C=window.GESTLOK_CHAT_CONFIG;if(trialPanel&&(C.entorno!=='prueba'||C.u
 catch{monitorWai('web_start_failed');access('Sin conexión','No se pudo iniciar el servicio. Recargá la página.');return;}
 async function rpc(name,args={},signal=null){
  if(panelDiagnostic){
-   if(!diagnosticWindowActive()){endPanelDiagnostic();throw Error('Ventana de diagnóstico vencida');}
-   const readPortal=name==='wai_portal_inicio'&&args.p_slug==='mi-gusto-munro';
+   const readState=name==='wai_panel_lectura_estado'&&!diagnosticStateAttempted&&!diagnosticEnd&&Object.keys(args).length===0;
    const readHistory=name==='wai_historial_munro_lectura'&&!!sessionLocal&&args.p_sucursal===sessionLocal.id;
-   if(!readPortal&&!readHistory)throw Error('Diagnóstico sin sincronización: sólo lectura');
+   if(readState)diagnosticStateAttempted=true;
+   else if(!readHistory)throw Error('Diagnóstico sin sincronización: sólo lectura');
+   else if(!diagnosticWindowActive()){endPanelDiagnostic();throw Error('Ventana de diagnóstico vencida');}
   }else if(globalPause&&!pilotActive())throw Error('Piloto WAI finalizado');
  const started=Date.now();let r;
  try{const request=sb.rpc('gestlok_chat_'+name,args);r=await (signal&&typeof request.abortSignal==='function'?request.abortSignal(signal):request);}catch(e){if(!signal?.aborted)monitorWai('web_control_unavailable');throw e;}
@@ -125,6 +126,21 @@ async function init(){
   const {data,error}=await sb.auth.getUser();
   if(mine!==generation)return;
   if(error||!data?.user)return login();
+  if(panelDiagnostic){
+   // Una consulta de autorización, exclusivamente al abrir esta ruta. El servidor impone identidad, local, pausa y vencimiento.
+   const started=Date.now();
+   const state=await rpc('wai_panel_lectura_estado');
+   if(mine!==generation||destroyed)return;
+   const remaining=Number(state?.restante_ms);
+   if(!Number.isSafeInteger(remaining)||remaining<=0||remaining>900000||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i).test(state?.sucursal_id||'')){endPanelDiagnostic();return;}
+   diagnosticEnd=started+remaining;
+   if(!diagnosticWindowActive()){endPanelDiagnostic();return;}
+   sessionLocal={id:state.sucursal_id,slug:'mi-gusto-munro',nombre:'Munro',empresa:'Mi Gusto',nivel:'ver',edicion_local:false};
+   portal={administradora:false,locales:[sessionLocal],piloto_disponible:false};
+   lastInboxChange=Date.now();renderShell();
+   diagnosticExpiryTimer=setTimeout(endPanelDiagnostic,Math.max(0,diagnosticEnd-Date.now()));
+   void refreshDiagnosticHistory();return;
+  }
   // QA U2: si entró con Google y esa identidad no está vinculada, se lo explica en lugar de dejarlo trabado.
   const viaGoogle=data.user.app_metadata?.provider==='google'&&!(data.user.identities||[]).some(i=>i.provider==='email');
   if(!panelDiagnostic&&!trialEnvironment()&&await window.GestlokLocalAccess.redirectManaged(sb,'wai'))return;
@@ -147,11 +163,10 @@ async function init(){
    return;
   }
   const allowedLocals=locals.filter(s=>s.slug===slug&&['gestionar','configurar'].includes(s.nivel));
-  sessionLocal=panelDiagnostic?(allowedLocals.length===1?allowedLocals[0]:null):allowedLocals[0];
+  sessionLocal=allowedLocals[0];
   if(!sessionLocal){access('Sin acceso a este local',viaGoogle&&!locals.length?'Esta cuenta de Google no está vinculada a un usuario de GESTLOK WAI. Cerrá sesión e ingresá con tu usuario y contraseña; después podés vincular Google desde Configuración → Mi cuenta.':'Tu cuenta no tiene un espacio WAI autorizado aquí. Pedile acceso a la administración.',button('Cerrar sesión',()=>void logout()),node('a',{href:hostSlug?'https://gestlok.com.ar/wai/':portalBase},'Mis locales'));return;}
   // Keep the local route scoped to the current host. Authentication remains server-side.
   lastInboxChange=Date.now();renderShell();
-  if(panelDiagnostic){diagnosticExpiryTimer=setTimeout(endPanelDiagnostic,Math.max(0,diagnosticEnd-Date.now()));void refreshDiagnosticHistory();return;}
   if(panelHardPaused()){showPausedPanel();return;}
   void refresh();if(openConnection&&mine===generation)openDrawer('conexion');
   // Keep the lightweight connection check separate from live chat refreshes.
@@ -163,7 +178,7 @@ async function init(){
    if(plan.connection!==null&&t-lastConn>=plan.connection&&!connectionPoll){lastConn=t;void refreshConnection();}
    if(plan.inbox!==null&&!running&&t-lastInboxRequest>=plan.inbox)void refresh(false);
   },500);
- }catch{if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
+ }catch{if(mine===generation&&panelDiagnostic){endPanelDiagnostic();return;}if(mine===generation)access('No pudimos abrir WAI','Revisá la conexión o volvé a ingresar. Este espacio puede estar pendiente de publicación.',button('Reintentar',()=>void init()));}
 }
 // El archivo queda disponible en la tarjeta: si el navegador no lo descarga solo
 // (por ejemplo, el navegador integrado de Claude), se toca el enlace o se copia.
