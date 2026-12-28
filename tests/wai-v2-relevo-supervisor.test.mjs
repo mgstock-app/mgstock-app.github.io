@@ -160,3 +160,25 @@ test('v2 adapter rejects unlinked auth and will not certify a socket that never 
  assert.equal(await motor.stop(),false,'a resolved end() alone is not physical close');
  assert.equal(ends,1);assert.ok(motor.stopped());
 });
+
+test('explicit driver checks expiry locally even with a hung batch, then stops without network after cutoff',async()=>{
+ const a=centralA;let mono=0,wall=100000,closed=0,calls=0,resolve,driver,cleared=0;
+ const s=createRelevoSupervisor({role:'central',assignments:[a],deadline:wall+300000,mono:()=>mono,wall:()=>wall,
+  coordinate:async requests=>{
+   calls++;
+   if(calls===1)return new Map([[a.sucursal,{...requests[0],estado:'titular',generacion:id(919),lease_ms:45000,retry_ms:25000}]]);
+   return new Promise(r=>resolve=()=>r(new Map([[a.sucursal,{...requests[0],estado:'titular',generacion:id(919),lease_ms:45000,retry_ms:25000}]])));
+  },createMotor:async()=>({tick:async()=>{},stop:async()=>{closed++;return true;},stopped:()=>false}),
+  setIntervalFn:fn=>{driver=fn;return 1;},clearIntervalFn:()=>{cleared++;}
+ });
+ assert.equal(calls,0,'construction no automatic start/poll');
+ assert.equal(s.start(),true);assert.equal(s.start(),false);await s.tick();
+ driver();await s.tick();assert.equal(calls,1,'1s local timer does not make a network request before due');
+ mono+=20000;wall+=20000;driver();const pending=s.tick();await Promise.resolve();assert.equal(calls,2);
+ mono+=11000;wall+=11000;driver();await Promise.resolve();await Promise.resolve();
+ assert.equal(closed,1,'watchdog stopped old motor while renewal hung');
+ assert.equal(s.state()[0].titular,false);assert.equal(calls,2,'no extra call while hung');
+ resolve();await pending;
+ mono+=300000;wall+=300000;driver();await s.stop();
+ assert.equal(calls,2,'no release or new request after cutoff');assert.equal(cleared,1);
+});
