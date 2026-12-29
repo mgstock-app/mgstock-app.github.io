@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const migration=process.env.WAI_GENERIC_SQL||readFileSync('entornos/sql/wai-ligero-config-local.sql','utf8');
+const base=readFileSync('entornos/sql/wai-whatsapp-ligero.sql','utf8').split('-- Preserve every existing authentication')[0]+'commit;';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+test('WAI ligero genérico: preparación sin activar, autorización explícita, URLs por local y comportamiento Mi Gusto intacto',async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`
+ create role anon;create role authenticated;create schema auth;create schema gestlok_platform;create schema gestlok_chat_private;
+ set search_path=gestlok_chat_private,public;
+ create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+ create function gestlok_platform.require_admin() returns uuid language sql as $$select auth.uid()$$;
+ create function es_creadora_chat() returns boolean language sql as $$select auth.uid()='${id(99)}'::uuid$$;
+ create table sucursales(id uuid primary key,tenant_id uuid,local_id text,slug text,activa boolean default true,rubro boolean default true,riesgo boolean default true);
+ create table wai_pilotos(id uuid primary key,sucursal_id uuid);
+ create table wai_mensajes(id uuid primary key default gen_random_uuid(),piloto_id uuid,direccion text,evento text,creado_at timestamptz default clock_timestamp(),texto text,agente_procesado_at timestamptz,ciclo_id uuid,cancelada_at timestamptz,interaccion jsonb,canal_invitacion boolean default false,creado_por uuid);
+ create table wai_atencion_hilos(hilo_id uuid primary key,ciclo_id uuid,manual boolean default false,manual_explicito boolean default false,pendiente boolean default false,modalidad text,espera_modalidad boolean default false,pedido_solicitado_at timestamptz,pedido_texto text,ficha jsonb,ultima_carta text,actualizado_at timestamptz);
+ create table wai_ciclos(id uuid primary key default gen_random_uuid(),hilo_id uuid,cerrado_at timestamptz);
+ create table wai_pedidos(hilo_id uuid,valoracion text,resuelto_at timestamptz,estado text);
+ create unique index ciclos_open on wai_ciclos(hilo_id) where cerrado_at is null;
+ create table wai_piloto_consumo(id boolean primary key,desde timestamptz,habilitado boolean);insert into wai_piloto_consumo values(true,now()-interval '1 minute',false);
+ create table wai_piloto_entorno(id boolean primary key,habilitado boolean);insert into wai_piloto_entorno values(true,false);
+ create table test_respaldo(activo boolean);insert into test_respaldo values(false);
+ create table wai_enlaces_pedidos(sucursal_id uuid primary key,url text);
+ create table plantillas(sucursal_id uuid primary key,plantilla text);
+ create function es_marca_mi_gusto(uuid) returns boolean language sql as $$select $1='${id(1)}'::uuid$$;
+ create function wai_hilo(wai_pilotos) returns uuid language sql as $$select $1.id$$;
+ create function wai_contacto_humano_reciente(wai_pilotos) returns boolean language sql as $$select false$$;
+ create function wai_acuse_simple(text) returns boolean language sql as $$select lower($1)='gracias'$$;
+ create function wai_normalizar(text) returns text language sql as $$select lower($1)$$;
+ create function wai_migusto_pide_ayuda(text) returns boolean language sql as $$select $1 ilike '%ayuda%'$$;
+ create function wai_regreso_problema(text) returns boolean language sql as $$select lower($1) like '%no me llegó%'$$;
+ create function wai_migusto_intencion(text,boolean) returns boolean language sql as $$select lower($1) in ('quiero 6 empanadas','hacer pedido')$$;
+ create function wai_migusto_enlace(uuid) returns text language sql as $$select e.url from gestlok_chat_private.wai_enlaces_pedidos e join gestlok_chat_private.sucursales s on s.id=e.sucursal_id where s.id=$1 and s.tenant_id='${id(1)}'::uuid$$;
+ create function wai_pedido_texto_efectivo(uuid) returns text language plpgsql set search_path=gestlok_chat_private,public as $$
+ begin if $1 in ('${id(2)}','${id(3)}') then raise exception 'Legacy no debe consultar plantilla genérica';end if;return coalesce((select plantilla from plantillas where sucursal_id=$1),'Pedido: {{enlace}}');end$$;
+ create function wai_atencion_ajustes(uuid) returns jsonb language sql as $$select '{"agente_activo":true}'::jsonb$$;
+ create function wai_pedido_encolar(id uuid,ev text,t text) returns boolean language plpgsql set search_path=gestlok_chat_private,public as $$
+ begin insert into wai_mensajes(piloto_id,direccion,evento,texto,ciclo_id) select id,'salida',ev,t,h.ciclo_id from wai_atencion_hilos h where h.hilo_id=id;return true;end$$;
+ create function wai_priorizar_humano(wai_pilotos) returns void language sql as $$update gestlok_chat_private.wai_atencion_hilos set manual=true where hilo_id=$1.id$$;
+ create function wai_respaldo_habilitado() returns boolean language sql as $$select activo from gestlok_chat_private.test_respaldo$$;
+ create function wai_rubro_activo(uuid) returns boolean language sql as $$select rubro from gestlok_chat_private.sucursales where id=$1$$;
+ create function wai_riesgo_ok(uuid) returns boolean language sql as $$select riesgo from gestlok_chat_private.sucursales where id=$1$$;
+ ${base}`);
+ const q=async(s,args=[]) => (await db.query(s,args)).rows;
+ const before=(await q("select pg_get_functiondef('gestlok_chat_private.wai_migusto_enlace(uuid)'::regprocedure) as d"))[0].d;
+ await db.exec(migration);await db.exec(migration);
+ assert.equal((await q("select pg_get_functiondef('gestlok_chat_private.wai_migusto_enlace(uuid)'::regprocedure) as d"))[0].d,before);
+ for(const [n,tenant,slug,url] of [[2,1,'mi-gusto-munro','https://tepido.com.ar/pedir?a=Munro'],[3,1,'mi-gusto-torcuato','https://tepido.com.ar/pedir?a=Torcuato'],[4,1,'mi-gusto-futuro','https://example.com/futuro'],[5,9,'local-a','https://pedidos-a.example.com/orden'],[6,9,'local-b','https://pedidos-b.example.com/orden'],[7,10,'local-c',null],[8,10,'local-riesgo','https://example.com/pedir']]){
+   await q('insert into sucursales(id,tenant_id,local_id,slug,riesgo) values ($1,$2,$3,$3,$4)',[id(n),id(tenant),slug,n!==8]);
+   await q('insert into wai_pilotos values($1,$2)',[id(n+20),id(n)]);
+   if(url)await q('insert into wai_enlaces_pedidos values($1,$2)',[id(n),url]);
+ }
+ const lite=async n=>(await q('select wai_web_ligero($1) ok',[id(n)]))[0].ok;
+ const admin=async(tenant,local,action='obtener',url=null,template=null,confirm=false)=>(await q('select public.gestlok_chat_wai_ligero_admin($1,$2,$3,$4,$5,$6) as r',[id(tenant),local,action,url,template,confirm]))[0].r;
+ const input=async(p,txt)=>{
+  const [{id:m}]=await q("insert into wai_mensajes(piloto_id,direccion,texto) values($1,'entrada',$2) returning id",[id(p),txt]);
+  await q('select wai_web_ligero_entrada(p,$2) from wai_pilotos p where p.id=$1',[id(p),m]);
+ };
+ const outgoing=async p=>(await q("select texto from wai_mensajes where piloto_id=$1 and direccion='salida' order by creado_at",[id(p)])).map(x=>x.texto);
+ assert.equal((await q('select count(*)::int n from wai_ligero_config_local'))[0].n,0);
+ assert.equal(await lite(2),true);assert.equal(await lite(3),true);for(const n of [4,5,6,7,8])assert.equal(await lite(n),false);
+ await input(22,'Hola');await input(22,'Quiero 6 empanadas');await input(23,'hacer pedido');
+ assert.deepEqual(await outgoing(22),["¡Hola!  Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a:\nhttps://gestlok.com.ar/chat/?s=mi-gusto-munro\n\nSi necesitás atención de una persona, escribinos por acá.","¡Hola! Para realizar tu pedido, ingresá a nuestra tienda online.\n*https://tepido.com.ar/pedir?a=Munro*"]);
+ assert.equal((await outgoing(23))[0],"¡Hola! Para realizar tu pedido, ingresá a nuestra tienda online.\n*https://tepido.com.ar/pedir?a=Torcuato*");
+ await q("select set_config('test.uid',$1,false)",[id(98)]);await assert.rejects(admin(9,'local-a','preparar','https://local-a.example.com'),/Solo administradora/);
+ await q("select set_config('test.uid',$1,false)",[id(99)]);
+ await assert.rejects(admin(10,'local-a','preparar','https://local-a.example.com'),/no perteneciente/);
+ await assert.rejects(admin(1,'mi-gusto-munro','preparar','https://local-a.example.com'),/conservan/);
+ for(const bad of ['http://local-a.example.com','https://user@local-a.example.com','https://gestlok.com.ar/chat/?s=local-b','https://127.0.0.1/pedido','https://local-a.example.com/\\\\mal'])await assert.rejects(admin(9,'local-a','preparar',bad),/inválidos/);
+ await assert.rejects(admin(9,'local-a','preparar','https://local-a.example.com','Otro https://other.example.com {{enlace}}'),/inválidos/);
+ await assert.rejects(admin(9,'local-a','autorizar',null,null,true),/Prepará/);
+ await q('update wai_piloto_entorno set habilitado=true where id');await assert.rejects(admin(9,'local-a','preparar','https://local-a.example.com'),/Pausá/);await q('update wai_piloto_entorno set habilitado=false where id');
+ let c=await admin(9,'local-a','preparar','https://local-a.example.com/consulta','Bienvenido A {{enlace}}');
+ assert.equal(c.habilitado,false);assert.equal(await lite(5),false);assert.equal(c.pedido_url,'https://pedidos-a.example.com/orden');
+ await input(25,'Hola');assert.deepEqual(await outgoing(25),[]);
+ await assert.rejects(admin(9,'local-a','autorizar'),/Confirmación/);
+ await q('update test_respaldo set activo=true');await assert.rejects(admin(9,'local-a','autorizar',null,null,true),/Pausá/);await q('update test_respaldo set activo=false');
+ c=await admin(9,'local-a','autorizar',null,null,true);assert.equal(c.habilitado,true);assert.equal(await lite(5),true);assert.equal(await lite(6),false);
+ await q('insert into plantillas values ($1,$2)',[id(5),'Comprá en A: {{enlace}}']);
+ await input(25,'Hola');await input(25,'Quiero comprar');
+ assert.deepEqual(await outgoing(25),['Bienvenido A https://local-a.example.com/consulta','Comprá en A: https://pedidos-a.example.com/orden']);
+ for(const txt of ['quiero 6 empanadas','cuanto cuesta','mi pedido','gracias','calle 1234','no quiero pedir'])assert.equal((await q('select wai_ligero_intencion($1,$2) ok',[id(5),txt]))[0].ok,false,txt);
+ for(const txt of ['quiero hacer un pedido','quisiera comprar','hola y el pedido','te pido una prenda'])assert.equal((await q('select wai_ligero_intencion($1,$2) ok',[id(5),txt]))[0].ok,true,txt);
+ await admin(9,'local-b','preparar','https://gestlok.com.ar/chat/?s=local-b','Bienvenido B {{enlace}}');await admin(9,'local-b','autorizar',null,null,true);
+ await input(26,'Hola');await input(26,'Quiero hacer un pedido');
+ assert.deepEqual(await outgoing(26),['Bienvenido B https://gestlok.com.ar/chat/?s=local-b','Pedido: https://pedidos-b.example.com/orden']);
+ await q('update wai_enlaces_pedidos set url=$1 where sucursal_id=$2',['https://pedidos-a.example.com/nuevo',id(5)]);
+ assert.equal((await q('select wai_ligero_enlace_pedido($1) u',[id(5)]))[0].u,'https://pedidos-a.example.com/nuevo');
+ assert.equal((await q('select wai_ligero_enlace_pedido($1) u',[id(6)]))[0].u,'https://pedidos-b.example.com/orden');
+ await admin(10,'local-c','preparar','https://local-c.example.com');await admin(10,'local-c','autorizar',null,null,true);
+ await input(27,'Quiero hacer un pedido');assert.deepEqual(await outgoing(27),[]);
+ assert.equal((await q('select manual and pendiente as humano from wai_atencion_hilos where hilo_id=$1',[id(27)]))[0].humano,true);
+ await admin(10,'local-riesgo','preparar','https://local-riesgo.example.com');await assert.rejects(admin(10,'local-riesgo','autorizar',null,null,true),/habilitación WAI/);assert.equal(await lite(8),false);
+ await admin(9,'local-a','preparar','https://local-a.example.com/nueva');assert.equal(await lite(5),false);
+ await assert.rejects(admin(9,'local-b','desautorizar'),/Confirmación/);await admin(9,'local-b','desautorizar',null,null,true);assert.equal(await lite(6),false);
+ assert.equal(await lite(4),false);
+ const [priv]=await q("select has_table_privilege('authenticated','gestlok_chat_private.wai_ligero_config_local','SELECT') tabla, has_function_privilege('anon','public.gestlok_chat_wai_ligero_admin(uuid,text,text,text,text,boolean)','execute') anon,has_function_privilege('authenticated','public.gestlok_chat_wai_ligero_admin(uuid,text,text,text,text,boolean)','execute') rpc");
+ assert.deepEqual(priv,{tabla:false,anon:false,rpc:true});
+ assert.equal((await q("select (select habilitado from wai_piloto_entorno where id) motor,(select habilitado from wai_piloto_consumo where id) consumo, (select activo from test_respaldo) respaldo"))[0].motor,false);
+ }finally{await db.close();}
+});
