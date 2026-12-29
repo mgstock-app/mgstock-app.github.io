@@ -49,3 +49,12 @@ test('confirmed pending removal resumes locally without a network request',async
  assert.equal((await d.apply(signed('apagar',2))).estado,'rechazado');
  assert.equal(await d.finishPending(),'retirado');assert.equal(d.canStart(),false);assert.equal(f.stats().removals,1);
 });
+test('disk failure latches process OFF even if stale persisted state still says active',async()=>{
+ const f=fixture({saveFails:true}),d=f.make();await d.initialize();await d.apply(signed());
+ assert.equal(await d.initialize(),false);assert.equal(d.canStart(),false);
+});
+test('concurrent local completion does not invoke uninstaller twice',async()=>{
+ const f=fixture({stored:{estado:'retiro_pendiente',secuencia:1,orden:id(11)}}),d=f.make();await d.initialize();
+ assert.deepEqual(await Promise.all([d.finishPending(),d.finishPending()]),['retirado','retirado']);
+ assert.equal(f.stats().removals,1);
+});
