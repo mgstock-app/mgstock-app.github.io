@@ -59,7 +59,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
  // Read local WhatsApp health, not Supabase. Called just before the combined batch.
  // During a probe we pause dispatch until the new authority response is applied.
  async function probe(){
-  verified=false;snapshot=null;
+  verified=false;snapshot=null;wa?.deactivateReceiver?.();
   if(!active()||!wa||wa.registered!==true||wa.isClosed()||!fence.canSend(7000))return {ping_ok:false};
   try{
    const state=await tracked(signal=>wa.probe({signal}));
@@ -72,7 +72,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
   // Do not enable anything on network receipt alone. Supervisor accepts the lease first,
   // then tick() applies this exact generation response.
   snapshot=same(scope,response)&&response.estado==='titular'?response:null;
-  verified=false;
+  verified=false;wa?.deactivateReceiver?.();
  }
  async function consume(){
   if(!active())return;
@@ -81,6 +81,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
   const ctl=snapshot;snapshot=null;
   if(!ctl||ctl.senal!==true||!same(scope,ctl))return;
   verified=true;
+  if(wa.activateReceiver&&wa.activateReceiver()!==true){verified=false;closed=true;return;}
   if(ctl.pendiente!==true)return; // no empty-queue polling
   const peticion=randomId();
   if(!uuid.test(peticion))return;
@@ -107,7 +108,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
  }
  function stop(){
   if(closing)return closing;
-  closed=true;verified=false;snapshot=null;
+  closed=true;verified=false;snapshot=null;wa?.deactivateReceiver?.();
   for(const a of aborters)a.abort();
   closing=(async()=>{
    try{
@@ -115,8 +116,8 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
     if(openingUncertain)return false;
     if(wa){
      if(typeof wa.close!=='function'||typeof wa.isClosed!=='function')return false;
-     await timed(wa.close(),timeoutMs);
-     if(wa.isClosed()!==true)return false;
+     const result=await timed(wa.close(),timeoutMs);
+     if(result===false||wa.isClosed()!==true)return false;
     }
     await timed(Promise.allSettled([...pending]),timeoutMs);
     return pending.size===0;
@@ -126,6 +127,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
  }
  return {scope,tick,probe,setControl,stop,stopped:()=>closed,permanentFailure:()=>fatal,
   admit:evento=>digest.test(evento||'')?operation('admitir',{evento}):Promise.resolve(null),
+  receive:({evento,contacto,texto,fecha}={})=>digest.test(evento||'')&&validPhone(contacto)&&phone(contacto)===phone(assignment.tester)&&typeof texto==='string'&&texto.length>0&&Buffer.byteLength(texto)<=4096&&Number.isSafeInteger(fecha)?operation('recibir',{evento,contacto:phone(contacto),texto,fecha}):Promise.resolve(null),
   alert:evento=>digest.test(evento||'')?operation('alerta',{evento}):Promise.resolve(null),
   receipt:({trabajo_id,reserva}={})=>attempted.get(reserva)===trabajo_id?operation('entrega',{trabajo_id,reserva}):Promise.resolve(null)
  };
@@ -134,7 +136,7 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
  mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=60,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null,dynamicRegistry=null,registryViaControl=false,registryIdleMs=120000}={}){
  const counts={calls:0,control:0,business:0};
  const off={start:()=>false,tick:async()=>{},stop:async()=>{},state:()=>[],stopped:()=>true,
-  stats:()=>({...counts}),admit:async()=>null,alert:async()=>null,receipt:async()=>null};
+  stats:()=>({...counts}),admit:async()=>null,receive:async()=>null,alert:async()=>null,receipt:async()=>null};
  // A disabled adapter has no supervisor, no timers, no transport and ZERO calls.
  if(enabled!==true)return off;
  if(qaOnly!==true||!Number.isSafeInteger(maxCalls)||maxCalls<1||maxCalls>60||!Number.isSafeInteger(timeoutMs)||timeoutMs<20||timeoutMs>7000||
@@ -312,12 +314,13 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
   centralDriver=setIntervalFn(()=>{if(!supervisor.watchdog()){clearIntervalFn(centralDriver);centralDriver=null;return;}void tick();},1000);
   void tick();return true;
  }
- function stop(){
+ async function stop(){
   if(centralDriver!==null){clearIntervalFn(centralDriver);centralDriver=null;}
-  dynamicRegistry?.stop();return supervisor.stop();
+  dynamicRegistry?.stop();try{return await supervisor.stop();}finally{authority.stop?.();}
  }
  return {start,tick,applyRegistry,stop,state:supervisor.state,stopped:supervisor.stopped,
   stats:()=>({...counts}),admit:(s,event)=>rooms.get(s)?.admit(event)??Promise.resolve(null),
+  receive:(s,event)=>rooms.get(s)?.receive(event)??Promise.resolve(null),
   alert:(s,event)=>rooms.get(s)?.alert(event)??Promise.resolve(null),
   receipt:(s,data)=>rooms.get(s)?.receipt(data)??Promise.resolve(null)};
 }
