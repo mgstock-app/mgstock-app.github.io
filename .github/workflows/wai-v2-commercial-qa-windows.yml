@@ -1,0 +1,69 @@
+name: WAI v2 central-local QA (sin publicar)
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/windows/v2-commercial-qa-*'
+      - 'tools/wai-connector/v2-*.mjs'
+      - '.github/workflows/wai-v2-commercial-qa-windows.yml'
+permissions:
+  contents: read
+jobs:
+  preparar-y-retirar:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+      - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
+      - run: node tools/wai-connector/windows/v2-commercial-qa-build.mjs windows-v2-commercial-qa-payload
+      - name: Compilar instalador aislado sin inicio automático
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DVersion=2.0.${{ github.run_number }}" tools/wai-connector/windows/v2-commercial-qa-installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Instalar, comprobar apagado y retirar solo WAI QA
+        shell: pwsh
+        run: |
+          $startup=[Environment]::GetFolderPath('Startup')
+          $before=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          $old=Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-Ensayo'
+          New-Item -ItemType Directory -Path $old -Force | Out-Null
+          Set-Content (Join-Path $old 'qa-preservar.txt') 'no modificar'
+          $app=Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-V2-QA'
+          $state=Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-V2-QA-State'
+          $installer=Resolve-Path windows-v2-commercial-qa-output/GESTLOK-WAI-V2-CENTRAL-LOCAL-QA.exe
+          $p=Start-Process $installer.Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if($p.ExitCode -ne 0){throw 'Falló instalación'}
+          foreach($f in @('node.exe','v2-central-ready.mjs','v2-central-registry.mjs','v2-device-lifecycle.mjs','unins000.exe')){
+            if(-not (Test-Path (Join-Path $app $f))){throw "Falta $f"}
+          }
+          foreach($f in @('connector.mjs','local-service.mjs','remote-auth.mjs','config.private.json','session.enc')){
+            if(Test-Path (Join-Path $app $f)){throw "Archivo antiguo o privado $f"}
+          }
+          $after=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          if(($before -join ',') -ne ($after -join ',')){throw 'Se modificó el arranque'}
+          $node=Join-Path $app 'node.exe'
+          if(@(Get-Process node -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $node}).Count -ne 0){throw 'Motor activo'}
+          (Get-FileHash (Join-Path $app 'unins000.exe') -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content (Join-Path $state 'uninstaller.sha256')
+          & $node tools/wai-connector/windows/v2-commercial-qa-provision-test.mjs
+          if($LASTEXITCODE -ne 0){throw 'No se preparó orden ficticia firmada'}
+          $dummy=Join-Path $env:TEMP 'wai-v2-qa-dummy.js'
+          Set-Content $dummy 'setTimeout(()=>{},2000)'
+          $worker=Start-Process $node -ArgumentList ('"'+$dummy+'"') -PassThru
+          & (Join-Path $state 'v2-commercial-qa-retire.ps1') -Sucursal '00000000-0000-4000-8000-000000000001' -Equipo '00000000-0000-4000-8000-000000000002' -ParentPid $worker.Id
+          if(Test-Path $node){throw 'Binario aún instalado'}
+          $record=Get-Content (Join-Path $state 'wai-v2-00000000-0000-4000-8000-000000000001-00000000-0000-4000-8000-000000000002.json') -Raw | ConvertFrom-Json
+          if($record.estado -ne 'retirado'){throw 'No se confirmó retiro'}
+          if((Get-Content (Join-Path $old 'qa-preservar.txt')) -ne 'no modificar'){throw 'Afectó instalación anterior'}
+          $final=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          if(($before -join ',') -ne ($final -join ',')){throw 'Afectó arranque de otra app'}
+          Get-FileHash $installer.Path -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WAI-v2-central-local-QA-NO-ACTIVO
+          path: windows-v2-commercial-qa-output/GESTLOK-WAI-V2-CENTRAL-LOCAL-QA.exe
+          retention-days: 7
