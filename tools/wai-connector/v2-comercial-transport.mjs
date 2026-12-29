@@ -131,7 +131,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
  };
 }
 export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,authority,authReady,openTransport,deadline,
- mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=60,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null}={}){
+ mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=60,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null,dynamicRegistry=null,registryViaControl=false,registryIdleMs=120000}={}){
  const counts={calls:0,control:0,business:0};
  const off={start:()=>false,tick:async()=>{},stop:async()=>{},state:()=>[],stopped:()=>true,
   stats:()=>({...counts}),admit:async()=>null,alert:async()=>null,receipt:async()=>null};
@@ -141,19 +141,28 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
  typeof authority?.control!=='function'||typeof authority?.operation!=='function'||typeof authReady!=='function'||typeof openTransport!=='function'||
  !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>300000)throw Error('Modo comercial QA cerrado');
  const rooms=new Map(),lifecycles=new Map();
+ if(registryViaControl===true&&(!dynamicRegistry||!Number.isSafeInteger(registryIdleMs)||registryIdleMs<60000||registryIdleMs>120000))throw Error('Registro por lote inválido');
+ if(dynamicRegistry!==null){
+  if(role!=='central'||!['reconcile','assignments','stop'].every(k=>typeof dynamicRegistry?.[k]==='function'))throw Error('Registro central inválido');
+  assignments=dynamicRegistry.assignments();
+ }
+ let registryUpdating=false,pendingRegistry=null,lastRegistryControl=-Infinity,centralDriver=null,centralBusy=null;
+ let appliedAssignments=new Map((assignments??[]).map(a=>[a.sucursal,a]));
+ const lifecycleFor=a=>{
+  if(deviceLifecycleFactory===null)return null;
+  const lifecycle=deviceLifecycleFactory({assignment:a,stopMotor:async()=>{
+   const room=rooms.get(a.sucursal);return room?room.stop():true;
+  }});
+  if(!['initialize','canStart','apply','deny','finishPending'].every(k=>typeof lifecycle?.[k]==='function'))throw Error('Control de equipo incompleto');
+  return lifecycle;
+ };
  // The opt-in isolated lifecycle adapter has no transport or arbitrary command execution.
  // Real installers must supply persistent per-device state and a fixed local retire adapter.
  if(deviceLifecycleFactory!==null){
   if(typeof deviceLifecycleFactory!=='function')throw Error('Control de equipo inválido');
-  for(const a of assignments){
-   const lifecycle=deviceLifecycleFactory({assignment:a,stopMotor:async()=>{
-    const room=rooms.get(a.sucursal);return room?room.stop():true;
-   }});
-   if(!['initialize','canStart','apply','deny','finishPending'].every(k=>typeof lifecycle?.[k]==='function'))throw Error('Control de equipo incompleto');
-   lifecycles.set(a.sucursal,lifecycle);
-  }
+  for(const a of assignments)lifecycles.set(a.sucursal,lifecycleFor(a));
  }
- const isAllowed=s=>!lifecycles.has(s)||lifecycles.get(s).canStart();
+ const isAllowed=s=>deviceLifecycleFactory===null||lifecycles.get(s)?.canStart()===true;
  const endMono=mono()+deadline-wall();
  let halted=false,supervisor;
  const within=()=>!halted&&wall()<deadline&&mono()<endMono;
@@ -171,11 +180,32 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
   try{return await (kind==='business'?raw:timed(raw,timeoutMs,abort));}
   finally{externalSignal?.removeEventListener('abort',abort);}
  }
+ async function authorityControl(requests,signal){
+  const reply=await authority.control(requests,{signal,...(registryViaControl===true?{registryVersion:dynamicRegistry.registryVersion()}: {})});
+  if(registryViaControl!==true)return reply;
+  lastRegistryControl=mono();
+  if(!reply||!(reply.controles instanceof Map)||!reply.registro)return null;
+  // Validate the registry before business permission can be granted. Applying the
+  // physical room changes waits until the supervisor finishes the current batch.
+  if(!dynamicRegistry.reconcile(reply.registro))return null;
+  pendingRegistry=reply.registro;
+  const allowed=new Map(dynamicRegistry.assignments().map(a=>[a.sucursal,a]));
+  const controls=new Map(reply.controles);
+  for(const r of requests){
+   const a=allowed.get(r.sucursal),result=controls.get(r.sucursal);
+   if(a&&['sucursal','linea','equipo','instancia'].every(k=>a[k]===r[k]))continue;
+   const closure={sucursal:r.sucursal,linea:r.linea,equipo:r.equipo,instancia:r.instancia,estado:'deshabilitado'};
+   if(result?.estado==='deshabilitado'&&result.retiro&&['sucursal','linea','equipo','instancia'].every(k=>result[k]===r[k]))closure.retiro=result.retiro;
+   controls.set(r.sucursal,closure);
+  }
+  return controls;
+ }
  async function coordinate(requests){
   const result=new Map(),selected=[];
   const disabled=r=>({sucursal:r.sucursal,linea:r.linea,equipo:r.equipo,instancia:r.instancia,estado:'deshabilitado'});
   for(const r of requests){
    const lc=lifecycles.get(r.sucursal);
+   if(deviceLifecycleFactory!==null&&!lc){result.set(r.sucursal,disabled(r));continue;}
    if(lc){
     if(!await lc.initialize()||!lc.canStart()){
      await lc.finishPending();result.set(r.sucursal,disabled(r));continue;
@@ -193,7 +223,7 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
   }));
   if(!within())return null;
   let response;
-  try{response=await call('control',signal=>authority.control(prepared,{signal}));}
+  try{response=await call('control',signal=>authorityControl(prepared,signal));}
   catch(error){
    if(lifecycles.size)await Promise.allSettled(selected.map(r=>lifecycles.get(r.sucursal)?.deny()));
    throw error;
@@ -228,14 +258,65 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
   for(const [k,v] of response)if(!selected.some(r=>r.sucursal===k))result.set(k,v);
   return result;
  }
- supervisor=createRelevoSupervisor({role,assignments,deadline,mono,wall,setIntervalFn,clearIntervalFn,report,
+ supervisor=createRelevoSupervisor({role,assignments,deadline,mono,wall,setIntervalFn,clearIntervalFn,report,dynamic:dynamicRegistry!==null,
   coordinate,renewMarginMs:Math.max(12000,timeoutMs*2+2000),createMotor:async args=>{
    const room=createCommercialRoom({...args,allowed:()=>within()&&args.allowed()&&isAllowed(args.assignment.sucursal),authReady,openTransport,report,randomId,timeoutMs,
     business:(scope,name,data,options)=>call('business',signal=>authority.operation(scope,name,data,{signal}),options?.signal)});
    rooms.set(args.assignment.sucursal,room);return room;
   }
  });
- return {start:supervisor.start,tick:supervisor.tick,stop:()=>supervisor.stop(),state:supervisor.state,stopped:supervisor.stopped,
+ // Caller supplies only a registry response already authenticated by the new bridge.
+ // No network request here: piggyback the versioned registry on the existing batch.
+ async function applyRegistry(snapshot){
+  if(!dynamicRegistry||registryUpdating||!within()||supervisor.stopped())return false;
+  registryUpdating=true;
+  try{
+   const delta=dynamicRegistry.reconcile(snapshot);
+   if(!delta)return false;
+   // Prepare all new lifecycle adapters before the motor can see the assignment.
+   const desired=dynamicRegistry.assignments(),staged=new Map(),next=new Map(desired.map(a=>[a.sucursal,a]));
+   const same=(a,b)=>!!a&&!!b&&['sucursal','linea','equipo','instancia','number','tester','revision'].every(k=>a[k]===b[k]);
+   for(const a of desired)if(deviceLifecycleFactory!==null&&!same(appliedAssignments.get(a.sucursal),a))staged.set(a.sucursal,lifecycleFor(a));
+   const ok=await supervisor.reconfigure(desired);
+   if(!ok)return false; // an unconfirmed close cannot be replaced
+   for(const [s,a] of appliedAssignments)if(!same(a,next.get(s))){rooms.delete(s);lifecycles.delete(s);}
+   for(const [s,lc] of staged)lifecycles.set(s,lc);
+   appliedAssignments=next;
+   return true;
+  }finally{registryUpdating=false;}
+ }
+ async function centralTick(){
+  if(!within()||supervisor.stopped())return;
+  await supervisor.tick();
+  if(!within()||supervisor.stopped())return;
+  // If no store has due control, ask only the compact registry once per idle interval.
+  if(registryViaControl===true&&!pendingRegistry&&mono()-lastRegistryControl>=registryIdleMs){
+   const response=await call('control',signal=>authorityControl([],signal));
+   if(response===null||response.size!==0){halted=true;await supervisor.stop({release:false});return;}
+  }
+  if(pendingRegistry){
+   const snapshot=pendingRegistry;pendingRegistry=null;
+   if(!await applyRegistry(snapshot)){halted=true;await supervisor.stop({release:false});}
+  }
+ }
+ const tick=()=>{
+  if(registryViaControl!==true)return registryUpdating?Promise.resolve():supervisor.tick();
+  if(centralBusy)return centralBusy;
+  if(registryUpdating)return Promise.resolve();
+  centralBusy=centralTick().catch(async()=>{halted=true;await supervisor.stop({release:false});}).finally(()=>{centralBusy=null;});
+  return centralBusy;
+ };
+ function start(){
+  if(registryViaControl!==true)return supervisor.start();
+  if(centralDriver!==null||supervisor.stopped()||halted)return false;
+  centralDriver=setIntervalFn(()=>{if(!supervisor.watchdog()){clearIntervalFn(centralDriver);centralDriver=null;return;}void tick();},1000);
+  void tick();return true;
+ }
+ function stop(){
+  if(centralDriver!==null){clearIntervalFn(centralDriver);centralDriver=null;}
+  dynamicRegistry?.stop();return supervisor.stop();
+ }
+ return {start,tick,applyRegistry,stop,state:supervisor.state,stopped:supervisor.stopped,
   stats:()=>({...counts}),admit:(s,event)=>rooms.get(s)?.admit(event)??Promise.resolve(null),
   alert:(s,event)=>rooms.get(s)?.alert(event)??Promise.resolve(null),
   receipt:(s,data)=>rooms.get(s)?.receipt(data)??Promise.resolve(null)};
