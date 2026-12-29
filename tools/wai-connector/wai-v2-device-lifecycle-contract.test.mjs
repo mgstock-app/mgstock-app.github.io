@@ -10,7 +10,10 @@ test('private retirement: targeted revoke denies work, preserves lease barrier, 
  const db=new PGlite();
  try{
   await db.exec('create schema '+S+'; create role anon; create role authenticated;');
+  for(const t of ['wai_piloto_entorno','wai_piloto_consumo','wai_respaldo_control'])await db.exec('create table '+S+'.'+t+'(id boolean primary key,habilitado boolean); insert into '+S+'.'+t+' values(true,false);');
+  await db.exec('create table '+S+'.wai_piloto_ambito_v2(id boolean primary key,hasta timestamptz); insert into '+S+'.wai_piloto_ambito_v2 values(true,null);');
   await db.exec(await file('./wai-v2-relevo-contract.sql'));
+  await db.exec(await file('./wai-v2-comercial-contract.sql'));
   await db.exec(await file('./wai-v2-device-lifecycle-contract.sql'));
   const q=async (sql,params=[])=> (await db.query(sql,params)).rows;
   const rows=async (sql,params=[])=> (await q(sql,params))[0].v;
@@ -31,6 +34,12 @@ test('private retirement: targeted revoke denies work, preserves lease barrier, 
   assert.equal(await pending(id(1),id(2),id(3),token2),null);
   assert.equal(await pending(id(11),id(12),id(13),token2),null);
   assert.equal((await pending()).accion,'desinstalar');
+  const batch=async requests=>rows('select '+S+'.wai_v2_dispositivo_control_lote($1::jsonb) v',[JSON.stringify(requests)]);
+  const request={sucursal:id(1),linea:id(2),equipo:id(3),instancia:id(5),token,accion:'solicitar',generacion:null};
+  const good=await batch([request]);assert.equal(good[id(1)].estado,'deshabilitado');assert.equal(good[id(1)].retiro_metadata.accion,'desinstalar');
+  const wrong=await batch([{...request,token:token2}]);assert.equal(wrong[id(1)].retiro_metadata,undefined);
+  assert.equal(await batch([{...request,unknown:'bad'}]),null);
+  assert.equal(await rows("select has_function_privilege('authenticated','"+S+".wai_v2_dispositivo_control_lote(jsonb)','EXECUTE') v"),false);
   assert.equal(await ack(id(20),1,token2),false);
   assert.equal(await ack(id(20),1,token,'apagado_confirmado'),false);
   assert.equal(await ack(),true);assert.equal(await ack(),true);
