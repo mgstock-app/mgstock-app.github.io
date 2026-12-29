@@ -50,7 +50,9 @@ export function createRetirementBridge({control,readPending,requestRetirement,co
   if(!validId(actor)||!request||!['sucursal','equipo','orden'].every(k=>validId(request[k]))||
    !['apagar','desinstalar'].includes(request.accion)||request.confirmar!==true)return null;
   if(await authorizeAdmin(actor,{sucursal:request.sucursal,equipo:request.equipo,accion:request.accion})!==true)return null;
-  return requestRetirement({sucursal:request.sucursal,equipo:request.equipo,orden:request.orden,accion:request.accion,confirmar:true,actor});
+  const result=await requestRetirement({sucursal:request.sucursal,equipo:request.equipo,orden:request.orden,accion:request.accion,confirmar:true,actor});
+  if(!result||!validId(result.orden)||!Number.isSafeInteger(result.secuencia)||!['solicitado','apagado_confirmado','retirado_confirmado'].includes(result.estado)||!['apagar','desinstalar'].includes(result.accion))return null;
+  return {sucursal:request.sucursal,equipo:request.equipo,orden:result.orden,secuencia:result.secuencia,estado:result.estado,accion:result.accion};
  }
  async function acknowledge(request){
   if(!request||!['sucursal','equipo','orden'].every(k=>validId(request[k]))||
