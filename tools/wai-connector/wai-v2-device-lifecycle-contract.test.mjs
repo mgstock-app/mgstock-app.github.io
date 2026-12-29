@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+const S='gestlok_chat_private';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const token='a'.repeat(64),token2='b'.repeat(64);
+const file=n=>readFile(new URL(n,import.meta.url),'utf8');
+test('private retirement: targeted revoke denies work, preserves lease barrier, scoped command and ack',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec('create schema '+S+'; create role anon; create role authenticated;');
+  await db.exec(await file('./wai-v2-relevo-contract.sql'));
+  await db.exec(await file('./wai-v2-device-lifecycle-contract.sql'));
+  const q=async (sql,params=[])=> (await db.query(sql,params)).rows;
+  const rows=async (sql,params=[])=> (await q(sql,params))[0].v;
+  for(const [s,l] of [[id(1),id(2)],[id(11),id(12)]])await db.query('insert into '+S+'.wai_v2_relevo_lineas values($1,$2,true)',[s,l]);
+  for(const [s,e,t,k] of [[id(1),id(3),'pc',token],[id(1),id(4),'central',token2],[id(11),id(13),'pc',token2]])await q('insert into '+S+".wai_v2_relevo_equipos values($1,$2,$3,encode(sha256(convert_to($4,'UTF8')),'hex'),true,true)",[s,e,t,k]);
+  const control=(s,l,e,i,k,act='solicitar',g=null)=>rows('select '+S+'.wai_v2_relevo_control($1,$2,$3,$4,$5,$6,$7) v',[s,l,e,i,k,act,g]);
+  const lease=await control(id(1),id(2),id(3),id(5),token);assert.equal(lease.estado,'titular');
+  const order=(act='desinstalar',confirm=true,ord=id(20))=>rows('select '+S+'.wai_v2_dispositivo_solicitar($1,$2,$3,$4,$5,$6) v',[id(1),id(3),ord,id(99),act,confirm]);
+  const pending=(s=id(1),l=id(2),e=id(3),k=token)=>rows('select '+S+'.wai_v2_dispositivo_orden_pendiente($1,$2,$3,$4,$5) v',[s,l,e,id(5),k]);
+  const ack=(o=id(20),seq=1,k=token,estado='retirado_confirmado')=>rows('select '+S+'.wai_v2_dispositivo_confirmar($1,$2,$3,$4,$5,$6) v',[id(1),id(3),o,seq,k,estado]);
+  assert.equal(await order('desinstalar',false),null);
+  assert.equal((await order()).estado,'solicitado');
+  assert.equal((await order('apagar',true,id(21))).accion,'desinstalar');
+  assert.equal(await control(id(1),id(2),id(3),id(5),token,'renovar',lease.generacion),null);
+  assert.equal(await rows('select '+S+'.wai_v2_relevo_vigente($1,$2,$3,$4,$5) v',[id(1),id(2),id(3),id(5),lease.generacion]),false);
+  assert.equal((await control(id(1),id(2),id(4),id(6),token2)).estado,'espera');
+  assert.equal((await control(id(11),id(12),id(13),id(15),token2)).estado,'titular');
+  assert.equal(await pending(id(1),id(2),id(3),token2),null);
+  assert.equal(await pending(id(11),id(12),id(13),token2),null);
+  assert.equal((await pending()).accion,'desinstalar');
+  assert.equal(await ack(id(20),1,token2),false);
+  assert.equal(await ack(id(20),1,token,'apagado_confirmado'),false);
+  assert.equal(await ack(),true);assert.equal(await ack(),true);
+  assert.equal(await pending(),null);
+  assert.equal(await rows("select has_function_privilege('authenticated','"+S+".wai_v2_dispositivo_solicitar(uuid,uuid,uuid,uuid,text,boolean)','EXECUTE') v"),false);
+  assert.equal(await rows("select has_table_privilege('anon','"+S+".wai_v2_dispositivo_retiro','SELECT') v"),false);
+ }finally{await db.close();}
+});
