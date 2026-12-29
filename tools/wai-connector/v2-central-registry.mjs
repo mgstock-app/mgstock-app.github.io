@@ -15,9 +15,10 @@ export function createCentralRegistry({central,enabled=false,maxStores=30}={}){
  function reconcile(snapshot){
   if(!active)return offResult();
   if(!snapshot||snapshot.central!==central||!Number.isSafeInteger(snapshot.version)||snapshot.version<0||
-   !Array.isArray(snapshot.locales)||snapshot.locales.length>maxStores||!snapshot.locales.every(a=>a&&validId(a.sucursal)&&
+   (snapshot.sin_cambios===true?false:(!Array.isArray(snapshot.locales)||snapshot.locales.length>maxStores||!snapshot.locales.every(a=>a&&validId(a.sucursal)&&
     typeof a.autorizada==='boolean'&&typeof a.revocada==='boolean')||
-   new Set(snapshot.locales.map(a=>a.sucursal)).size!==snapshot.locales.length)return null;
+   new Set(snapshot.locales.map(a=>a.sucursal)).size!==snapshot.locales.length)))return null;
+  if(snapshot.sin_cambios===true){if(snapshot.version!==version||Object.hasOwn(snapshot,'locales'))return null;return {estado:'sin_cambios',add:[],remove:[],retain:[...assignments.values()].map(project)};}
   if(snapshot.version<version)return null; // stale registry never reauthorizes revoked store
   const filtered=snapshot.locales.filter(a=>a.autorizada&&!a.revocada);
   if(!filtered.every(validAssignment)||new Set(filtered.map(a=>a.linea)).size!==filtered.length||new Set(filtered.map(a=>a.number)).size!==filtered.length)return null;
