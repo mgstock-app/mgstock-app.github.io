@@ -15,7 +15,9 @@ export function createDeviceStateStore({directory,sucursal,equipo}={}){
  async function root(){
   await mkdir(base,{recursive:true,mode:0o700});
   const st=await lstat(base);
-  if(st.isSymbolicLink()||!st.isDirectory()||await realpath(base)!==base)throw Error('Directorio no autorizado');
+  const actual=await realpath(base);
+  const samePath=process.platform==='win32'?actual.toLowerCase()===base.toLowerCase():actual===base;
+  if(st.isSymbolicLink()||!st.isDirectory()||!samePath)throw Error('Directorio no autorizado');
  }
  async function read(){
   await root();
