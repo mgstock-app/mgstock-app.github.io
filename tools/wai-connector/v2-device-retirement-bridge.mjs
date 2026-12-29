@@ -8,8 +8,8 @@ const validId=x=>typeof x==='string'&&UUID.test(x);
 const scopeKeys=['sucursal','linea','equipo','instancia'];
 const validRequest=r=>r&&scopeKeys.every(k=>validId(r[k]))&&TOKEN.test(r.token||'')&&
  ['solicitar','renovar','liberar'].includes(r.accion)&&(r.generacion==null||validId(r.generacion));
-export function createRetirementBridge({control,readPending,requestRetirement,confirm,authorizeAdmin,privateKey,now=Date.now}={}){
- if([control,readPending,requestRetirement,confirm,authorizeAdmin].some(f=>typeof f!=='function'))throw Error('Puente incompleto');
+export function createRetirementBridge({control,requestRetirement,confirm,authorizeAdmin,privateKey,now=Date.now}={}){
+ if([control,requestRetirement,confirm,authorizeAdmin].some(f=>typeof f!=='function'))throw Error('Puente incompleto');
  const key=privateKey?.type==='private'?privateKey:createPrivateKey(privateKey);
  if(key.asymmetricKeyType!=='ed25519')throw Error('Firma no compatible');
  function envelope(data,request){
@@ -25,21 +25,20 @@ export function createRetirementBridge({control,readPending,requestRetirement,co
   if(!Array.isArray(requests)||requests.length===0||requests.length>30||!requests.every(validRequest)||
    new Set(requests.map(x=>x.sucursal)).size!==requests.length)return null;
   const raw=await control(requests);
-  // A globally OFF commercial control may return null. Still allow a scoped retirement
-  // receipt, never a business permission. Unknown/malformed responses fail closed.
-  const response=raw===null?new Map():raw;
+  // The combined private DB function returns disabled with pending metadata
+  // even when global OFF; malformed/null results fail closed without another DB query.
+  const response=raw;
   if(!(response instanceof Map))return null;
   const result=new Map();
   for(const r of requests){
    const answer=response.get(r.sucursal);
-   if(answer&&answer.estado!=='deshabilitado'&&scopeKeys.every(k=>answer[k]===r[k])){
+   const matches=answer&&scopeKeys.every(k=>answer[k]===r[k]);
+   if(matches&&answer.estado!=='deshabilitado'&&!answer.retiro_metadata){
     result.set(r.sucursal,answer);
     continue;
    }
-   // Only missing/denied controls may look for a retirement order. The normal active
-   // path costs exactly the existing one batch; no additional periodic client RPC.
-   const pending=await readPending(r);
-   const command=envelope(pending,r);
+   // Metadata comes from the same combined private DB request. No second lookup.
+   const command=matches&&answer.estado==='deshabilitado'?envelope(answer.retiro_metadata,r):null;
    const safe={sucursal:r.sucursal,linea:r.linea,equipo:r.equipo,instancia:r.instancia,estado:'deshabilitado'};
    if(command)safe.retiro=command;
    result.set(r.sucursal,safe);
