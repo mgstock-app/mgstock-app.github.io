@@ -21,3 +21,27 @@ test('wrong central, shared number and unexpected duplicate branch rejected',()=
  assert.equal(x.reconcile({central:id(99),version:1,locales:[r1,{...r3,number:r1.number}]}),null);
  assert.equal(x.assignments().length,0);
 });
+
+import {createCommercialQa} from './v2-comercial-transport.mjs';
+test('three linked synthetic stores use one central batch; revoked store no longer requested, others remain, central OFF zero',async()=>{
+ const reg=createCentralRegistry({central:id(99),enabled:true});
+ reg.reconcile({central:id(99),version:1,locales:[r1,r2,r3]});
+ let m=0,w=1700000000000,disabled=false,network=[],closed=new Set();
+ const central=createCommercialQa({enabled:true,qaOnly:true,role:'central',assignments:reg.assignments(),deadline:w+300000,
+ mono:()=>m,wall:()=>w,timeoutMs:1000,authReady:async()=>true,
+ authority:{control:async req=>{
+  network.push(req.map(r=>r.sucursal));
+  return new Map(req.map((r,i)=>[r.sucursal,{...r,estado:disabled&&r.sucursal===r2.sucursal?'deshabilitado':r.accion==='liberar'?'liberado':'titular',
+   generacion:id(Number(r.sucursal.slice(-3))+100),senal:r.accion==='renovar',pendiente:false,lease_ms:45000,retry_ms:25000}]));
+ },operation:async()=>{throw Error('no business triggered');}},
+ openTransport:async({assignment})=>{
+  let stopped=false;return {registered:true,isClosed:()=>stopped,probe:async()=>({ok:!stopped,numero:assignment.number}),
+   send:async()=>{throw Error('no send');},close:async()=>{stopped=true;closed.add(assignment.sucursal);}};
+ }});
+ await central.tick();assert.deepEqual(network,[[r1.sucursal,r2.sucursal,r3.sucursal]]);
+ disabled=true;m+=20000;w+=20000;await central.tick();assert.ok(closed.has(r2.sucursal));
+ assert.equal(central.state().find(s=>s.sucursal===r1.sucursal).titular,true);
+ assert.equal(central.state().find(s=>s.sucursal===r3.sucursal).titular,true);
+ m+=20000;w+=20000;await central.tick();assert.deepEqual(network.at(-1),[r1.sucursal,r3.sucursal]);
+ await central.stop();const previous=network.length;m+=60000;w+=60000;await central.tick();assert.equal(network.length,previous);
+});
