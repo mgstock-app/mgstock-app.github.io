@@ -89,4 +89,45 @@ begin
  return true;
 end$$;
 revoke all on function gestlok_chat_private.wai_v2_dispositivo_confirmar(uuid,uuid,uuid,bigint,text,text) from public,anon,authenticated;
+
+-- One private combined RPC: activity, signal and retirement metadata in the same
+-- database roundtrip. Pending retirement is accessible ONLY with exact device token.
+-- SQL returns unsigned metadata; protected server signs it; never open to browser clients.
+create or replace function gestlok_chat_private.wai_v2_dispositivo_control_lote(p_solicitudes jsonb)
+returns jsonb language plpgsql volatile set search_path='' as $$
+declare q jsonb; normal jsonb; resultado jsonb:='{}'::jsonb; orden jsonb; v_key text;
+begin
+ if p_solicitudes is null or jsonb_typeof(p_solicitudes) is distinct from 'array' then return null;end if;
+ if jsonb_array_length(p_solicitudes) not between 1 and 30 or octet_length(p_solicitudes::text)>24000 then return null;end if;
+ if exists(select 1 from jsonb_array_elements(p_solicitudes) x where
+ jsonb_typeof(x) is distinct from 'object'
+ or coalesce(x->>'sucursal','') !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+ or coalesce(x->>'linea','') !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+ or coalesce(x->>'equipo','') !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+ or coalesce(x->>'instancia','') !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+ or coalesce(x->>'token','') !~ '^[a-f0-9]{64}$'
+ or coalesce(x->>'accion','') not in ('solicitar','renovar','liberar')
+ or (x->>'generacion' is not null and x->>'generacion' !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
+ or (x->>'accion'='solicitar' and x->>'generacion' is not null)
+ or (x->>'accion' in ('renovar','liberar') and x->>'generacion' is null)
+ or (x->>'accion'='renovar' and jsonb_typeof(x->'ping_ok') is distinct from 'boolean')
+ or (x->>'ping_ok'='true' and coalesce(x->>'numero','') !~ '^[1-9][0-9]{7,14}$')
+ or (x->>'accion'<>'renovar' and (x ? 'ping_ok' or x ? 'numero'))
+ or exists(select 1 from jsonb_object_keys(case when jsonb_typeof(x)='object' then x else '{}'::jsonb end) k
+ where k not in ('sucursal','linea','equipo','instancia','token','accion','generacion','ping_ok','numero'))) then return null;end if;
+ if (select count(distinct x->>'sucursal') from jsonb_array_elements(p_solicitudes) x)<>jsonb_array_length(p_solicitudes) then return null;end if;
+ normal:=coalesce(gestlok_chat_private.wai_v2_comercial_control_lote(p_solicitudes),'{}'::jsonb);
+ for q in select x from jsonb_array_elements(p_solicitudes) x order by x->>'sucursal' loop
+  v_key:=q->>'sucursal';
+  if normal ? v_key then resultado:=resultado||jsonb_build_object(v_key,normal->v_key);
+  else
+   orden:=gestlok_chat_private.wai_v2_dispositivo_orden_pendiente((q->>'sucursal')::uuid,(q->>'linea')::uuid,(q->>'equipo')::uuid,(q->>'instancia')::uuid,q->>'token');
+   resultado:=resultado||jsonb_build_object(v_key,jsonb_build_object('sucursal',v_key,'linea',q->>'linea',
+    'equipo',q->>'equipo','instancia',q->>'instancia','estado','deshabilitado')||
+    case when orden is null then '{}'::jsonb else jsonb_build_object('retiro_metadata',orden) end);
+  end if;
+ end loop;
+ return resultado;
+end$$;
+revoke all on function gestlok_chat_private.wai_v2_dispositivo_control_lote(jsonb) from public,anon,authenticated;
 commit;
