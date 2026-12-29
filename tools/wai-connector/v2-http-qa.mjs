@@ -12,12 +12,13 @@ const validControl=x=>x&&scoped.every(k=>validId(x[k]))&&TOKEN.test(x.token||'')
  (x.accion!=='renovar'||typeof x.ping_ok==='boolean')&&(!x.ping_ok||/^[1-9][0-9]{7,14}$/.test(x.numero||''));
 const validBatch=(x,max=30)=>Array.isArray(x)&&x.length<=max&&x.every(validControl)&&new Set(x.map(r=>r.sucursal)).size===x.length;
 const controlStates=new Set(['titular','espera','ceder','cerrar','liberado','deshabilitado']);
-const allowedOps=new Set(['admitir','alerta','tomar','resultado','entrega']);
+const allowedOps=new Set(['admitir','alerta','recibir','tomar','resultado','entrega']);
 const safeDigest=x=>typeof x==='string'&&TOKEN.test(x);
 function safeOperation(name,d){
  if(!d||typeof d!=='object'||Array.isArray(d))return false;
  const keys=Object.keys(d);
  if(name==='admitir'||name==='alerta')return keys.length===1&&safeDigest(d.evento);
+ if(name==='recibir')return keys.length===4&&safeDigest(d.evento)&&/^[1-9][0-9]{7,14}$/.test(d.contacto||'')&&typeof d.texto==='string'&&Buffer.byteLength(d.texto)<=4096&&Number.isSafeInteger(d.fecha);
  if(name==='tomar')return keys.length===1&&validId(d.peticion);
  if(name==='resultado')return keys.length===3&&validId(d.trabajo_id)&&validId(d.reserva)&&['enviado','incierto','cancelado'].includes(d.estado);
  if(name==='entrega')return keys.length===2&&validId(d.trabajo_id)&&validId(d.reserva);
@@ -135,6 +136,15 @@ export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,
     const x=await db.requestRetirement({sucursal:body.sucursal,equipo:body.equipo,orden:body.orden,accion:body.accion,confirmar:true,actor});
     if(!x||!validId(x.orden)||!Number.isSafeInteger(x.secuencia)||!['solicitado','apagado_confirmado','retirado_confirmado'].includes(x.estado)||!['apagar','desinstalar'].includes(x.accion))return json(403,{error:'denegado'});
     return json(200,{sucursal:body.sucursal,equipo:body.equipo,orden:x.orden,secuencia:x.secuencia,estado:x.estado,accion:x.accion});
+   }
+   if(path==='/admin/manual'){
+    if(typeof db.manual!=='function'||!secret||!validId(body.sucursal)||!safeDigest(body.evento)||
+     !/^[1-9][0-9]{7,14}$/.test(body.contacto||'')||!['aviso_retira','publicidad'].includes(body.tipo)||body.confirmar!==true)return json(400,{error:'solicitud_inválida'});
+    if(!rateGate(secret,'admin'))return json(429,{error:'límite'});
+    const actor=await authenticateAdmin(secret);
+    if(!validId(actor)||await authorizeAdmin(actor,{sucursal:body.sucursal,accion:body.tipo})!==true)return json(403,{error:'denegado'});
+    const x=await db.manual({sucursal:body.sucursal,actor,evento:body.evento,contacto:body.contacto,tipo:body.tipo});
+    return x&&['encolado','duplicado'].includes(x.estado)?json(200,{estado:x.estado}):json(403,{error:'denegado'});
    }
    if(path==='/retiro/confirmar'){
     if(!TOKEN.test(secret)||!['sucursal','equipo','orden'].every(k=>validId(body[k]))||!Number.isSafeInteger(body.secuencia)||body.secuencia<1||
