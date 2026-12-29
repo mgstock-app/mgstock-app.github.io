@@ -3,16 +3,17 @@
 import {createLeaseFence} from './v2-lease-fence.mjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const scopeOf=a=>({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia});
-export function createRelevoSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000}){
- if(!['central','pc'].includes(role)||!Array.isArray(assignments)||assignments.length<1||assignments.length>30||
+export function createRelevoSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000,dynamic=false}){
+ if(!['central','pc'].includes(role)||(dynamic===true&&role!=='central')||!Array.isArray(assignments)||assignments.length<(dynamic===true?0:1)||assignments.length>30||
  (role==='pc'&&assignments.length!==1)||typeof coordinate!=='function'||typeof createMotor!=='function'||
  !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>300000||!Number.isSafeInteger(renewMarginMs)||renewMarginMs<12000||renewMarginMs>20000)throw Error('Supervisor QA inválido');
  if(new Set(assignments.map(a=>a.sucursal)).size!==assignments.length||new Set(assignments.map(a=>a.linea)).size!==assignments.length||
  assignments.some(a=>!Object.values(scopeOf(a)).every(v=>uuid.test(v||''))||!a.number||!a.tester))throw Error('Asignación QA inválida');
- const slots=new Map(assignments.map(a=>[a.sucursal,{a:Object.freeze({...a}),fence:null,motor:null,starting:null,closing:null,generacion:null,due:mono(),blocked:false,errors:0}]));
+ const makeSlot=a=>({a:Object.freeze({...a}),fence:null,motor:null,starting:null,closing:null,generacion:null,due:mono(),blocked:false,removing:false,errors:0});
+ const slots=new Map(assignments.map(a=>[a.sucursal,makeSlot(a)]));
  const deadlineMono=mono()+Math.max(0,deadline-wall());
  const withinWindow=()=>wall()<deadline&&mono()<deadlineMono;
- let stopped=false,busy=null,stopping=null,driver=null;
+ let stopped=false,busy=null,stopping=null,driver=null,reconfiguring=null;
  const note=(s,stage)=>report({sucursal:s.a.sucursal,stage});
  function fenceFor(s){
   return createLeaseFence({mono,wall,onStop:async()=>{
@@ -49,7 +50,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
   if(!withinWindow()){await stop({release:false});return;}
   const requests=[],releases=[],pending=new Map();
   for(const s of slots.values()){
-   if(s.blocked)continue;
+   if(s.blocked||s.removing)continue;
    const leaseAlive=s.generacion?s.fence?.check():false;
    if(s.generacion&&(!leaseAlive||s.motor?.stopped())){
     const permanent=s.motor?.permanentFailure?.()===true||(leaseAlive&&s.motor?.stopped()&&typeof s.motor.permanentFailure!=='function');
@@ -92,6 +93,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
   }
   for(const [key,{s,ticket}] of pending){
    if(stopped)break;
+   if(s.removing)continue;
    const envelope=responses.get(key);
    const response=envelope&&Object.entries(scopeOf(s.a)).every(([k,v])=>envelope[k]===v)?envelope:null;
    const owned=!!s.generacion;
@@ -111,7 +113,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
    if(!s.fence.canSend(10000)){retry(s,5000);continue;}
    if(!s.motor){
     const scope={...scopeOf(s.a),generacion:s.generacion};
-    s.starting=Promise.resolve().then(()=>createMotor({assignment:s.a,scope,fence:s.fence,deadline,allowed:()=>!stopped&&withinWindow()}));
+    s.starting=Promise.resolve().then(()=>createMotor({assignment:s.a,scope,fence:s.fence,deadline,allowed:()=>!stopped&&!s.removing&&!s.blocked&&withinWindow()}));
     try{
      const motor=await s.starting;
      if(!motor||typeof motor.tick!=='function'||typeof motor.stop!=='function'||typeof motor.stopped!=='function')throw Error('Motor inválido');
@@ -123,7 +125,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
      continue;
     }finally{s.starting=null;}
    }
-   if(stopped||!s.fence?.check())continue;
+   if(stopped||s.removing||!s.fence?.check())continue;
    try{await s.motor.tick();}
    catch{
     const rel=await stopSlot(s,'motor no disponible',{permanent:true});if(rel)releases.push(rel);
@@ -149,6 +151,7 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
  }
  function tick(){
   if(!watchdog())return Promise.resolve();
+  if(reconfiguring)return reconfiguring;
   if(busy)return busy;
   busy=run().finally(()=>{busy=null;});
   return busy;
@@ -172,6 +175,34 @@ export function createRelevoSupervisor({role,assignments,coordinate,createMotor,
   })();
   return stopping;
  }
+ // A versioned, authenticated registry is validated by the caller before invoking this.
+ // Reconfigure only the central, never a PC. Existing unchanged rooms keep their lease.
+ function reconfigure(next){
+  if(dynamic!==true||stopped||reconfiguring||!Array.isArray(next)||next.length>30||
+   new Set(next.map(a=>a?.sucursal)).size!==next.length||new Set(next.map(a=>a?.linea)).size!==next.length||
+   next.some(a=>!a||!Object.values(scopeOf(a)).every(v=>uuid.test(v||''))||!a.number||!a.tester))return Promise.resolve(false);
+  const desired=new Map(next.map(a=>[a.sucursal,a]));
+  const same=(a,b)=>['sucursal','linea','equipo','instancia','number','tester','revision'].every(k=>a[k]===b[k]);
+  // Invalidate business permission for just the removed/changed rooms before waiting for
+  // an in-flight batch. Never release a stale generation; allow its server lease to expire.
+  const remove=[...slots.values()].filter(s=>!desired.has(s.a.sucursal)||!same(s.a,desired.get(s.a.sucursal)));
+  for(const s of remove)s.removing=true;
+  reconfiguring=(async()=>{
+   if(busy)try{await busy;}catch{}
+   if(stopped||!withinWindow())return false;
+   let complete=true;
+   for(const s of remove){
+    await stopSlot(s,'registro actualizado',{permanent:true});
+    if(s.fence||s.motor||s.starting){complete=false;continue;}
+    slots.delete(s.a.sucursal);
+   }
+   if(stopped||!complete)return false;
+   for(const [k,a] of desired)if(!slots.has(k))slots.set(k,makeSlot(a));
+   return complete;
+  })().finally(()=>{reconfiguring=null;});
+  return reconfiguring;
+ }
  function state(){return [...slots.values()].map(s=>({sucursal:s.a.sucursal,titular:!!s.generacion&&s.fence?.check()===true,blocked:s.blocked,motor:!!s.motor}));}
- return {tick,start,watchdog,stop,state,stopped:()=>stopped};
+ return {tick,start,watchdog,stop,state,reconfigure,stopped:()=>stopped};
 }
+
