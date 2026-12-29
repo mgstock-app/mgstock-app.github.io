@@ -19,6 +19,9 @@ jobs:
           architecture: x64
       - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
       - run: node tools/wai-connector/windows/v2-commercial-qa-build.mjs windows-v2-commercial-qa-payload
+      - name: Dependencias aisladas fijadas
+        working-directory: windows-v2-commercial-qa-payload
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Compilar instalador aislado sin inicio automático
         shell: pwsh
         run: |
@@ -47,6 +50,8 @@ jobs:
           $after=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
           if(($before -join ',') -ne ($after -join ',')){throw 'Se modificó el arranque'}
           $node=Join-Path $app 'node.exe'
+          & $node (Join-Path $app 'v2-runtime-qa.mjs') --estado
+          if($LASTEXITCODE -ne 0){throw 'El nuevo runtime no se importa apagado'}
           if(@(Get-Process node -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $node}).Count -ne 0){throw 'Motor activo'}
           (Get-FileHash (Join-Path $app 'unins000.exe') -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content (Join-Path $state 'uninstaller.sha256')
           & $node tools/wai-connector/windows/v2-commercial-qa-provision-test.mjs

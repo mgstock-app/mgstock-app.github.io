@@ -7,8 +7,8 @@ if [[ ! "$REV" =~ ^[0-9a-f]{40}$ ]] || [[ $# -ne 1 ]]; then
   echo "Indicá una revisión completa de GitHub autorizada para QA." >&2
   exit 2
 fi
-if ! command -v curl >/dev/null || ! command -v node >/dev/null; then
-  echo "Faltan curl o Node.js. No se instaló ni se inició WAI." >&2
+if ! command -v curl >/dev/null || ! command -v node >/dev/null || ! command -v npm >/dev/null; then
+  echo "Faltan curl, Node.js o npm. No se instaló ni se inició WAI." >&2
   exit 2
 fi
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) process.exit(1)' || {
@@ -29,13 +29,19 @@ FILES=(
  v2-central-registry.mjs v2-relevo-supervisor.mjs v2-lease-fence.mjs
  v2-comercial-transport.mjs v2-device-lifecycle.mjs v2-device-state.mjs
  v2-http-client-qa.mjs v2-wa-transport.mjs v2-light-policy.mjs
- v2-central-ready.mjs
+ v2-central-ready.mjs v2-runtime-qa.mjs v2-pairing-qa.mjs v2-private-root.mjs
+ v2-auth-standalone.mjs v2-windows-retire-adapter.mjs v2-qr.cjs v2-qr-LICENSE
+ v2-qa-package.json v2-qa-package-lock.json
 )
 for FILE in "${FILES[@]}"; do
  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 \
  "https://raw.githubusercontent.com/mgstock-app/mgstock-app.github.io/$REV/tools/wai-connector/$FILE" -o "$TMP/$FILE"
- node --check "$TMP/$FILE"
+ case "$FILE" in *.mjs|*.cjs) node --check "$TMP/$FILE";; esac
 done
+mv -- "$TMP/v2-qa-package.json" "$TMP/package.json"
+mv -- "$TMP/v2-qa-package-lock.json" "$TMP/package-lock.json"
+(cd "$TMP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+node "$TMP/v2-runtime-qa.mjs" --estado
 printf '%s\n' "$REV" > "$TMP/REVISION"
 printf '%s\n' 'QA_PREPARADO_NO_ACTIVO' > "$TMP/ESTADO"
 mv -- "$TMP" "$DEST"

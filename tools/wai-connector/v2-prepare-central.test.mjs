@@ -24,6 +24,12 @@ done
 cp -- "${dir}/${'\${url##*/}'}" "$last"
 `);
   await chmod(mock,0o700);
+  const npm=join(bin,'npm');await writeFile(npm,`#!/bin/bash
+[[ "$*" == 'ci --omit=dev --ignore-scripts --no-audit --no-fund' ]]
+[[ -f package.json && -f package-lock.json ]]
+[[ ! -e config.private.json ]]
+mkdir node_modules
+`);await chmod(npm,0o700);
   const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH};
   const run=revision=>spawnSync('bash',[join(dir,'PREPARAR-WAI-V2-CENTRAL-QA.sh'),revision],{env,encoding:'utf8'});
   assert.equal(run('main').status,2);
@@ -31,6 +37,7 @@ cp -- "${dir}/${'\${url##*/}'}" "$last"
   const dest=join(home,'.gestlok-wai-v2-central-qa',rev);assert.equal((await readFile(join(dest,'ESTADO'),'utf8')).trim(),'QA_PREPARADO_NO_ACTIVO');
   assert.equal((await readFile(join(dest,'REVISION'),'utf8')).trim(),rev);
   assert.equal(await readFile(join(old,'keep'),'utf8'),'original');
+  assert.equal(JSON.parse(await readFile(join(dest,'package.json'),'utf8')).scripts,undefined);
   await assert.rejects(()=>access(join(dest,'config.private.json')));
   assert.equal(run(rev).status,2);
  }finally{await rm(temp,{recursive:true,force:true});}

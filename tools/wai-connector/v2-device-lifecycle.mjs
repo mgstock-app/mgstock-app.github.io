@@ -1,6 +1,7 @@
 // Isolated WAI v2 device lifecycle contract. No network, subprocess, or auto-start.
 // The signed command must have been issued by an authorized, device-scoped backend.
 import {verify, createPublicKey} from 'node:crypto';
+import {Buffer} from 'node:buffer';
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const actions=new Set(['apagar','desinstalar']);
 const scopeKeys=['sucursal','equipo','instancia'];

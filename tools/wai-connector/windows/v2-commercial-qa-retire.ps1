@@ -50,3 +50,21 @@ $tmp=Join-Path $state ('retirement-'+[Guid]::NewGuid().ToString()+'.tmp')
 [IO.File]::WriteAllText($tmp, ($record | ConvertTo-Json -Depth 4 -Compress), [Text.UTF8Encoding]::new($false))
 Move-Item -LiteralPath $tmp -Destination $stateFile -Force
 Write-Output 'WAI_V2_QA_RETIRADO_VERIFICADO_LOCAL'
+# Optional single final acknowledgement only if an actual isolated QA runtime wrote its
+# exact private config. No retry, no production host, no credentials printed.
+$configFile = Join-Path $state 'config.qa.private.json'
+if (Test-Path -LiteralPath $configFile) {
+  try {
+    AssertNotReparse $configFile
+    $cfg=Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json
+    $endpoint=[Uri]$cfg.base
+    $d=@($cfg.devices | Where-Object {$_.sucursal -eq $Sucursal -and $_.equipo -eq $Equipo})
+    $ms=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if($cfg.version -eq 1 -and $cfg.qaOnly -eq $true -and $cfg.deadline -gt $ms -and $d.Count -eq 1 -and $d[0].token -match '^[a-f0-9]{64}$' -and
+       $endpoint.Scheme -eq 'https' -and $endpoint.Host -match '^[a-z0-9]+\.supabase\.co$' -and $endpoint.Host -ne 'vgsepaaewbctjsjcpeta.supabase.co' -and
+       $endpoint.AbsolutePath -eq '/functions/v1/gestlok-wai-v2-qa/' -and -not $endpoint.UserInfo -and -not $endpoint.Query -and -not $endpoint.Fragment -and $endpoint.IsDefaultPort) {
+      $body=@{sucursal=$Sucursal;equipo=$Equipo;orden=$record.orden;secuencia=$record.secuencia;estado='retirado_confirmado'} | ConvertTo-Json -Compress
+      Invoke-RestMethod -Method Post -Uri ([Uri]::new($endpoint,'retiro/confirmar')) -Headers @{Authorization=('Bearer '+$d[0].token)} -ContentType 'application/json' -Body $body -TimeoutSec 5 -MaximumRedirection 0 | Out-Null
+    }
+  } catch { Write-Output 'Acuse remoto no confirmado; no se reintenta.' }
+}

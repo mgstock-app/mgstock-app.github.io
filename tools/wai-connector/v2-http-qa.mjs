@@ -1,6 +1,7 @@
 // HTTP contract for isolated QA. No listener, public deployment, credentials, database migration,
 // or WhatsApp activation. The supplied database adapter must use server-only credentials.
 import {createHash,createPrivateKey,sign} from 'node:crypto';
+import {Buffer} from 'node:buffer';
 import {lifecycleSigningBytes} from './v2-device-lifecycle.mjs';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const TOKEN=/^[a-f0-9]{64}$/;
@@ -51,9 +52,9 @@ export function createQaHttpRateGate({now=Date.now,maxKeys=5000}={}){
   buckets.set(key,{start:old&&t-old.start<300000?old.start:t,count:old&&t-old.start<300000?old.count+1:1,last:t});return true;
  };
 }
-export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,rateGate,now=Date.now}={}){
+export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,rateGate,preauthorizeMachine=null,now=Date.now}={}){
  if(!db||['centralControl','deviceControl','operation','requestRetirement','confirm'].some(k=>typeof db[k]!=='function')||
- typeof authenticateAdmin!=='function'||typeof authorizeAdmin!=='function'||typeof rateGate!=='function')throw Error('Puente incompleto');
+ typeof authenticateAdmin!=='function'||typeof authorizeAdmin!=='function'||typeof rateGate!=='function'||(preauthorizeMachine!==null&&typeof preauthorizeMachine!=='function'))throw Error('Puente incompleto');
  const key=privateKey?.type==='private'?privateKey:createPrivateKey(privateKey);
  if(key.asymmetricKeyType!=='ed25519')throw Error('Firma inválida');
  function sanitizeControls(raw,requests){
@@ -108,6 +109,7 @@ export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,
   try{
    if(path==='/control/central'){
     if(!validId(body.central)||!TOKEN.test(secret)||!Number.isSafeInteger(body.version)||body.version< -1||!validBatch(body.solicitudes))return json(400,{error:'solicitud_inválida'});
+    if(preauthorizeMachine&&await preauthorizeMachine(secret,'central',body)!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
     const raw=await db.centralControl(body.central,secret,body.version,body.solicitudes);
     if(!raw)return json(403,{error:'cerrado'});
@@ -117,6 +119,7 @@ export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,
    if(path==='/control/equipo'){
     // PC uses only its own single-device token, never a central batch.
     if(!validBatch(body.solicitudes,1)||body.solicitudes.length!==1||body.solicitudes[0].token!==secret||!TOKEN.test(secret))return json(400,{error:'solicitud_inválida'});
+    if(preauthorizeMachine&&await preauthorizeMachine(secret,'equipo',body.solicitudes[0])!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
     const raw=await db.deviceControl(body.solicitudes);const controles=sanitizeControls(raw,body.solicitudes);
     return controles?json(200,{controles}):json(403,{error:'cerrado'});
@@ -124,6 +127,7 @@ export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,
    if(path==='/operacion'){
     if(!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||!validId(body.scope.generacion)||
      !allowedOps.has(body.name)||!safeOperation(body.name,body.data))return json(400,{error:'solicitud_inválida'});
+    if(preauthorizeMachine&&await preauthorizeMachine(secret,'equipo',body.scope)!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'operacion'))return json(429,{error:'límite'});
     const out=sanitizeOp(body.name,await db.operation(body.scope,secret,body.name,body.data));
     return out?json(200,out):json(403,{error:'cerrado'});
@@ -146,9 +150,22 @@ export function createWaiQaHttp({db,authenticateAdmin,authorizeAdmin,privateKey,
     const x=await db.manual({sucursal:body.sucursal,actor,evento:body.evento,contacto:body.contacto,tipo:body.tipo});
     return x&&['encolado','duplicado'].includes(x.estado)?json(200,{estado:x.estado}):json(403,{error:'denegado'});
    }
+   if(path==='/parear'){
+    if(typeof db.pair!=='function'||!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||
+     !['solicitar','confirmar','cancelar'].includes(body.accion)||
+     (body.accion==='solicitar'?body.orden!=null:!validId(body.orden))||
+     (body.accion==='confirmar'?!/^[1-9][0-9]{7,14}$/.test(body.numero||''):body.numero!=null))return json(400,{error:'solicitud_inválida'});
+    if(preauthorizeMachine&&await preauthorizeMachine(secret,'equipo',body.scope)!==true)return json(403,{error:'cerrado'});
+    if(!rateGate(secret,'parear'))return json(429,{error:'límite'});
+    const x=await db.pair(body.scope,secret,body.accion,body.orden??null,body.numero??null);
+    if(x?.estado==='autorizado'&&validId(x.orden)&&Number.isSafeInteger(x.vence_ms)&&/^[1-9][0-9]{7,14}$/.test(x.numero||''))return json(200,{estado:x.estado,orden:x.orden,vence_ms:x.vence_ms,numero:x.numero});
+    if(['confirmado','cancelado'].includes(x?.estado))return json(200,{estado:x.estado});
+    return json(403,{error:'cerrado'});
+   }
    if(path==='/retiro/confirmar'){
     if(!TOKEN.test(secret)||!['sucursal','equipo','orden'].every(k=>validId(body[k]))||!Number.isSafeInteger(body.secuencia)||body.secuencia<1||
      !['apagado_confirmado','retirado_confirmado'].includes(body.estado))return json(400,{error:'solicitud_inválida'});
+    if(preauthorizeMachine&&await preauthorizeMachine(secret,'equipo',body)!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'confirmar'))return json(429,{error:'límite'});
     const ok=await db.confirm({sucursal:body.sucursal,equipo:body.equipo,orden:body.orden,secuencia:body.secuencia,estado:body.estado,token:secret});
     return ok===true?json(200,{confirmado:true}):json(403,{error:'denegado'});
