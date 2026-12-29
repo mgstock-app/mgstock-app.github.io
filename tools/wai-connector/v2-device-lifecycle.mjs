@@ -26,17 +26,22 @@ const validState=s=>s&&Number.isSafeInteger(s.secuencia)&&s.secuencia>=0&&
 export function createDeviceLifecycle({scope,publicKey,load,save,stopMotor,localUninstall,now=Date.now}={}){
  if(!validScope(scope)||typeof load!=='function'||typeof save!=='function'||typeof stopMotor!=='function'||typeof localUninstall!=='function')throw Error('Control de equipo inválido');
  let current={estado:'cierre_pendiente',secuencia:0,orden:null}; // fail closed until checked
- let ready=false,busy=null;
+ let ready=false,busy=null,failed=false,finishing=null;
  async function initialize(){
+  if(failed)return false;
   if(ready)return current.estado==='activo';
   try{const saved=await load();if(!validState(saved))return false; current={...saved};ready=true;return current.estado==='activo';}
   catch{return false;}
  }
  // The caller must provision a new active record deliberately; never infer active from missing state.
- function canStart(){return ready&&current.estado==='activo';}
+ function canStart(){return ready&&!failed&&current.estado==='activo';}
  async function finishPending(){
+  if(finishing)return finishing;
+  finishing=finishOnce();try{return await finishing;}finally{finishing=null;}
+ }
+ async function finishOnce(){
   // A reboot may resume only the already-authorized, pending local shutdown/removal.
-  if(!ready||!['cierre_pendiente','retiro_pendiente'].includes(current.estado))return current.estado;
+  if(!ready||failed||!['cierre_pendiente','retiro_pendiente'].includes(current.estado))return current.estado;
   const removal=current.estado==='retiro_pendiente';
   try{
    if(await stopMotor()!==true)return current.estado;
@@ -57,7 +62,7 @@ export function createDeviceLifecycle({scope,publicKey,load,save,stopMotor,local
    current=next;
    try{await save(next);}catch{
     await Promise.resolve().then(stopMotor).catch(()=>false);
-    ready=false;
+    ready=false;failed=true;
     return {estado:'cierre_no_confirmado'};
    }
    const estado=await finishPending();
@@ -68,11 +73,12 @@ export function createDeviceLifecycle({scope,publicKey,load,save,stopMotor,local
  async function deny(){
   // Missing/denied lease: never keep network traffic alive to ask for new permission.
   if(busy){await busy;return deny();}
+  if(failed){await Promise.resolve().then(stopMotor).catch(()=>false);return false;}
   if(!ready)await initialize();
   if(!ready){await Promise.resolve().then(stopMotor).catch(()=>false);return false;}
   if(current.estado==='activo'){
    current={...current,estado:'cierre_pendiente'};
-   try{await save(current);}catch{ready=false;}
+   try{await save(current);}catch{ready=false;failed=true;}
   }
   if(!ready){await Promise.resolve().then(stopMotor).catch(()=>false);return false;}
   return (await finishPending())==='apagado'||current.estado==='retirado';
