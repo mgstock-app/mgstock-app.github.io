@@ -131,7 +131,7 @@ export function createCommercialRoom({assignment,scope,fence,allowed,authReady,o
  };
 }
 export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,authority,authReady,openTransport,deadline,
- mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=60,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval}={}){
+ mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=60,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null}={}){
  const counts={calls:0,control:0,business:0};
  const off={start:()=>false,tick:async()=>{},stop:async()=>{},state:()=>[],stopped:()=>true,
   stats:()=>({...counts}),admit:async()=>null,alert:async()=>null,receipt:async()=>null};
@@ -140,7 +140,20 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
  if(qaOnly!==true||!Number.isSafeInteger(maxCalls)||maxCalls<1||maxCalls>60||!Number.isSafeInteger(timeoutMs)||timeoutMs<20||timeoutMs>7000||
  typeof authority?.control!=='function'||typeof authority?.operation!=='function'||typeof authReady!=='function'||typeof openTransport!=='function'||
  !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>300000)throw Error('Modo comercial QA cerrado');
- const rooms=new Map();
+ const rooms=new Map(),lifecycles=new Map();
+ // The opt-in isolated lifecycle adapter has no transport or arbitrary command execution.
+ // Real installers must supply persistent per-device state and a fixed local retire adapter.
+ if(deviceLifecycleFactory!==null){
+  if(typeof deviceLifecycleFactory!=='function')throw Error('Control de equipo inválido');
+  for(const a of assignments){
+   const lifecycle=deviceLifecycleFactory({assignment:a,stopMotor:async()=>{
+    const room=rooms.get(a.sucursal);return room?room.stop():true;
+   }});
+   if(!['initialize','canStart','apply','deny','finishPending'].every(k=>typeof lifecycle?.[k]==='function'))throw Error('Control de equipo incompleto');
+   lifecycles.set(a.sucursal,lifecycle);
+  }
+ }
+ const isAllowed=s=>!lifecycles.has(s)||lifecycles.get(s).canStart();
  const endMono=mono()+deadline-wall();
  let halted=false,supervisor;
  const within=()=>!halted&&wall()<deadline&&mono()<endMono;
@@ -159,28 +172,65 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
   finally{externalSignal?.removeEventListener('abort',abort);}
  }
  async function coordinate(requests){
-  // All per-line pings are local WA probes. Only ONE authority call per batch.
-  const prepared=await Promise.all(requests.map(async r=>{
+  const result=new Map(),selected=[];
+  const disabled=r=>({sucursal:r.sucursal,linea:r.linea,equipo:r.equipo,instancia:r.instancia,estado:'deshabilitado'});
+  for(const r of requests){
+   const lc=lifecycles.get(r.sucursal);
+   if(lc){
+    if(!await lc.initialize()||!lc.canStart()){
+     await lc.finishPending();result.set(r.sucursal,disabled(r));continue;
+    }
+   }
+   selected.push(r);
+  }
+  if(!selected.length)return result; // persisted OFF: zero network requests
+  // All per-line pings are local WA probes. Only ONE authority call per active batch.
+  const prepared=await Promise.all(selected.map(async r=>{
    if(r.accion!=='renovar')return r;
    const room=rooms.get(r.sucursal);
    const health=room&&same(room.scope,r)?await room.probe():{ping_ok:false};
    return {...r,...health};
   }));
   if(!within())return null;
-  const response=await call('control',signal=>authority.control(prepared,{signal}));
-  if(response===null){halted=true;void supervisor.stop({release:false});return new Map();}
-  if(!(response instanceof Map))throw Error('Respuesta de lote inválida');
-  const result=new Map(response);
-  for(const r of requests){
-   const room=rooms.get(r.sucursal),answer=result.get(r.sucursal);
-   if(!answer)result.set(r.sucursal,{...r,estado:'deshabilitado'});
-   if(room&&same(room.scope,r))room.setControl(answer);
+  let response;
+  try{response=await call('control',signal=>authority.control(prepared,{signal}));}
+  catch(error){
+   if(lifecycles.size)await Promise.allSettled(selected.map(r=>lifecycles.get(r.sucursal)?.deny()));
+   throw error;
   }
+  if(response===null){
+   if(lifecycles.size)await Promise.allSettled([...lifecycles.values()].map(l=>l.deny()));
+   halted=true;void supervisor.stop({release:false});return new Map();
+  }
+  if(!(response instanceof Map)){
+   if(lifecycles.size)await Promise.allSettled(selected.map(r=>lifecycles.get(r.sucursal)?.deny()));
+   throw Error('Respuesta de lote inválida');
+  }
+  for(const r of selected){
+   const room=rooms.get(r.sucursal),answer=response.get(r.sucursal),lc=lifecycles.get(r.sucursal);
+   const matches=answer&&['sucursal','linea','equipo','instancia'].every(k=>answer[k]===r[k]);
+   if(lc&&(!matches||answer.estado==='deshabilitado'||answer.retiro)){
+    // Even an invalid retirement command cannot authorize new work. Only a
+    // verified signed order may actually request local uninstallation.
+    if(matches&&answer.retiro){
+     const outcome=await lc.apply(answer.retiro);
+     if(outcome?.estado==='rechazado'||lc.canStart())await lc.deny();
+     report({sucursal:r.sucursal,stage:'retiro_'+(outcome?.estado??'pendiente')});
+    }else await lc.deny();
+    result.set(r.sucursal,disabled(r));
+    if(room)room.setControl(null);
+    continue;
+   }
+   result.set(r.sucursal,matches?answer:disabled(r));
+   if(room&&same(room.scope,r))room.setControl(matches?answer:null);
+  }
+  // An unexpected key cannot be silently dropped: existing supervisor rejects ambiguity.
+  for(const [k,v] of response)if(!selected.some(r=>r.sucursal===k))result.set(k,v);
   return result;
  }
  supervisor=createRelevoSupervisor({role,assignments,deadline,mono,wall,setIntervalFn,clearIntervalFn,report,
   coordinate,renewMarginMs:Math.max(12000,timeoutMs*2+2000),createMotor:async args=>{
-   const room=createCommercialRoom({...args,allowed:()=>within()&&args.allowed(),authReady,openTransport,report,randomId,timeoutMs,
+   const room=createCommercialRoom({...args,allowed:()=>within()&&args.allowed()&&isAllowed(args.assignment.sucursal),authReady,openTransport,report,randomId,timeoutMs,
     business:(scope,name,data,options)=>call('business',signal=>authority.operation(scope,name,data,{signal}),options?.signal)});
    rooms.set(args.assignment.sucursal,room);return room;
   }
@@ -190,3 +240,4 @@ export function createCommercialQa({enabled=false,qaOnly=false,role,assignments,
   alert:(s,event)=>rooms.get(s)?.alert(event)??Promise.resolve(null),
   receipt:(s,data)=>rooms.get(s)?.receipt(data)??Promise.resolve(null)};
 }
+
