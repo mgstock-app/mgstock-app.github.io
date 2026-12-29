@@ -26,12 +26,12 @@ test('admin exact scope and confirmation; no request if permission denied',async
  let count=0;
  const bridge=createRetirementBridge({privateKey,control:async()=>new Map(),readPending:async()=>null,
  authorizeAdmin:async(actor,r)=>actor===id(99)&&r.sucursal===a.sucursal&&r.equipo===a.equipo,
- requestRetirement:async r=>{count++;return r;},confirm:async()=>true});
+ requestRetirement:async r=>{count++;assert.equal(r.actor,id(99));return {...r,secuencia:1,estado:'solicitado'};},confirm:async()=>true});
  assert.equal(await bridge.admin(id(98),req),null);
  assert.equal(await bridge.admin(id(99),{...req,equipo:b.equipo}),null);
  assert.equal(await bridge.admin(id(99),{...req,confirmar:false}),null);
  assert.equal(count,0);
- assert.equal((await bridge.admin(id(99),req)).actor,id(99));assert.equal(count,1);
+ assert.equal((await bridge.admin(id(99),req)).equipo,a.equipo);assert.equal(count,1);
  assert.equal(await bridge.acknowledge({...req,token:a.token,secuencia:1,estado:'retirado_confirmado'}),true);
 });
 test('global OFF still delivers scoped retirement, never business permission',async()=>{
