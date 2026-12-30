@@ -27,3 +27,9 @@ test('invalid or unverified URL, cross-location link, and template with injected
  assert.equal(call('pedido',{...a,orderUrl:'http://pedido-a.example.com'}).action,'human');
  assert.equal(call('pedido',{...a,orderTemplate:'viejo https://other.example.com {{enlace}}'}).text,'Para realizar tu pedido, ingresá a: '+a.orderUrl);
 });
+
+test('direct written food orders without greeting, price questions and complaints stay human',()=>{
+ for(const m of ['2 empanadas de carne','Hola, 3 pizzas','quiero una pizza','una docena de empanadas','4 DE JAMÓN'])assert.equal(call(m).kind,'pedido',m);
+ assert.deepEqual(call('2 empanadas',a,{orderRecentlySent:true}),{action:'none'});
+ for(const m of ['cuánto salen 2 empanadas','tienen 3 pizzas','problema con 2 empanadas','mi pedido de 3 pizzas'])assert.equal(call(m).action,'human',m);
+});

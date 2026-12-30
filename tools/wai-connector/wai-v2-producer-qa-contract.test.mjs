@@ -38,7 +38,13 @@ test('synthetic inbound -> direct local link -> dedup queue -> owner-only claim,
   assert.equal((await inbound('3')).estado,'duplicado');
   const job=await op('tomar',{peticion:id(99)});assert.equal(job.estado,'reservado');assert.equal(job.texto,'Pedido https://pedido10.example.com');
   assert.equal((await op('resultado',{trabajo_id:job.trabajo_id,reserva:job.reserva,estado:'enviado'})).estado,'registrado');
-  assert.equal((await inbound('4','Hola')).tipo,'enlace_web');assert.equal((await inbound('5','Hola')).estado,'sin_respuesta');
+  assert.equal((await inbound('b','Hola, 3 pizzas')).estado,'sin_respuesta');
+  const resetOrder=()=>q('update '+S+'.wai_v2_policy_qa_contacto set pedido_at=null where sucursal_id=$1',[id(10)]);
+  await resetOrder();assert.equal((await inbound('c','2 empanadas de carne')).tipo,'pedido');
+  await resetOrder();assert.equal((await inbound('d','Quiero una pizza')).tipo,'pedido');
+  assert.equal((await inbound('4','Hola')).estado,'sin_respuesta');
+  await q('update '+S+'.wai_v2_policy_qa_contacto set bienvenida_at=null where sucursal_id=$1',[id(10)]);
+  assert.equal((await inbound('e','Hola')).tipo,'enlace_web');assert.equal((await inbound('5','Hola')).estado,'sin_respuesta');
   assert.equal((await inbound('6','no me deja hacer un pedido')).estado,'humano');
   assert.equal((await inbound('7','pedido')).estado,'humano');
   assert.equal(await manual(id(29),'8','aviso_retira'),null);

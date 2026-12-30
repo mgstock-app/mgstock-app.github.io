@@ -15,8 +15,10 @@ create table if not exists gestlok_chat_private.wai_v2_policy_qa_contacto(
  excluido boolean not null default false,
  humano boolean not null default false,
  consentimiento_publicidad boolean not null default false,
- bienvenida_at timestamptz
+ bienvenida_at timestamptz,
+ pedido_at timestamptz
 );
+alter table gestlok_chat_private.wai_v2_policy_qa_contacto add column if not exists pedido_at timestamptz;
 create table if not exists gestlok_chat_private.wai_v2_policy_qa_manual(
  sucursal_id uuid not null references gestlok_chat_private.wai_v2_policy_qa_local(sucursal_id),
  actor uuid not null,
@@ -53,8 +55,13 @@ begin
   update gestlok_chat_private.wai_v2_policy_qa_contacto set humano=true where sucursal_id=p_sucursal;
   return jsonb_build_object('estado','humano');
  elsif t ~ '^(?:(?:hola|buenas|buen dia|buenas tardes|buenas noches)(?: y)? )?(?:el |un |otro )?(pedido|pedir)$'
- or t ~ '\m((quiero|quisiera|necesito|queria|me gustaria|puedo|podria) (hacer |realizar )?(un |otro )?(pedido|pedir|comprar|encargar)|te pido|les pido|te encargo|les encargo|hacer un pedido|realizar un pedido)\M' then
+ or t ~ '\m((quiero|quisiera|necesito|queria|me gustaria|puedo|podria) (hacer |realizar )?(un |otro )?(pedido|pedir|comprar|encargar)|te pido|les pido|te encargo|les encargo|hacer un pedido|realizar un pedido)\M'
+ or (t !~ '\m(cuanto (sale|salen|cuesta|cuestan)|que precio|precio de|tienen|hay stock|esta abierto|horario)\M' and (
+ t ~ '\m([1-9][0-9]?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|media docena|una docena|docena) (de )?(empanadas?|pizzas?|carne|pollo|jamon|queso|verdura|humita|caprese|latas?|bebidas?|gaseosas?|salsas?|combos?|packs?)\M'
+ or t ~ '\m(quiero|quisiera|queria|necesito|encargar) (un |una |unas |unos )?(empanadas?|pizzas?|combos?|packs?)\M')) then
+  if c.pedido_at is not null and c.pedido_at>ahora-interval '30 seconds' then return jsonb_build_object('estado','sin_respuesta');end if;
   tipo:='pedido';respuesta:=cfg.pedido;
+  update gestlok_chat_private.wai_v2_policy_qa_contacto set pedido_at=ahora,bienvenida_at=ahora where sucursal_id=p_sucursal;
  elsif t ~ '^(hola|buenas|buen dia|buenas tardes|buenas noches|hola como estas|hola buenas)$' then
   if c.bienvenida_at is not null and c.bienvenida_at>ahora-interval '24 hours' then return jsonb_build_object('estado','sin_respuesta');end if;
   tipo:='enlace_web';respuesta:=cfg.bienvenida;

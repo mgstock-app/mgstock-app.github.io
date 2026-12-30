@@ -6,6 +6,8 @@ const slugPattern=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const greet=/^(hola|buenas|buen dia|buenas tardes|buenas noches|hola como estas|hola buenas)$/;
 const human=/\b(persona|humano|gerente|operador|reclamo|problema|queja|cancelar|devolver|reembolso|ayuda|error|no puedo|no me deja|no funciona|ya pague|ya pedi|ya compre|comprobante|mi pedido|seguimiento|estado del pedido|cuando llega|cuanto tarda)\b/;
 const order=/\b(quiero|quisiera|necesito|queria|me gustaria|puedo|podria) (hacer |realizar )?(un |otro )?(pedido|pedir|comprar|encargar)\b|\b(te pido|les pido|te encargo|les encargo|hacer un pedido|realizar un pedido)\b/;
+const inquiry=/\b(cuanto (sale|salen|cuesta|cuestan)|que precio|precio de|tienen|hay stock|esta abierto|horario)\b/;
+const foodOrder=/\b([1-9][0-9]?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|media docena|una docena|docena) (de )?(empanadas?|pizzas?|carne|pollo|jamon|queso|verdura|humita|caprese|latas?|bebidas?|gaseosas?|salsas?|combos?|packs?)\b|\b(quiero|quisiera|queria|necesito|encargar) (un |una |unas |unos )?(empanadas?|pizzas?|combos?|packs?)\b/;
 const explicit=/^(?:(?:hola|buenas|buen dia|buenas tardes|buenas noches)(?: y)? )?(?:el |un |otro )?(pedido|pedir)$/;
 function url(v){
  if(typeof v!=='string'||v.length>900||v!==v.trim()||/[\s\\]/.test(v))return null;
@@ -24,13 +26,14 @@ function template(t,link,fallback){
  }
  return fallback+link;
 }
-export function resolveLightResponse({message,scope,config,verified=false,excluded=false,manual=false,duplicate=false,old=false,welcomeSent=false}={}){
+export function resolveLightResponse({message,scope,config,verified=false,excluded=false,manual=false,duplicate=false,old=false,welcomeSent=false,orderRecentlySent=false}={}){
  if(verified!==true||excluded||manual||duplicate||old||!scope||scope.sucursal!==config?.sucursal||config?.authorized!==true)return {action:'none'};
  if(typeof message!=='string'||message.length===0||message.length>4096)return {action:'human'};
  const text=norm(message);
  if(!text)return {action:'human'};
  if(human.test(text))return {action:'human'};
- if(explicit.test(text)||order.test(text)){
+ if(explicit.test(text)||order.test(text)||(!inquiry.test(text)&&foodOrder.test(text))){
+  if(orderRecentlySent)return {action:'none'};
   if(!url(config.orderUrl)||config.orderVerified!==true)return {action:'human'};
   return {action:'reply',kind:'pedido',text:template(config.orderTemplate,config.orderUrl,'Para realizar tu pedido, ingresá a: ')};
  }
