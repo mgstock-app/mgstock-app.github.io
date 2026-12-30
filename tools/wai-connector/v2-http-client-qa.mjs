@@ -1,0 +1,58 @@
+// QA client adapter: one explicit HTTPS request per due control or authorized operation.
+// No automatic starts, retries, Supabase imports, service-role key, or legacy endpoints.
+const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const TOKEN=/^[a-f0-9]{64}$/;
+const validId=x=>typeof x==='string'&&UUID.test(x);
+const scoped=['sucursal','linea','equipo','instancia'];
+export function createWaiHttpQaClient({base,role,central,centralToken,tokenFor,fetchFn=fetch,maxCalls=60,maxResponse=1024*1024}={}){
+ let origin;try{origin=new URL(base);}catch{throw Error('Origen QA inválido');}
+ if(origin.protocol!=='https:'||origin.username||origin.password||!['/','/functions/v1/gestlok-wai-v2-qa/'].includes(origin.pathname)||origin.search||origin.hash||
+ !['central','pc'].includes(role)||typeof tokenFor!=='function'||typeof fetchFn!=='function'||
+ (role==='central'&&(!validId(central)||!TOKEN.test(centralToken||'')))||
+ !Number.isSafeInteger(maxCalls)||maxCalls<1||maxCalls>60||!Number.isSafeInteger(maxResponse)||maxResponse<1||maxResponse>1024*1024)throw Error('Cliente QA inválido');
+ let stopped=false,calls=0,bytes=0;
+ function token(scope){const t=tokenFor(scope);if(!TOKEN.test(t||''))throw Error('Equipo no provisionado');return t;}
+ async function post(path,secret,body,signal){
+  if(stopped||signal?.aborted)return null;
+  if(calls>=maxCalls||bytes>=maxResponse){stopped=true;return null;}
+  const payload=JSON.stringify(body);if(Buffer.byteLength(payload)>24000)return null;
+  calls++;
+  try{
+   const res=await fetchFn(new URL(path.slice(1),origin),{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+secret},body:payload,signal});
+   if(!res.ok){if([401,403,429].includes(res.status))stopped=true;return null;}
+   if(!res.body){stopped=true;return null;}
+   const reader=res.body.getReader(),chunks=[];let n=0;
+   try{for(;;){const x=await reader.read();if(x.done)break;n+=x.value.byteLength;bytes+=x.value.byteLength;
+    if(n>65536||bytes>maxResponse){stopped=true;await reader.cancel();return null;}chunks.push(Buffer.from(x.value));}}
+   finally{reader.releaseLock();}
+   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }catch{stopped=true;return null;}
+ }
+ async function control(requests,{signal,registryVersion=-1}={}){
+  if(!Array.isArray(requests)||requests.length>30||(role==='pc'&&requests.length!==1)||
+   requests.some(r=>!scoped.every(k=>validId(r?.[k]))))return null;
+  // Missing per-device token: do not send a bogus request or inherit another local's token.
+  const accepted=[],denied={};
+  for(const r of requests){
+   try{accepted.push({...r,token:token(r)});}
+   catch{denied[r.sucursal]={sucursal:r.sucursal,linea:r.linea,equipo:r.equipo,instancia:r.instancia,estado:'deshabilitado'};}
+  }
+  if(role==='pc'&&accepted.length===0)return new Map(Object.entries(denied));
+  const out=await post(role==='central'?'/control/central':'/control/equipo',role==='central'?centralToken:accepted[0].token,
+   role==='central'?{central,version:registryVersion,solicitudes:accepted}:{solicitudes:accepted},signal);
+  if(!out||!out.controles||typeof out.controles!=='object')return null;
+  const controles=new Map(Object.entries({...out.controles,...denied}));
+  return role==='central'?{registro:out.registro,controles}:controles;
+ }
+ async function operation(scope,name,data,{signal}={}){
+  if(!scope||!scoped.every(k=>validId(scope[k]))||!validId(scope.generacion))return null;
+  let t;try{t=token(scope);}catch{return null;}
+  return post('/operacion',t,{scope:Object.fromEntries([...scoped,'generacion'].map(k=>[k,scope[k]])),name,data},signal);
+ }
+ async function pair(scope,accion,{orden=null,numero=null,signal}={}){
+  if(!scope||!scoped.every(k=>validId(scope[k]))||!['solicitar','confirmar','cancelar'].includes(accion))return null;
+  let t;try{t=token(scope);}catch{return null;}
+  return post('/parear',t,{scope:Object.fromEntries(scoped.map(k=>[k,scope[k]])),accion,orden,numero},signal);
+ }
+ return {control,operation,pair,stop:()=>{stopped=true;},stats:()=>({calls,bytes,stopped})};
+}

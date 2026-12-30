@@ -1,0 +1,24 @@
+-- Entirely fictitious, isolated PostgreSQL service. Never production.
+create schema gestlok_chat_private;create schema auth;create schema gestlok_platform;create schema storage;
+create role anon;create role authenticated;create role service_role;
+create table gestlok_chat_private.wai_piloto_entorno(id boolean primary key,habilitado boolean);insert into gestlok_chat_private.wai_piloto_entorno values(true,false);
+create table gestlok_chat_private.wai_piloto_consumo(id boolean primary key,habilitado boolean);insert into gestlok_chat_private.wai_piloto_consumo values(true,false);
+create table gestlok_chat_private.wai_respaldo_control(id boolean primary key,habilitado boolean);insert into gestlok_chat_private.wai_respaldo_control values(true,false);
+create table gestlok_chat_private.wai_piloto_ambito_v2(id boolean primary key,hasta timestamptz);insert into gestlok_chat_private.wai_piloto_ambito_v2 values(true,null);
+create table gestlok_chat_private.sucursales(id uuid primary key,tenant_id uuid,local_id text,slug text,nombre text,activa boolean);
+create table gestlok_chat_private.whatsapp_premium_habilitaciones(id uuid primary key,tenant_id uuid,local_id text,numero text,habilitada boolean);
+create table gestlok_chat_private.whatsapp_excluidos(tenant_id uuid,sucursal_id uuid,clave text);
+create table gestlok_chat_private.wai_atencion_config(sucursal_id uuid primary key,agente_activo boolean);
+create table gestlok_chat_private.wai_enlaces_pedidos(sucursal_id uuid primary key,url text);
+create table gestlok_chat_private.plantillas(sucursal_id uuid primary key,plantilla text);
+create table gestlok_chat_private.wai_publicidad_config(sucursal_id uuid primary key,version uuid,texto text,modo text,imagen_url text);
+create table storage.objects(bucket_id text,name text,metadata jsonb);
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+create function gestlok_chat_private.es_creadora_chat() returns boolean language sql stable as $$select auth.uid()='00000000-0000-4000-8000-000000000099'$$;
+create function gestlok_platform.require_admin() returns uuid language sql stable as $$select auth.uid()$$;
+create function gestlok_chat_private.wai_portal_nivel(uuid) returns text language sql stable as $$select case when auth.uid()='00000000-0000-4000-8000-000000000099' then 'configurar' end$$;
+create function gestlok_chat_private.whatsapp_exclusion_key(text) returns text language sql immutable as $$select regexp_replace($1,'[^0-9]','','g')$$;
+create function gestlok_chat_private.wai_pedido_texto_efectivo(uuid) returns text language sql stable as $$select plantilla from gestlok_chat_private.plantillas where sucursal_id=$1$$;
+create function gestlok_chat_private.wai_publicidad_imagen_valida(uuid,text) returns boolean language sql stable as $$select false$$;
+create function gestlok_chat_private.wai_link_resena_activo(uuid) returns text language sql stable as $$select null::text$$;
+create function public.gestlok_chat_wai_aviso_retira(uuid) returns text language sql stable as $$select 'Retirá en fixture'::text$$;
