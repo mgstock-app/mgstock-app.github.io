@@ -70,16 +70,19 @@ begin
  return jsonb_build_object('estado','admitido','tipo',tipo);
 end$$;
 -- Read a bounded page only. Panel role, no automatic query / full inbox from mutations.
-create or replace function public.gestlok_chat_wai_v2_bandeja(p_sucursal uuid,p_antes timestamptz default null,p_clave text default null)
+create or replace function public.gestlok_chat_wai_v2_bandeja(p_sucursal uuid,p_antes timestamptz default null,p_clave text default null,p_marca text default null)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
-declare filas jsonb;
+declare filas jsonb;marca text;senal boolean;
 begin
  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('ver','gestionar','configurar') then return null;end if;
  if gestlok_chat_private.wai_v2_comercial_epoca() is null or not exists(select 1 from gestlok_chat_private.wai_v2_comercial_locales l where l.sucursal_id=p_sucursal and l.activo and l.hasta>now()) then return jsonb_build_object('pausado',true,'chats','[]'::jsonb);end if;
- if (p_antes is null)<>(p_clave is null) then return null;end if;
+ if (p_antes is null)<>(p_clave is null) or (p_marca is not null and p_marca!~'^[a-f0-9]{64}$') then return null;end if;
  select coalesce(jsonb_agg(to_jsonb(q) order by q.actualizado_at desc,q.clave desc),'[]'::jsonb) into filas from (
  select c.clave,c.telefono,c.manual,c.pendiente,c.actualizado_at from gestlok_chat_private.wai_v2_contactos c where c.sucursal_id=p_sucursal and(p_antes is null or (c.actualizado_at,c.clave)<(p_antes,p_clave)) order by c.actualizado_at desc,c.clave desc limit 25) q;
- return jsonb_build_object('pausado',false,'chats',filas);
+ select exists(select 1 from gestlok_chat_private.wai_v2_comercial_senales z where z.sucursal_id=p_sucursal and z.verificada_hasta>now()) into senal;
+ marca:=encode(sha256(convert_to(jsonb_build_object('chats',filas,'senal',senal)::text,'UTF8')),'hex');
+ if marca=p_marca then return jsonb_build_object('pausado',false,'sin_cambios',true,'marca',marca,'senal',senal);end if;
+ return jsonb_build_object('pausado',false,'chats',filas,'marca',marca,'senal',senal);
 end$$;
 -- Manager mutations are single-contact actions, never reload the inbox. The new
 -- ledger deliberately does not infer marketing consent from an inbound message.
@@ -163,6 +166,6 @@ revoke all on function gestlok_chat_private.wai_v2_business_operacion(uuid,uuid,
 revoke all on function public.gestlok_chat_wai_v2_accion(uuid,text,text,text,boolean,uuid),public.gestlok_chat_wai_v2_hilo(uuid,text,timestamptz) from public,anon;
 grant execute on function public.gestlok_chat_wai_v2_accion(uuid,text,text,text,boolean,uuid),public.gestlok_chat_wai_v2_hilo(uuid,text,timestamptz) to authenticated;
 revoke all on function gestlok_chat_private.wai_v2_excluido(uuid,text),gestlok_chat_private.wai_v2_business_intent(text),gestlok_chat_private.wai_v2_business_recibir(uuid,uuid,uuid,uuid,uuid,text,text,text,text,timestamptz) from public,anon,authenticated;
-revoke all on function public.gestlok_chat_wai_v2_bandeja(uuid,timestamptz,text) from public,anon;
-grant execute on function public.gestlok_chat_wai_v2_bandeja(uuid,timestamptz,text) to authenticated;
+revoke all on function public.gestlok_chat_wai_v2_bandeja(uuid,timestamptz,text,text) from public,anon;
+grant execute on function public.gestlok_chat_wai_v2_bandeja(uuid,timestamptz,text,text) to authenticated;
 commit;
