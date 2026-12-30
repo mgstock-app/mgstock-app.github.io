@@ -66,7 +66,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare c gestlok_chat_private.wai_v2_contactos%rowtype;conf jsonb;eg uuid;el uuid;n int;ahora timestamptz:=clock_timestamp();
 begin
  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('gestionar','configurar') or p_confirma is distinct from true
- or coalesce(p_evento,'')!~'^[a-f0-9]{64} or coalesce(p_clave,'')!~'^[0-9]{8,18} then return null;end if;
+ or coalesce(p_evento,'')!~'^[a-f0-9]{64}$' or coalesce(p_clave,'')!~'^[0-9]{8,18}$' then return null;end if;
  eg:=gestlok_chat_private.wai_v2_comercial_epoca();if eg is null then return null;end if;
  select epoca into el from gestlok_chat_private.wai_v2_comercial_locales where sucursal_id=p_sucursal and activo and desde<=ahora and hasta>ahora for share;
  if not found then return null;end if;
