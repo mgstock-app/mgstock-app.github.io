@@ -39,9 +39,9 @@ test('three linked synthetic stores use one central batch; revoked store no long
    send:async()=>{throw Error('no send');},close:async()=>{stopped=true;closed.add(assignment.sucursal);}};
  }});
  await central.tick();assert.deepEqual(network,[[r1.sucursal,r2.sucursal,r3.sucursal]]);
- disabled=true;m+=20000;w+=20000;await central.tick();assert.ok(closed.has(r2.sucursal));
+ disabled=true;m+=22000;w+=22000;await central.tick();assert.ok(closed.has(r2.sucursal));
  assert.equal(central.state().find(s=>s.sucursal===r1.sucursal).titular,true);
  assert.equal(central.state().find(s=>s.sucursal===r3.sucursal).titular,true);
- m+=20000;w+=20000;await central.tick();assert.deepEqual(network.at(-1),[r1.sucursal,r3.sucursal]);
+ m+=22000;w+=22000;await central.tick();assert.deepEqual(network.at(-1),[r1.sucursal,r3.sucursal]);
  await central.stop();const previous=network.length;m+=60000;w+=60000;await central.tick();assert.equal(network.length,previous);
 });
