@@ -105,7 +105,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
   let result;
   reserved={...ref,destino:phone(job.destino)};
   try{result=await tracked(signal=>wa.send({destino:phone(job.destino),texto:job.texto,
-   trabajo_id:job.trabajo_id,reserva:job.reserva,media:job.media??null,signal}));}
+   trabajo_id:job.trabajo_id,reserva:job.reserva,media:job.media??null,...(job.interaccion==null?{}:{tipo:job.tipo,interaccion:job.interaccion}),signal}));}
   catch{result=null;safeNote('envío_incierto');}
   finally{reserved=null;}
   const recorded=await operation('resultado',{...ref,estado:result?.accepted===true?'enviado':result?.attempted===false?'cancelado':'incierto'});
