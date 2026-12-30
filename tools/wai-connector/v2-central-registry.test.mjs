@@ -31,7 +31,7 @@ test('three linked synthetic stores use one central batch; revoked store no long
  mono:()=>m,wall:()=>w,timeoutMs:1000,authReady:async()=>true,
  authority:{control:async req=>{
   network.push(req.map(r=>r.sucursal));
-  return new Map(req.map((r,i)=>[r.sucursal,{...r,estado:disabled&&r.sucursal===r2.sucursal?'deshabilitado':r.accion==='liberar'?'liberado':'titular',
+  return new Map(req.map(r=>[r.sucursal,{...r,estado:disabled&&r.sucursal===r2.sucursal?'deshabilitado':r.accion==='liberar'?'liberado':'titular',
    generacion:id(Number(r.sucursal.slice(-3))+100),senal:r.accion==='renovar',pendiente:false,lease_ms:45000,retry_ms:25000}]));
  },operation:async()=>{throw Error('no business triggered');}},
  openTransport:async({assignment})=>{

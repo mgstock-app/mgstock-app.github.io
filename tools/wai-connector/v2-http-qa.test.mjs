@@ -13,8 +13,8 @@ function fixture(){
  centralControl:async (central,secret,version,requests)=>{calls.push('central');if(secret!==token)return null;return {
  registro:{central,version:2,locales:[{...A,number:'12025550111',tester:'12025550199',autorizada:false,revocada:true,revision:1}]},
  controles:Object.fromEntries(requests.map(r=>[r.sucursal,{...r,estado:'deshabilitado',retiro_metadata:{version:1,sucursal:A.sucursal,equipo:A.equipo,instancia:A.instancia,orden:id(9),secuencia:1,accion:'desinstalar'}}]))};},
- deviceControl:async r=>{calls.push('pc');return {[A.sucursal]:{...A,estado:'titular',generacion:id(7),lease_ms:45000,senal:false,pendiente:false}};},
- operation:async (scope,secret,name,data)=>{calls.push('op');return name==='tomar'?{estado:'reservado',trabajo_id:id(9),reserva:id(10),tipo:'pedido',destino:'12025550199',texto:'Texto ficticio'}:{estado:'admitido'};},
+ deviceControl:async()=>{calls.push('pc');return {[A.sucursal]:{...A,estado:'titular',generacion:id(7),lease_ms:45000,senal:false,pendiente:false}};},
+ operation:async (scope,secret,name)=>{calls.push('op');return name==='tomar'?{estado:'reservado',trabajo_id:id(9),reserva:id(10),tipo:'pedido',destino:'12025550199',texto:'Texto ficticio'}:{estado:'admitido'};},
  requestRetirement:async r=>{calls.push('admin');assert.equal(r.actor,id(99));return {...r,estado:'solicitado',secuencia:1};},
  confirm:async r=>{calls.push('confirm');return r.token===token;}
  };

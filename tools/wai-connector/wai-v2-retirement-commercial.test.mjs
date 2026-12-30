@@ -1,0 +1,11 @@
+import test from'node:test';import assert from'node:assert/strict';import{PGlite}from'@electric-sql/pglite';import{readFile}from'node:fs/promises';
+const S='gestlok_chat_private',id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),file=n=>readFile(new URL(n,import.meta.url),'utf8');
+test('commercial retirement admin: exact PC only, no users or central affected, pending until device confirms',async()=>{const db=new PGlite();try{
+await db.exec(await file('./wai-v2-postgres-fixture.sql'));await db.exec(await file('./wai-v2-commercial-off-migration.sql'));
+await db.exec(`create or replace function ${S}.wai_v2_admin_ok() returns boolean language sql stable as $$select auth.uid()='${id(99)}'$$`);
+const q=async(s,p=[]) => (await db.query(s,p)).rows;const v=async(s,p=[]) => (await q(s,p))[0].v;
+for(const n of [10,20]){await q(`insert into ${S}.wai_v2_relevo_lineas values($1,$2,true)`,[id(n),id(n+1)]);for(const [i,t] of [[2,'pc'],[3,'central']])await q(`insert into ${S}.wai_v2_relevo_equipos values($1,$2,$3,repeat('a',64),true,true)`,[id(n),id(n+i),t]);await q(`insert into ${S}.wai_v2_comercial_pc values($1,$2,$3)`,[id(n),id(n+2),id(n+4)]);}
+const act=(s,e,t,c=true)=>v('select public.gestlok_chat_wai_v2_admin_pc_retirar($1,$2,$3,$4,$5) v',[id(s),id(e),id(t==='apagar'?55:56),t,c]);const state=(s,e)=>v('select public.gestlok_chat_wai_v2_admin_pc_estado($1,$2) v',[id(s),id(e)]);
+assert.equal(await act(10,12,'apagar'),null);await q("select set_config('test.uid',$1,false)",[id(99)]);assert.equal(await act(10,13,'apagar'),null);assert.equal(await act(10,22,'apagar'),null);assert.equal(await act(10,12,'apagar',false),null);
+assert.equal((await state(10,12)).estado,'autorizado');assert.equal((await act(10,12,'apagar')).estado,'solicitado');assert.equal((await state(10,12)).autorizado,false);assert.equal((await act(10,12,'desinstalar')).accion,'desinstalar');assert.equal((await state(10,12)).estado,'solicitado');assert.equal((await state(20,22)).autorizado,true);assert.equal(await v(`select autorizado v from ${S}.wai_v2_relevo_equipos where sucursal_id=$1 and equipo_id=$2`,[id(10),id(13)]),true);assert.equal(await v(`select activo v from ${S}.wai_v2_comercial_global where id`),false);
+}finally{await db.close()}});

@@ -17,7 +17,7 @@ export function createCommercialPanel({sucursal,rpc,onUpdate=()=>{},onError=()=>
    if(result?.pausado===true){active=false;clear();onUpdate({pausado:true,chats:[]});return true;}
    if(!hash.test(result?.marca||'')||typeof result?.senal!=='boolean'||(!result.sin_cambios&&!Array.isArray(result.chats))||result.chats?.length>25)throw Error('Datos inválidos');
    marca=result.marca;onUpdate(result);return true;
-  }catch(e){if(epoch===generation){active=false;clear();onError('No se pudo actualizar WAI. Actualizá manualmente.');}return false;}
+  }catch{if(epoch===generation){active=false;clear();onError('No se pudo actualizar WAI. Actualizá manualmente.');}return false;}
   finally{busy=false;plan();}
  }
  async function start(){if(!enabled||stopped||active||!visible())return false;active=true;return refresh();}
