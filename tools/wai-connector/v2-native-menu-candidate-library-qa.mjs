@@ -14,11 +14,11 @@ const reply=b.getInteractiveResponse(raw);assert.equal(nativeMenuReply(reply),'C
 console.log('Real candidate native button encoding and decoded reply verified offline; no socket, auth, WhatsApp or Supabase.');
 
 // Verify candidate can reopen an rc14-created synthetic encrypted store; no customer credentials.
-import {mkdtemp,rm} from 'node:fs/promises';import{join}from'node:path';import{tmpdir}from'node:os';import{localEncryptedAuth}from'./v2-auth-standalone.mjs';
+import {mkdtemp,rm,realpath} from 'node:fs/promises';import{join}from'node:path';import{tmpdir}from'node:os';import{localEncryptedAuth}from'./v2-auth-standalone.mjs';
 const old=await import(pathToFileURL(req.resolve('@whiskeysockets/baileys')).href);
 const deps=x=>({initAuthCreds:x.initAuthCreds,BufferJSON:x.BufferJSON,proto:x.proto});
 for(const name of ['makeWASocket','initAuthCreds','fetchLatestWaWebVersion'])assert.equal(typeof b[name],'function',name);
-const dir=await mkdtemp(join(tmpdir(),'wai-native-auth-fixture-'));let opened;
+const dir=await mkdtemp(join(await realpath(tmpdir()),'wai-native-auth-fixture-'));let opened;
 try{
  opened=await localEncryptedAuth({directory:dir,context:'test-only-no-real-session',deps:deps(old)});
  const registrationId=opened.state.creds.registrationId;
