@@ -22,7 +22,7 @@ jobs:
           POSTGRES_PASSWORD: fixture-only-not-a-real-password
           POSTGRES_DB: wai_fixture
         options: >-
-          --health-cmd 'pg_isready -U wai_fixture -d wai_fixture'
+          --health-cmd=pg_isready
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
