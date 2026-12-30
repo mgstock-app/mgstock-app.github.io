@@ -62,7 +62,7 @@ end$$;
 -- A directed manager menu explicitly returns the chat to automatic attention.
 -- No legacy enqueue, no broadcast, no silent manual-state mismatch.
 create or replace function public.gestlok_chat_wai_v2_enviar_menu(p_sucursal uuid,p_clave text,p_evento text,p_confirma boolean)
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare c gestlok_chat_private.wai_v2_contactos%rowtype;conf jsonb;eg uuid;el uuid;n int;ahora timestamptz:=clock_timestamp();
 begin
  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('gestionar','configurar') or p_confirma is distinct from true
@@ -79,7 +79,7 @@ begin
  if n<>1 then return jsonb_build_object('ok',true,'duplicado',true);end if;
  update gestlok_chat_private.wai_v2_contactos set manual=false,pendiente=false,bienvenida_at=ahora,actualizado_at=ahora where sucursal_id=p_sucursal and clave=p_clave;
  return jsonb_build_object('ok',true,'duplicado',false);
-end$;
+end$$;
 revoke all on function public.gestlok_chat_wai_v2_enviar_menu(uuid,text,text,boolean) from public,anon;
 grant execute on function public.gestlok_chat_wai_v2_enviar_menu(uuid,text,text,boolean) to authenticated;
 commit;
