@@ -8,7 +8,7 @@ test('version WhatsApp is resolved lazily, shared, cached and refreshed after 40
  const lib={fetchLatestWaWebVersion:async()=>{fetches++;return result},default:o=>{calls.push(o);return {ev:new EventEmitter()}},Browsers:{appropriate:()=>['test','Chrome','1']}};
  const make=createVersionedWaSocket({lib,pino:()=>null,now:()=>now,log:x=>messages.push(x)});
  assert.equal(fetches,0);
- const [a,b]=await Promise.all([make({}),make({})]);
+ const [a]=await Promise.all([make({}),make({})]);
  assert.equal(fetches,1);assert.equal(calls.length,2);assert.deepEqual(calls[0].version,result.version);
  a.ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:405}}}});
  await assert.rejects(make({}));assert.equal(fetches,1);assert.equal(calls.length,2);
