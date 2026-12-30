@@ -9,6 +9,7 @@ test('native WhatsApp text menu uses scoped cached live catalog, no links, dedup
  // Match the already deployed commercial schema's operator message types.
  await db.exec(`alter table ${S}.wai_v2_comercial_trabajos drop constraint wai_v2_comercial_trabajos_tipo_check;alter table ${S}.wai_v2_comercial_trabajos add constraint wai_v2_comercial_trabajos_tipo_check check(tipo in ('enlace_web','pedido','aviso_retira','publicidad','texto','nuevo_chat'));`);
  await db.exec(await file('./wai-v2-whatsapp-menu.sql'));
+ await db.exec(await file('./wai-v2-native-buttons-candidate.sql'));
  const q=async(s,p=[]) =>(await db.query(s,p)).rows,val=async(s,p=[]) => (await q(s,p))[0].v;
  await q(`select ${S}.wai_v2_comercial_config_global(true,clock_timestamp()+interval '1 hour')`);
  const scopes={};for(const n of [10,20]){const num='12025550'+String(n).padStart(3,'0');await q(`insert into ${S}.sucursales values($1,$2,true,$3)`,[id(n),'local-'+n,id(1)]);await q(`insert into ${S}.wai_v2_relevo_lineas values($1,$2,true)`,[id(n),id(n+1)]);await q(`insert into ${S}.wai_v2_relevo_equipos values($1,$2,'central',encode(sha256(convert_to($3,'UTF8')),'hex'),true,true)`,[id(n),id(n+2),token]);await q(`select ${S}.wai_v2_comercial_config_local($1,$2,$3,true,clock_timestamp()+interval '1 hour')`,[id(n),id(n+1),num]);const req={sucursal:id(n),linea:id(n+1),equipo:id(n+2),instancia:id(n+3),token,accion:'solicitar',generacion:null};const control=x=>val(`select ${S}.wai_v2_comercial_control_lote($1::jsonb) v`,[JSON.stringify([x])]);const r=await control(req),g=r[id(n)].generacion;await control({...req,accion:'renovar',generacion:g,ping_ok:true,numero:num});scopes[n]=[id(n),id(n+1),id(n+2),id(n+3),g,token]}
@@ -32,18 +33,24 @@ test('native WhatsApp text menu uses scoped cached live catalog, no links, dedup
  assert((await get(10,'categoria empanadas')).texto.includes('$1111'));assert((await get(20,'categoria empanadas')).texto.includes('$2000'));
  assert.equal((await rec(10,'7',b,'Problema con mi pedido')).estado,'humano');assert.equal((await rec(10,'8',b,'carta')).estado,'humano');
  const results=await q(`select texto,tipo from ${S}.wai_v2_comercial_trabajos where sucursal_id=$1 and tipo='texto'`,[id(10)]);assert.equal(results.length,4);assert(results.every(x=>!x.texto.includes('https')&&!x.texto.includes('Secreto')));
- const claimed=await val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[10],JSON.stringify({peticion:id(85)})]);assert.equal(claimed.estado,'reservado');assert.equal(claimed.tipo,'texto');assert(!claimed.texto.includes('https'));
+ const claimed=await val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[10],JSON.stringify({peticion:id(85)})]);assert.equal(claimed.estado,'reservado');assert.equal(claimed.tipo,'texto');assert(!claimed.texto.includes('https'));assert.equal(claimed.interaccion,undefined);
  assert.equal(await val(`select public.gestlok_chat_wai_v2_menu_whatsapp_config($1,true) v`,[id(10)]),null);
  await q(`select set_config('test.uid',$1,false)`,[id(18)]);assert.equal(await val(`select public.gestlok_chat_wai_v2_menu_whatsapp_config($1,true) v`,[id(10)]),null);
  await q(`select set_config('test.uid',$1,false)`,[id(19)]);assert.equal(await val(`select public.gestlok_chat_wai_v2_menu_whatsapp_config($1,null) v`,[id(20)]),null);
  assert.deepEqual(await val(`select public.gestlok_chat_wai_v2_menu_whatsapp_config($1,false) v`,[id(10)]),{activa:false});
  assert.equal(await get(10,'carta'),null);assert((await get(20,'carta')).texto.includes('Empanadas'));
  assert.deepEqual(await val(`select public.gestlok_chat_wai_v2_menu_whatsapp_config($1,true) v`,[id(10)]),{activa:true});
- const customer='12025559012';assert.equal((await rec(10,'9',customer,'Carta')).tipo,'texto');assert.equal((await rec(10,'a',customer,'Persona')).estado,'humano');
+ assert.deepEqual(await val(`select public.gestlok_chat_wai_v2_botones_config($1,null) v`,[id(10)]),{activa:false});
+ assert.equal(await val(`select public.gestlok_chat_wai_v2_botones_config($1,true) v`,[id(20)]),null);
+ assert.deepEqual(await val(`select public.gestlok_chat_wai_v2_botones_config($1,true) v`,[id(10)]),{activa:true});
+ assert.equal(await val(`select ${S}.wai_v2_menu_interaccion($1,'inicio') v`,[id(20)]),null);
+ assert.equal(await val(`select ${S}.wai_v2_menu_interaccion($1,'pedido') v`,[id(10)]),null);
+ const meta=await val(`select ${S}.wai_v2_menu_interaccion($1,'carta') v`,[id(10)]);assert.deepEqual(meta.interaccion.categorias,['Empanadas','Promos Individuales','Bebidas']);const customer='12025559012';assert.equal((await rec(10,'9',customer,'Carta')).tipo,'texto');assert.equal((await rec(10,'a',customer,'Persona')).estado,'humano');
  // A queued automated response must never be sent after human handoff.
  await q(`update ${S}.wai_v2_comercial_trabajos set creado_at=clock_timestamp()-interval '1 minute' where sucursal_id=$1 and evento=$2`,[id(10),hash('9')]);
  const noSend=await val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[10],JSON.stringify({peticion:id(86)})]);
  assert.equal(noSend.estado,'sin_trabajo');assert.equal(await val(`select estado v from ${S}.wai_v2_comercial_trabajos where sucursal_id=$1 and evento=$2`,[id(10),hash('9')]),'cancelado');
+ const nativeClaim=await val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[10],JSON.stringify({peticion:id(87)})]);assert.equal(nativeClaim.estado,'reservado');assert.equal(nativeClaim.interaccion.consulta,'carta');
  await q(`insert into ${S}.fixture_carta select $1,'Grande',1,g,repeat('x',90)||g,100,true,null,false,true from generate_series(1,190) g`,[id(10)]);
  await q(`delete from ${S}.wai_v2_menu_whatsapp_cache where sucursal_id=$1`,[id(10)]);
  assert((await get(10,'categoria grande')).texto.length<=2048);
