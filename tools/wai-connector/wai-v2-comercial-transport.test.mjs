@@ -139,6 +139,6 @@ test('wrong account closes before business; even a repeated reservation response
  closed=false;const repeated=build(false);await repeated.tick();
  m+=20000;w+=20000;await repeated.tick();assert.equal(sends,1);
  m+=20000;w+=20000;await repeated.tick();assert.equal(sends,1,'duplicate returned reservation guarded on device');
- assert.equal(operations,3,'two claims but one physical result');await repeated.stop();
+ assert.equal(operations,3,'two claims but one physical result');assert.ok(probes>=2,'both cases verify transport ownership');await repeated.stop();
 });
 
