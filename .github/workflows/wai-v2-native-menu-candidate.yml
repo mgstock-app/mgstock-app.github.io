@@ -20,5 +20,5 @@ jobs:
       - name: Dependencia candidata aislada (sin secretos, sin WA ni Supabase)
         run: |
           mkdir -p "$RUNNER_TEMP/wai-native-candidate"
-          npm install --prefix "$RUNNER_TEMP/wai-native-candidate" --no-audit --no-fund baileys@7.3.1
+          npm install --prefix "$RUNNER_TEMP/wai-native-candidate" --no-audit --no-fund baileys@7.3.1 @whiskeysockets/baileys@7.0.0-rc14
           WAI_NATIVE_CANDIDATE_ROOT="$RUNNER_TEMP/wai-native-candidate" node tools/wai-connector/v2-native-menu-candidate-library-qa.mjs
