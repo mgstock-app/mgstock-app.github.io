@@ -29,7 +29,7 @@ export function normalizeCommercialInbound({message,scope,expected,now=Date.now(
  const event=createHash('sha256').update(JSON.stringify([scope.sucursal,scope.linea,contact,message.key.id])).digest('hex');
  return {evento:event,contacto:contact,texto:t,fecha:Math.floor(ms)};
 }
-export async function createCommercialWaTransport({assignment,scope,socket,auth,authorized=false,canSend,mediaBudget=null,onInbound=async()=>{},onDelivery=async()=>{},now=Date.now,timeoutMs=7000}={}){
+export async function createCommercialWaTransport({assignment,scope,socket,auth,authorized=false,canSend,mediaBudget=null,onInbound=async()=>null,onDelivery=async()=>{},onOverflow=()=>{},now=Date.now,timeoutMs=7000}={}){
  if(authorized!==true||typeof canSend!=='function'||!assignment||!scope||!valid(assignment.number)||!socket?.ev?.on||
  typeof socket.query!=='function'||typeof socket.sendMessage!=='function'||typeof socket.end!=='function'||
  auth?.state?.creds?.registered!==true||typeof auth.saveCreds!=='function'||typeof auth.flush!=='function'||typeof auth.close!=='function'||
@@ -41,20 +41,22 @@ export async function createCommercialWaTransport({assignment,scope,socket,auth,
  const deactivateReceiver=()=>{active=false;};
  function drop(){active=false;connected=false;queue.length=0;}
  function drain(){
-  if(draining||!ready())return draining??Promise.resolve();
+  if(draining||!ready()||!queue.length)return draining??Promise.resolve();
   draining=(async()=>{while(ready()&&queue.length){const item=queue.shift();if(now()-item.fecha>120000||seen.has(item.evento))continue;
    for(const [key,time] of seen)if(now()-time>120000)seen.delete(key);
-   if(seen.size>=2048){deactivateReceiver();break;}seen.set(item.evento,item.fecha);
-   await onInbound(item);
-  }})().catch(()=>{deactivateReceiver();}).finally(()=>{draining=null;});
+   if(seen.size>=2048){queue.unshift(item);deactivateReceiver();onOverflow();break;}
+   let result;try{result=await onInbound(item);}catch{}
+   if(!['admitido','duplicado','excluido','humano','sin_respuesta'].includes(result?.estado)){if(now()-item.fecha<=120000)queue.unshift(item);deactivateReceiver();break;}
+   seen.set(item.evento,item.fecha);
+  }})().catch(()=>{deactivateReceiver();}).finally(()=>{draining=null;if(ready()&&queue.length)void drain();});
   return draining;
  }
  const onUpsert=e=>{
   if(closed||!['notify','append'].includes(e?.type)||!Array.isArray(e.messages))return;
-  for(const m of e.messages.slice(0,50)){
-   if(queue.length>=50)break;
+  for(const m of e.messages.slice(0,200)){
+   if(queue.length>=200){onOverflow();break;}
    const item=normalizeCommercialInbound({message:m,scope,expected:assignment.number,now:now()});
-   if(item)queue.push(item);
+   if(item&&!seen.has(item.evento)&&!queue.some(q=>q.evento===item.evento))queue.push(item);
   }
   if(active)void drain();
  };

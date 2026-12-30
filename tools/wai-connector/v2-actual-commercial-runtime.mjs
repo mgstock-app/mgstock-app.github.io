@@ -84,16 +84,23 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
   verified=true;
   if(wa.activateReceiver&&wa.activateReceiver()!==true){verified=false;closed=true;return;}
   if(ctl.pendiente!==true)return; // no empty-queue polling
+  // Burst of up to 5 pending messages in this verified control window, no extra empty poll.
+  for(let attempt=0;attempt<5&&ready()&&fence.canSend(10000);attempt++){
+   if(!await dispatchOne())break;
+  }
+ }
+ async function dispatchOne(){
   const peticion=randomId();
   if(!uuid.test(peticion))return;
   const job=await operation('tomar',{peticion});
+  if(job?.estado==='sin_trabajo')return job.mas===true;
   if(job?.estado!=='reservado'||!uuid.test(job.trabajo_id||'')||!uuid.test(job.reserva||'')||
     !jobs.has(job.tipo)||!validPhone(job.destino)||typeof job.texto!=='string'||!job.texto.length||job.texto.length>2048||(job.media!=null&&(job.tipo!=='publicidad'||!validCommercialMedia(job.media,scope.sucursal))))return;
   if(attempted.has(job.reserva)||attempted.size>=1000){safeNote('reserva_repetida_o_límite');return;}
   attempted.set(job.reserva,{trabajo_id:job.trabajo_id,registered:false,pending:false,delivered:false});
   const ref={trabajo_id:job.trabajo_id,reserva:job.reserva};
   // Only the exact server reservation can be sent, never own number.
-  if(phone(job.destino)===phone(assignment.number)){await operation('resultado',{...ref,estado:'cancelado'});return;}
+  if(phone(job.destino)===phone(assignment.number)){await operation('resultado',{...ref,estado:'cancelado'});return job.mas===true;}
   if(!ready()||!fence.canSend(10000))return; // old reservation remains uncertain; no blind resend
   let result;
   reserved={...ref,destino:phone(job.destino)};
@@ -104,7 +111,8 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
   const recorded=await operation('resultado',{...ref,estado:result?.accepted===true?'enviado':result?.attempted===false?'cancelado':'incierto'});
   const pendingReceipt=attempted.get(job.reserva);
   if(result?.accepted===true&&['registrado','ya_registrado'].includes(recorded?.estado)){pendingReceipt.registered=true;if(pendingReceipt.pending&&!pendingReceipt.delivered){pendingReceipt.delivered=true;await operation('entrega',ref);}} 
-  if(result?.accepted!==true&&result?.attempted!==false){verified=false;closed=true;}
+  if(result?.accepted!==true&&result?.attempted!==false){verified=false;closed=true;return false;}
+  return job.mas===true;
  }
  function tick(){
   if(closed)return Promise.resolve();

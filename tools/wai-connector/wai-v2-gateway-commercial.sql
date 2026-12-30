@@ -3,7 +3,7 @@
 begin;
 create table if not exists gestlok_chat_private.wai_v2_gateway_comercial_control(
  id boolean primary key default true check(id),habilitado boolean not null default false,
- limite_min int not null default 12 check(limite_min between 1 and 60),limite_dia int not null default 6000 check(limite_dia between 1 and 10000)
+ limite_min int not null default 30 check(limite_min between 1 and 60),limite_dia int not null default 6000 check(limite_dia between 1 and 10000)
 );
 insert into gestlok_chat_private.wai_v2_gateway_comercial_control(id) values(true) on conflict do nothing;
 create table if not exists gestlok_chat_private.wai_v2_gateway_comercial_presupuesto(
@@ -46,7 +46,7 @@ begin
  n_dia=case when wai_v2_gateway_comercial_presupuesto.dia=excluded.dia then wai_v2_gateway_comercial_presupuesto.n_dia+1 else 1 end,
  n_min=case when wai_v2_gateway_comercial_presupuesto.minuto=excluded.minuto then wai_v2_gateway_comercial_presupuesto.n_min+1 else 1 end
  where (wai_v2_gateway_comercial_presupuesto.dia<>excluded.dia or wai_v2_gateway_comercial_presupuesto.n_dia<control.limite_dia)
- and(wai_v2_gateway_comercial_presupuesto.minuto<>excluded.minuto or wai_v2_gateway_comercial_presupuesto.n_min<control.limite_min);
+ and(wai_v2_gateway_comercial_presupuesto.minuto<>excluded.minuto or wai_v2_gateway_comercial_presupuesto.n_min<case when v_clase='central' then least(control.limite_min,6) else control.limite_min end);
  get diagnostics n=row_count;return n=1;
 end$$;
 -- Roster version advances only on explicit change or device/local state change.

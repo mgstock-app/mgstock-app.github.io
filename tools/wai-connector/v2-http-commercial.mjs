@@ -48,7 +48,7 @@ export function createCommercialHttpRateGate({now=Date.now,maxKeys=5000}={}){
  const buckets=new Map();
  return (identity,kind)=>{
   const t=now(),key=createHash('sha256').update(kind+'|'+identity).digest('hex');
-  const old=buckets.get(key),min=kind==='control'?3000:0,max=kind==='control'?12:kind==='operacion'?12:4;
+  const old=buckets.get(key),min=kind==='control'?3000:0,max=kind==='control'?6:kind==='operacion'?30:4;
   if(old&&t-old.start<60000&&(old.count>=max||t-old.last<min))return false;
   if(!old&&buckets.size>=maxKeys){for(const [k,v] of buckets)if(t-v.start>=60000)buckets.delete(k);if(buckets.size>=maxKeys)return false;}
   buckets.set(key,{start:old&&t-old.start<60000?old.start:t,count:old&&t-old.start<60000?old.count+1:1,last:t});return true;
@@ -123,9 +123,9 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
    if(!validId(x.trabajo_id)||!validId(x.reserva)||!['enlace_web','pedido','aviso_retira','publicidad','texto','nuevo_chat'].includes(x.tipo)||
     !/^[1-9][0-9]{7,14}$/.test(x.destino||'')||typeof x.texto!=='string'||x.texto.length>2048)return null;
    if(x.media!=null&&(x.tipo!=='publicidad'||!validCommercialMedia(x.media,scope.sucursal)))return null;
-   return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,...(x.media?{media:x.media}:{})};
+   return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,mas:x.mas===true,...(x.media?{media:x.media}:{})};
   }
-  return {estado:x.estado.slice(0,40)};
+  return {estado:x.estado.slice(0,40),...(name==='tomar'?{mas:x.mas===true}:{})};
  }
  return async function handle(req){
   if(req.method!=='POST')return json(405,{error:'método'});
