@@ -14,6 +14,11 @@ const query=params.get('local');
 const openConnection=params.get('vincular')==='1';
 const hostSlug=/^wai-([a-z0-9-]+)\.gestlok\.com\.ar$/.exec(location.hostname)?.[1];
 const slug=hostSlug||direct||query||null;
+// Comercial se publica apagado; las rutas de diagnóstico y ensayo conservan su contrato.
+if(window.GESTLOK_CHAT_CONFIG?.waiComercial===true&&!trialPanel&&!params.has('diagnostico')&&!params.has('vista_visual')&&!params.has('aprobar_qr')&&!['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
+ location.replace('/chat/wai/comercial/'+(valid(slug)?'?local='+encodeURIComponent(slug):''));return;
+}
+
 const node=(tag,attrs={},...children)=>{
  const e=document.createElement(tag);
  for(const [k,v] of Object.entries(attrs)){if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k==='text')e.textContent=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?'':String(v));}

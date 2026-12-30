@@ -1,0 +1,45 @@
+name: WAI v2 contrato comercial aislado (sin producción)
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/v2-*.mjs'
+      - 'tools/wai-connector/wai-v2-*.sql'
+      - 'tools/wai-connector/wai-v2-*.test.mjs'
+      - 'tools/wai-connector/wai-v2-postgres-concurrency.sh'
+      - 'public/chat/wai/comercial/**'
+      - '.github/workflows/wai-v2-commercial-qa-linux.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: wai_fixture
+          POSTGRES_PASSWORD: fixture-only-not-a-real-password
+          POSTGRES_DB: wai_fixture
+        options: >-
+          --health-cmd=pg_isready
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Dependencias de pruebas aisladas
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/wai-v2-qa"
+          cp tools/wai-connector/v2-lab-package.json "$RUNNER_TEMP/wai-v2-qa/package.json"
+          cp tools/wai-connector/v2-lab-package-lock.json "$RUNNER_TEMP/wai-v2-qa/package-lock.json"
+          (cd "$RUNNER_TEMP/wai-v2-qa" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          ln -s "$RUNNER_TEMP/wai-v2-qa/node_modules" tools/wai-connector/node_modules
+      - name: Pruebas aisladas del nuevo motor y panel
+        run: node --test tools/wai-connector/v2-*.test.mjs tools/wai-connector/wai-v2-*.test.mjs public/chat/wai/comercial/comercial.test.mjs
+      - name: Concurrencia PostgreSQL 17 sin conexión a Supabase
+        env:
+          WAI_QA_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash tools/wai-connector/wai-v2-postgres-concurrency.sh
