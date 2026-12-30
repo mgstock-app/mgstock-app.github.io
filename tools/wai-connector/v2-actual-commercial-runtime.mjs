@@ -161,7 +161,10 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
   if(role!=='central'||!['reconcile','assignments','stop'].every(k=>typeof dynamicRegistry?.[k]==='function'))throw Error('Registro central inválido');
   assignments=dynamicRegistry.assignments();
  }
- let registryUpdating=false,pendingRegistry=null,lastRegistryControl=-Infinity,centralDriver=null,centralBusy=null;
+ let registryUpdating=false,pendingRegistry=null,lastRegistryControl=-Infinity,lastControlEnd=-Infinity,centralDriver=null,centralBusy=null;
+ // The gateway enforces a 3 s minimum. Keep a 4 s local gap, including
+ // roster-to-first-lease, and let bounded releases expire rather than burst.
+ const controlDue=()=>mono()-lastControlEnd>=4000;
  let appliedAssignments=new Map((assignments??[]).map(a=>[a.sucursal,a]));
  const lifecycleFor=a=>{
   if(deviceLifecycleFactory===null)return null;
@@ -196,7 +199,7 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
   finally{externalSignal?.removeEventListener('abort',abort);}
  }
  async function authorityControl(requests,signal){
-  const reply=await authority.control(requests,{signal,...(registryViaControl===true?{registryVersion:dynamicRegistry.registryVersion()}: {})});
+  let reply;try{reply=await authority.control(requests,{signal,...(registryViaControl===true?{registryVersion:dynamicRegistry.registryVersion()}: {})});}finally{lastControlEnd=mono();}
   if(registryViaControl!==true)return reply;
   lastRegistryControl=mono();
   if(!reply||!(reply.controles instanceof Map)||!reply.registro)return null;
@@ -229,6 +232,11 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
    selected.push(r);
   }
   if(!selected.length)return result; // persisted OFF: zero network requests
+  if(!controlDue()){
+   // Release within the same batch is optional; the lease expires on authority.
+   // Never risk a 429 or reopen a locally closed socket.
+   for(const r of selected)result.set(r.sucursal,disabled(r));return result;
+  }
   // All per-line pings are local WA probes. Only ONE authority call per active batch.
   const prepared=await Promise.all(selected.map(async r=>{
    if(r.accion!=='renovar')return r;
@@ -240,15 +248,18 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
   let response;
   try{response=await call('control',signal=>authorityControl(prepared,signal));}
   catch(error){
-   if(lifecycles.size)await Promise.allSettled(selected.map(r=>lifecycles.get(r.sucursal)?.deny()));
+   // Network failure is not a signed device retirement. Retain the installation,
+   // stop this execution and verify again on a future explicit start.
+   halted=true;void supervisor.stop({release:false});
    throw error;
   }
   if(response===null){
-   if(lifecycles.size)await Promise.allSettled([...lifecycles.values()].map(l=>l.deny()));
    halted=true;void supervisor.stop({release:false});return new Map();
   }
   if(!(response instanceof Map)){
-   if(lifecycles.size)await Promise.allSettled(selected.map(r=>lifecycles.get(r.sucursal)?.deny()));
+   // Network failure is not a signed device retirement. Retain the installation,
+   // stop this execution and verify again on a future explicit start.
+   halted=true;void supervisor.stop({release:false});
    throw Error('Respuesta de lote inválida');
   }
   for(const r of selected){
@@ -261,7 +272,7 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
      const outcome=await lc.apply(answer.retiro);
      if(outcome?.estado==='rechazado'||lc.canStart())await lc.deny();
      report({sucursal:r.sucursal,stage:'retiro_'+(outcome?.estado??'pendiente')});
-    }else await lc.deny();
+    } // A paused shop or absent lease does not revoke the installed device.
     result.set(r.sucursal,disabled(r));
     if(room)room.setControl(null);
     continue;
@@ -301,7 +312,8 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
   }finally{registryUpdating=false;}
  }
  async function centralTick(){
-  if(!within()||supervisor.stopped())return;
+  if(!within()||supervisor.stopped()||!supervisor.watchdog())return;
+  if(!controlDue())return; // roster was just fetched; no premature lease request
   await supervisor.tick();
   if(!within()||supervisor.stopped())return;
   // If no store has due control, ask only the compact registry once per idle interval.
