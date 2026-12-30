@@ -1,4 +1,4 @@
-import test from'node:test';import assert from'node:assert/strict';import{mkdtemp,readFile,rm,lstat}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';import{prepareCommercialCentral,prepareCommercialPc,createVersionedWaSocket,recoverCentralControl}from'./v2-commercial-cli.mjs';import{validateCommercialConfig}from'./v2-runtime-commercial.mjs';import{generateKeyPairSync,createHash}from'node:crypto';
+import test from'node:test';import assert from'node:assert/strict';import{mkdtemp,readFile,rm,lstat}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';import{prepareCommercialCentral,prepareCommercialPc,createVersionedWaSocket,recoverCentralControl,loadCommercialWaLibrary,privateMotorConsole}from'./v2-commercial-cli.mjs';import{validateCommercialConfig}from'./v2-runtime-commercial.mjs';import{generateKeyPairSync,createHash}from'node:crypto';
 test('central preparation is local, stable public hash, secret not returned or replaced; only pinned release configuration accepted',async()=>{const dir=await mkdtemp(join(tmpdir(),'wai-commercial-'));try{const a=await prepareCommercialCentral(dir),b=await prepareCommercialCentral(dir);assert.deepEqual(a,b);assert.equal(a.centralToken,undefined);const s=JSON.parse(await readFile(join(dir,'central.private.json'),'utf8'));assert.equal(createHash('sha256').update(s.centralToken).digest('hex'),a.hash);if(process.platform!=='win32')assert.equal((await lstat(join(dir,'central.private.json'))).mode&0o077,0);const {publicKey}=generateKeyPairSync('ed25519'),pinnedKeyHash=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex');const now=Date.now(),c={version:2,authorized:true,role:'central',base:'https://vgsepaaewbctjsjcpeta.supabase.co/functions/v1/gestlok-wai-v2/',central:a.central,centralToken:s.centralToken,centralTicket:'only-internal-test',deadline:now+1000,publicKey:publicKey.export({type:'spki',format:'pem'}).toString()};assert.equal(validateCommercialConfig(c,{now,pinnedKeyHash}).central,a.central);assert.throws(()=>validateCommercialConfig(c,{now,pinnedKeyHash:'b'.repeat(64)}));assert.throws(()=>validateCommercialConfig({...c,authorized:false},{now,pinnedKeyHash}));assert.throws(()=>validateCommercialConfig({...c,base:'https://evil.example.com/'},{now,pinnedKeyHash}));}finally{await rm(dir,{recursive:true,force:true})}});
 
 test('separate PC preparation never returns secret and is idempotent',async()=>{const d=await mkdtemp(join(tmpdir(),'wai-pc-commercial-'));try{const a=await prepareCommercialPc(d),b=await prepareCommercialPc(d);assert.deepEqual(a,b);assert.equal(a.token,undefined);const state=JSON.parse(await readFile(join(d,'pc.private.json'),'utf8'));assert.equal(createHash('sha256').update(state.token).digest('hex'),a.hash);assert.equal(state.equipo,a.equipo);}finally{await rm(d,{recursive:true,force:true})}});
@@ -31,4 +31,21 @@ test('explicit central recovery checks exact server ticket and local paired iden
   await assert.rejects(recoverCentralControl({root,config,sucursal:a.sucursal,equipo:a.equipo,deps,fetchFn}));assert.equal((await store.load()).estado,'apagado');
   revocada=false;assert.equal(await recoverCentralControl({root,config,sucursal:a.sucursal,equipo:a.equipo,deps,fetchFn}),true);assert.equal((await store.load()).estado,'activo');assert.equal(calls,2);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('native library selection is explicit and fails closed without capability, stable release unchanged',async()=>{
+ const fn=()=>{},base={default:fn,initAuthCreds:fn,fetchLatestWaWebVersion:fn,Browsers:{appropriate:fn},BufferJSON:{},proto:{}};
+ const calls=[],loader=async n=>{calls.push(n);return n==='baileys'?{...base,getInteractiveResponse:fn}:base};
+ assert.equal((await loadCommercialWaLibrary({},loader)).nativeReply,null);
+ assert.equal((await loadCommercialWaLibrary({nativeButtons:true},loader)).nativeReply,fn);
+ assert.deepEqual(calls,['@whiskeysockets/baileys','baileys']);
+ await assert.rejects(()=>loadCommercialWaLibrary({nativeButtons:true},async()=>base));
+});
+
+test('private motor console suppresses dependency session objects and retains controlled status',()=>{
+ const seen=[],fake={log:(...x)=>seen.push(x),error:(...x)=>seen.push(x),warn:(...x)=>seen.push(x)};
+ const {status,failure}=privateMotorConsole(fake);
+ fake.log('Closing session',{privateKey:'synthetic fixture'});fake.warn({secret:'fixture'});fake.error('raw dependency error');
+ status('[WAI]','motor_cerrado');failure('No se inició');
+ assert.deepEqual(seen,[['[WAI]','motor_cerrado'],['No se inició']]);
 });

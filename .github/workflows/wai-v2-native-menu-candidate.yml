@@ -1,0 +1,31 @@
+name: WAI botones nativos candidato (laboratorio)
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/v2-native-menu-candidate*'
+      - 'tools/wai-connector/PREPARAR-WAI-V2-LAB-BOTONES.sh'
+      - 'tools/wai-connector/v2-auth-standalone.mjs'
+      - '.github/workflows/wai-v2-native-menu-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Contratos deterministas
+        run: node --test tools/wai-connector/v2-native-menu-candidate.test.mjs
+      - name: Dependencia candidata aislada (sin secretos, sin WA ni Supabase)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/wai-native-candidate"
+          npm install --prefix "$RUNNER_TEMP/wai-native-candidate" --no-audit --no-fund baileys@7.3.1 @whiskeysockets/baileys@7.0.0-rc14
+          WAI_NATIVE_CANDIDATE_ROOT="$RUNNER_TEMP/wai-native-candidate" node tools/wai-connector/v2-native-menu-candidate-library-qa.mjs

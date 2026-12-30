@@ -59,6 +59,9 @@ export async function localEncryptedAuth({directory,context,deps,onFailure=()=>{
   state={creds:saved?.creds??deps.initAuthCreds(),keys:{
    get:async(type,ids)=>{await tail;if(failed||closed)throw Error('Sesión local cerrada');
     return Object.fromEntries(ids.map(id=>{let v=records.get(index(type,id));if(type==='app-state-sync-key'&&v)v=deps.proto.Message.AppStateSyncKeyData.fromObject(v);return [id,v];}));},
+   // Candidate 7.3 key-store enumeration, local only; no records or creds leave device.
+   listIds:async function*(type){await tail;if(failed||closed)throw Error('Sesión local cerrada');for(const k of records.keys()){const [t,id]=JSON.parse(k);if(t===type)yield id;}},
+   list:async function*(type){await tail;if(failed||closed)throw Error('Sesión local cerrada');for(const [k,value] of records){const [t,id]=JSON.parse(k);if(t===type)yield [id,type==='app-state-sync-key'&&value?deps.proto.Message.AppStateSyncKeyData.fromObject(value):value];}},
    set:data=>serialize(()=>{for(const [type,items] of Object.entries(data))for(const [id,value] of Object.entries(items)){const k=index(type,id);if(value==null)records.delete(k);else records.set(k,value);}})
   }};
   // Persist the fresh credentials before opening any socket.
