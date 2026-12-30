@@ -51,6 +51,11 @@ test('native WhatsApp text menu uses scoped cached live catalog, no links, dedup
  const noSend=await val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[10],JSON.stringify({peticion:id(86)})]);
  assert.equal(noSend.estado,'sin_trabajo');assert.equal(await val(`select estado v from ${S}.wai_v2_comercial_trabajos where sucursal_id=$1 and evento=$2`,[id(10),hash('9')]),'cancelado');
  const nativeClaim=await val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[10],JSON.stringify({peticion:id(87)})]);assert.equal(nativeClaim.estado,'reservado');assert.equal(nativeClaim.interaccion.consulta,'carta');
+ const manualMenu=(n,k,confirm)=>val(`select public.gestlok_chat_wai_v2_enviar_menu($1,$2,$3,$4) v`,[id(n),k,hash('b'),confirm]);
+ assert.equal(await manualMenu(20,customer,true),null);assert.equal(await manualMenu(10,customer,false),null);
+ assert.deepEqual(await manualMenu(10,customer,true),{ok:true,duplicado:false});assert.deepEqual(await manualMenu(10,customer,true),{ok:true,duplicado:true});
+ assert.equal((await rec(10,'c',customer,'Empanadas')).tipo,'texto');
+ assert.equal(await val(`select count(*)::int v from ${S}.wai_v2_comercial_trabajos where sucursal_id=$1 and evento=$2 and menu_consulta='inicio'`,[id(10),hash('b')]),1);
  await q(`insert into ${S}.fixture_carta select $1,'Grande',1,g,repeat('x',90)||g,100,true,null,false,true from generate_series(1,190) g`,[id(10)]);
  await q(`delete from ${S}.wai_v2_menu_whatsapp_cache where sucursal_id=$1`,[id(10)]);
  assert((await get(10,'categoria grande')).texto.length<=2048);
