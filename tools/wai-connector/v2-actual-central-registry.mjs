@@ -9,7 +9,7 @@ const validAssignment=a=>a&&['sucursal','linea','equipo','instancia'].every(k=>v
 function project(a){return {sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia,number:a.number,revision:a.revision};}
 export function createActualCentralRegistry({central,enabled=false,maxStores=30}={}){
  if(!validId(central)||!Number.isSafeInteger(maxStores)||maxStores<1||maxStores>30)throw Error('Central inválida');
- let active=enabled===true,version=-1,assignments=new Map();
+ let active=enabled===true,version=-1,assignments=new Map(),pairings=new Map();
  const offResult=()=>({estado:'apagado',add:[],remove:[],retain:[]});
  function reconcile(snapshot){
   if(!active)return offResult();
@@ -27,12 +27,13 @@ export function createActualCentralRegistry({central,enabled=false,maxStores=30}
   if(snapshot.version===version){if(next.size!==assignments.size||[...next].some(([s,a])=>!assignments.has(s)||!unchanged(assignments.get(s),a)))return null;return {estado:'sin_cambios',add:[],remove:[],retain:[...assignments.values()].map(project)};}
   for(const [s,old] of assignments){const n=next.get(s);if(!n||!unchanged(old,n))remove.push(project(old));}
   for(const [s,n] of next){const old=assignments.get(s);if(!old||!unchanged(old,n))add.push(project(n));else retain.push(project(n));}
+  pairings=new Map(snapshot.locales.filter(a=>a.pareo&&!a.revocada&&validId(a.pareo.orden)&&Number.isSafeInteger(a.pareo.vence_ms)&&['sucursal','equipo','linea','instancia'].every(k=>validId(a[k]))).map(a=>[a.sucursal,{sucursal:a.sucursal,equipo:a.equipo,linea:a.linea,instancia:a.instancia,number:a.number,orden:a.pareo.orden,vence_ms:a.pareo.vence_ms}]));
   version=snapshot.version;assignments=next;
   return {estado:'actualizado',version,add,remove,retain};
  }
  function stop(){
   const remove=[...assignments.values()].map(project);
-  active=false;assignments.clear();return {...offResult(),remove};
+  active=false;assignments.clear();pairings.clear();return {...offResult(),remove};
  }
- return {reconcile,stop,active:()=>active,registryVersion:()=>version,assignments:()=>[...assignments.values()].map(project)};
+ return {reconcile,stop,active:()=>active,registryVersion:()=>version,assignments:()=>[...assignments.values()].map(project),pairings:()=>[...pairings.values()].map(x=>({...x}))};
 }

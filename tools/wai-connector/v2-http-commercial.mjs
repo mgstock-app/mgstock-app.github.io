@@ -54,11 +54,14 @@ export function createCommercialHttpRateGate({now=Date.now,maxKeys=5000}={}){
 }
 // Ticket is issued only by an authorized enrollment route, never by this public handler.
 // Machine token alone cannot reach the database; HMAC binds its digest and exact identity.
-export function issueCommercialTicket({key,kind,scope,raw,expires,now=Date.now()}={}){
- if(!TOKEN.test(key||'')||!TOKEN.test(raw||'')||!['central','equipo'].includes(kind)||!Number.isSafeInteger(expires)||expires<=now||expires-now>86400000||
+export function issueCommercialTicketFromHash({key,kind,scope,hash,expires,now=Date.now()}={}){
+ if(!TOKEN.test(key||'')||!TOKEN.test(hash||'')||!['central','equipo'].includes(kind)||!Number.isSafeInteger(expires)||expires<=now||expires-now>86400000||
  (kind==='central'?!validId(scope?.central):!validId(scope?.sucursal)||!validId(scope?.equipo)))throw Error('Ticket inválido');
- const p={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),h:createHash('sha256').update(raw).digest('hex'),expires};
+ const p={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),h:hash,expires};
  const enc=Buffer.from(JSON.stringify(p)).toString('base64url');return enc+'.'+createHmac('sha256',Buffer.from(key,'hex')).update(enc).digest('base64url');
+}
+export function issueCommercialTicket({key,kind,scope,raw,expires,now=Date.now()}={}){
+ if(!TOKEN.test(raw||''))throw Error('Ticket inválido');return issueCommercialTicketFromHash({key,kind,scope,hash:createHash('sha256').update(raw).digest('hex'),expires,now});
 }
 export function verifyCommercialTicket(ticket,{key,raw,kind,scope,now=Date.now()}={}){
  if(typeof ticket!=='string'||ticket.length>800||!TOKEN.test(key||'')||!TOKEN.test(raw||''))return false;
@@ -102,7 +105,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
    if(!scoped.every(k=>validId(a?.[k]))||typeof a.autorizada!=='boolean'||typeof a.revocada!=='boolean'||
     !/^[1-9][0-9]{7,14}$/.test(a.number||'')||!Number.isSafeInteger(a.revision))return null;
    rows.push({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia,number:a.number,
-    autorizada:a.autorizada,revocada:a.revocada,revision:a.revision});
+    autorizada:a.autorizada,revocada:a.revocada,revision:a.revision,...(a.pareo&&validId(a.pareo.orden)&&Number.isSafeInteger(a.pareo.vence_ms)&&a.pareo.vence_ms>now()?{pareo:{orden:a.pareo.orden,vence_ms:a.pareo.vence_ms}}:{})});
   }
   return {central,version:x.version,locales:rows};
  }
@@ -146,6 +149,17 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     if(!rateGate(secret,'operacion'))return json(429,{error:'límite'});
     const out=sanitizeOp(body.name,await db.operation(body.scope,secret,body.name,body.data));
     return out?json(200,out):json(403,{error:'cerrado'});
+   }
+   if(path==='/parear'){
+    if(typeof db.pair!=='function'||!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||!['solicitar','publicar','confirmar','cancelar'].includes(body.accion)||!validId(body.orden))return json(400,{error:'solicitud_inválida'});
+    if(body.accion==='publicar'?(typeof body.sobre!=='object'||!body.sobre||Object.keys(body.sobre).length!==3||!/^[A-Za-z0-9_-]{342,344}$/.test(body.sobre.clave||'')||!/^[A-Za-z0-9_-]{16}$/.test(body.sobre.iv||'')||!/^[A-Za-z0-9_-]{24,3500}$/.test(body.sobre.cifrado||'')):body.sobre!=null)return json(400,{error:'solicitud_inválida'});
+    if(body.accion==='confirmar'?!/^[1-9][0-9]{7,14}$/.test(body.numero||''):body.numero!=null)return json(400,{error:'solicitud_inválida'});
+    if(await preauthorizeMachine(secret,'equipo',body.scope)!==true)return json(403,{error:'cerrado'});
+    if(!rateGate(secret,'parear'))return json(429,{error:'límite'});
+    const x=await db.pair(body.scope,secret,body.accion,body.orden,body.numero??null,body.sobre??null);
+    if(x?.estado==='autorizado'&&validId(x.orden)&&x.orden===body.orden&&Number.isSafeInteger(x.vence_ms)&&/^[1-9][0-9]{7,14}$/.test(x.numero||'')&&x.clave_publica?.kty==='RSA'&&x.clave_publica.e==='AQAB'&&/^[A-Za-z0-9_-]{342,344}$/.test(x.clave_publica.n||''))return json(200,{estado:x.estado,orden:x.orden,vence_ms:x.vence_ms,numero:x.numero,clave_publica:{kty:'RSA',e:'AQAB',n:x.clave_publica.n}});
+    if(['qr','confirmado','cancelado'].includes(x?.estado))return json(200,{estado:x.estado});
+    return json(403,{error:'cerrado'});
    }
    if(path==='/retiro/confirmar'){
     if(!TOKEN.test(secret)||!['sucursal','equipo','orden'].every(k=>validId(body[k]))||!Number.isSafeInteger(body.secuencia)||body.secuencia<1||
