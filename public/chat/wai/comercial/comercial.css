@@ -31,3 +31,13 @@
 @media(max-width:680px){.wc-page:has(.wc-grid){display:flex;flex-direction:column}.wc-page:has(.wc-grid) .wc-head{padding:10px 12px}.wc-local-bar{padding:9px 12px}.wc-page:has(.wc-grid) .wc-grid{display:block;flex:1;min-height:0}.wc-grid>.wc-card{height:100%}.wc-grid.has-thread>.wc-card:first-child,.wc-grid:not(.has-thread)>.wc-card:last-child{display:none}.wc-grid.has-thread .wc-detail,.wc-grid:not(.has-thread) .wc-inbox{display:flex}.wc-back-mobile{display:block;align-self:flex-start;margin:8px}.wc-thread{padding:10px 12px}.wc-detail>.wc-row{padding:8px;overflow:auto;flex-wrap:nowrap}.wc-compose{padding:8px}.wc-chat-avatar{width:36px;height:36px}}
 
 @media(min-width:681px){.wc-page:has(.wc-grid)>.wc-head{grid-row:1}.wc-page:has(.wc-grid)>.wc-note{grid-row:2}.wc-page:has(.wc-grid)>.wc-local-bar{grid-row:3}.wc-page:has(.wc-grid)>.wc-grid{grid-row:4}}
+
+.wc-tools-dialog{width:min(94vw,780px);max-height:90dvh;overflow:auto}.wc-tools-slot{padding-top:10px}.wc-tools-slot label{display:grid;gap:6px;margin:12px 0}.wc-tool-section{padding:10px 0;border-bottom:1px solid var(--line)}.wc-tool-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}.wc-tool-item>span{overflow-wrap:anywhere}.wc-tool-item>.wc-btn{flex:none}.wc-tools-dialog .wc-row h2{flex:1;margin:0}
+
+/* The operator now uses the original shell classes from wai.css, not the replacement layout. */
+.wai-commercial-shell .wai-visual-actions{background:#fff;border-top:1px solid #dce7ee;display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px}
+.wai-commercial-shell .wai-visual-actions .btn{font-size:13px}
+.wai-commercial-shell .inbox-head .search{margin-top:12px}
+.wai-commercial-shell .wai-v2-empty-list{padding:12px 16px}
+.wai-commercial-shell .notice .hint{margin:0}
+@media(max-width:680px){.wai-commercial-shell .topbar{flex-wrap:wrap}.wai-commercial-shell .top-actions{flex-wrap:wrap;flex:1 1 100%;gap:6px}.wai-commercial-shell .toolbar-btn{font-size:12px;min-height:38px;padding:7px 9px}.wai-commercial-shell .wai-visual-actions{padding:8px;flex-wrap:nowrap;overflow-x:auto}.wai-commercial-shell .wai-visual-actions .btn{flex:none}}

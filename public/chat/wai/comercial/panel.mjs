@@ -42,5 +42,5 @@ export function createCommercialPanel({sucursal,rpc,onUpdate=()=>{},onError=()=>
    if(result?.ok!==true)throw Error();onUpdate({accion,clave,ok:true});return true;
   }catch{onError('No se confirmó la acción. No se reenviará automáticamente.');return false;}finally{mutating=false;}
  }
- return{start,stop,visibilityChanged,refresh:()=>refresh({manual:true}),openContact,closeContact,action};
+ return{start,stop,visibilityChanged,refresh:()=>!active&&!stopped&&enabled?start():refresh({manual:true}),openContact,closeContact,action};
 }
