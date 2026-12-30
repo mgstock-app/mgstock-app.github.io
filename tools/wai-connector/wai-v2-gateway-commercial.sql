@@ -11,7 +11,7 @@ create table if not exists gestlok_chat_private.wai_v2_gateway_comercial_presupu
  primary key(clase,identidad)
 );
 create table if not exists gestlok_chat_private.wai_v2_comercial_central_locales(
- central_id uuid not null references gestlok_chat_private.wai_v2_centrales(central_id),sucursal_id uuid not null,equipo_id uuid not null,instancia uuid not null,linea_id uuid not null,habilitada boolean not null default false,
+ central_id uuid not null references gestlok_chat_private.wai_v2_centrales(central_id),sucursal_id uuid not null,equipo_id uuid not null,instancia uuid not null,linea_id uuid not null,habilitada boolean not null default false,revision bigint not null default 1 check(revision>0),
  primary key(central_id,sucursal_id),unique(sucursal_id),foreign key(sucursal_id,equipo_id) references gestlok_chat_private.wai_v2_relevo_equipos(sucursal_id,equipo_id)
 );
 alter table gestlok_chat_private.wai_v2_gateway_comercial_control enable row level security;
@@ -73,7 +73,7 @@ begin
  -- Include a bounded full roster on change; adapter may use its marker; no tester.
  if p_version=v then reg:=jsonb_build_object('central',p_central,'version',v,'sin_cambios',true);
  else select jsonb_build_object('central',p_central,'version',v,'locales',coalesce(jsonb_agg(to_jsonb(t) order by t.sucursal),'[]'::jsonb)) into reg from(
-  select l.sucursal_id sucursal,l.equipo_id equipo,l.instancia,l.linea_id linea,b.numero_clave number,
+  select l.sucursal_id sucursal,l.equipo_id equipo,l.instancia,l.linea_id linea,b.numero_clave number,l.revision,
   (l.habilitada and e.autorizado and e.preparado and b.activo and b.hasta>now()) autorizada,not e.autorizado revocada
   from gestlok_chat_private.wai_v2_comercial_central_locales l join gestlok_chat_private.wai_v2_relevo_equipos e on e.sucursal_id=l.sucursal_id and e.equipo_id=l.equipo_id join gestlok_chat_private.wai_v2_comercial_locales b on b.sucursal_id=l.sucursal_id and b.linea_id=l.linea_id where l.central_id=p_central order by l.sucursal_id limit 30)t;end if;
  for q in select value from jsonb_array_elements(p_solicitudes) loop
