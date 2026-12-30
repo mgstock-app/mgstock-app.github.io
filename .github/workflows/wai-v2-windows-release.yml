@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/wai-connector/v2-commercial-release.json'
       - 'tools/wai-connector/v2-commercial-cli.mjs'
+      - 'tools/wai-connector/v2-pairing-commercial.mjs'
 permissions:
   contents: read
 concurrency:
@@ -108,9 +109,9 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum -c SHA256SUMS.txt
-          tag=wai-v2-comercial-20261230-qr405
+          tag=wai-v2-comercial-20261230-qr515
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Ya existe una publicación con esta versión. No se reemplaza."
             exit 1
           fi
-          gh release create "$tag" GESTLOK-WAI-V2-COMERCIAL.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GESTLOK WAI V2 Comercial - QR 405" --notes "Instalación preparada, sin iniciar WhatsApp ni consultas automáticas. Requiere autorización, equipo asignado y vinculación individual. No contiene datos de clientes ni claves privadas. El servicio permanece apagado hasta verificación. Verificar SHA256SUMS.txt."
+          gh release create "$tag" GESTLOK-WAI-V2-COMERCIAL.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GESTLOK WAI V2 Comercial - QR 515" --notes "Instalación preparada, sin iniciar WhatsApp ni consultas automáticas. Requiere autorización, equipo asignado y vinculación individual. No contiene datos de clientes ni claves privadas. El servicio permanece apagado hasta verificación. Verificar SHA256SUMS.txt."
