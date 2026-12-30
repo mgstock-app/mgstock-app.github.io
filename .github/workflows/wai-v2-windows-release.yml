@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'tools/wai-connector/v2-commercial-release.json'
+      - 'tools/wai-connector/windows/v2-commercial-build.mjs'
+      - 'tools/wai-connector/v2-native-package*.json'
+      - '.github/workflows/wai-v2-windows-release.yml'
       - 'tools/wai-connector/v2-commercial-cli.mjs'
       - 'tools/wai-connector/v2-pairing-commercial.mjs'
       - 'tools/wai-connector/v2-actual-commercial-runtime.mjs'
@@ -23,7 +26,7 @@ jobs:
           node-version: '24'
           architecture: x64
       - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
-      - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload
+      - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload --native
       - name: Dependencias aisladas fijadas
         working-directory: windows-v2-commercial-payload
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -60,6 +63,12 @@ jobs:
           $release=Get-Content (Join-Path $app 'v2-commercial-release.json') -Raw | ConvertFrom-Json
           if($release.ready -ne $true -or $release.controllerKeySha256 -ne 'd60583ab6fb71bf96464a9110c5fea8992f4596630321f679f3406211e5f49f8') {throw 'Identidad comercial no coincide'}
           if($release.endpoint -ne 'https://vgsepaaewbctjsjcpeta.supabase.co/functions/v1/gestlok-wai-v2/') {throw 'Destino no autorizado'}
+          if($release.nativeButtons -ne $true){throw 'Paquete nativo no preparado'}
+          Push-Location $app
+          try {
+            & $node --input-type=module -e 'import{readFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";import{nativeMenuContent}from"./v2-native-menu-candidate.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));const {lib,nativeReply}=await loadCommercialWaLibrary(manifest);if(typeof nativeReply!=="function")throw Error("Sin compatibilidad nativa");const m=await lib.generateWAMessageContent(nativeMenuContent({tipo:"texto",texto:"Menú de prueba",consulta:"inicio",capable:true}),{upload:()=>{throw Error("No media")}});if((m.interactiveMessage??m.viewOnceMessage?.message?.interactiveMessage)?.nativeFlowMessage?.buttons?.length!==4)throw Error("Botones no verifican");'
+            if($LASTEXITCODE -ne 0){throw 'Botones instalados incompatibles'}
+          } finally { Pop-Location }
           & $node (Join-Path $app 'v2-commercial-cli.mjs') --preparar-pc
           if($LASTEXITCODE -ne 0){throw 'No se preparó PC local'}
           if(-not (Test-Path (Join-Path $state 'pc.private.json'))){throw 'Falta estado local PC'}
@@ -110,9 +119,9 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum -c SHA256SUMS.txt
-          tag=wai-v2-comercial-20261230-control429
+          tag="wai-v2-comercial-native-${GITHUB_SHA:0:12}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Ya existe una publicación con esta versión. No se reemplaza."
             exit 1
           fi
-          gh release create "$tag" GESTLOK-WAI-V2-COMERCIAL.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GESTLOK WAI V2 Comercial - Control 429" --notes "Instalación preparada, sin iniciar WhatsApp ni consultas automáticas. Requiere autorización, equipo asignado y vinculación individual. No contiene datos de clientes ni claves privadas. El servicio permanece apagado hasta verificación. Verificar SHA256SUMS.txt."
+          gh release create "$tag" GESTLOK-WAI-V2-COMERCIAL.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GESTLOK WAI V2 Comercial - Botones nativos" --notes "Instalación preparada, sin iniciar WhatsApp ni consultas automáticas. Requiere autorización, equipo asignado y vinculación individual. No contiene datos de clientes ni claves privadas. El servicio permanece apagado hasta verificación. Verificar SHA256SUMS.txt."
