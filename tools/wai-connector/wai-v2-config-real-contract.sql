@@ -1,0 +1,47 @@
+-- DRAFT: use real existing WAI configuration, without copying it or activating a motor.
+-- Private only. Caller must establish fenced inbound or authenticated manager action.
+begin;
+create or replace function gestlok_chat_private.wai_v2_config_real(p_sucursal uuid,p_tipo text)
+returns jsonb language plpgsql stable set search_path='' as $$
+declare s_slug text; u text; plantilla text; texto text; ad record; activo boolean;
+begin
+ if p_tipo not in ('pedido','enlace_web','aviso_retira','publicidad') then return null;end if;
+ -- Scope is checked before touching WAI configuration; no global listings, no catalog reads.
+ if gestlok_chat_private.wai_v2_comercial_epoca() is null then return null;end if;
+ select s.slug into s_slug from gestlok_chat_private.sucursales s
+ join gestlok_chat_private.wai_v2_comercial_locales l on l.sucursal_id=s.id
+ where s.id=p_sucursal and s.activa and l.activo and l.hasta>now();
+ if not found then return null;end if;
+ if p_tipo in ('pedido','enlace_web') then
+  -- Existing bot toggle; no legacy agent or queue routines are invoked.
+  select c.agente_activo into activo from gestlok_chat_private.wai_atencion_config c where c.sucursal_id=p_sucursal;
+  if activo is distinct from true then return null;end if;
+  if p_tipo='pedido' then
+   select e.url into u from gestlok_chat_private.wai_enlaces_pedidos e where e.sucursal_id=p_sucursal;
+   if u is null or length(u)>900 or u!~*'^https://[^/@[:space:]?#]+([/?#][^[:space:]]*)?$' or position(chr(92) in u)>0 then return null;end if;
+   plantilla:=gestlok_chat_private.wai_pedido_texto_efectivo(p_sucursal);
+   if plantilla is null or length(btrim(plantilla)) not between 1 and 850 or length(plantilla)-length(replace(plantilla,'{{enlace}}',''))<>length('{{enlace}}') or plantilla~*'https?://' then return null;end if;
+   texto:=replace(plantilla,'{{enlace}}',u);
+  else
+   if s_slug is null or s_slug!~'^[a-z0-9]+(-[a-z0-9]+)*$' then return null;end if;
+   u:='https://gestlok.com.ar/chat/?s='||s_slug;
+   texto:='¡Hola!  Para consultar nuestra carta, promociones y realizar tu pedido, ingresá a:'||chr(10)||u||chr(10)||chr(10)||'Si necesitás atención de una persona, escribinos por acá.';
+  end if;
+ else
+  -- No authenticated manager means no manual message. Use real branch role.
+  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('gestionar','configurar') then return null;end if;
+  if p_tipo='aviso_retira' then texto:=public.gestlok_chat_wai_aviso_retira(p_sucursal);
+  else
+   select c.texto,c.imagen_url,c.modo,c.version into ad from gestlok_chat_private.wai_publicidad_config c where c.sucursal_id=p_sucursal;
+   -- Until media transport is qualified, fail closed rather than silently drop an image.
+   if not found or ad.modo not in ('publicidad','ambos') or coalesce(ad.imagen_url,'')<>'' then return null;end if;
+   texto:=ad.texto;
+   if length(btrim(coalesce(texto,''))) not between 1 and 2048 then return null;end if;
+   return jsonb_build_object('texto',texto,'version',ad.version);
+  end if;
+ end if;
+ if length(btrim(coalesce(texto,''))) not between 1 and 2048 then return null;end if;
+ return jsonb_build_object('texto',texto);
+end$$;
+revoke all on function gestlok_chat_private.wai_v2_config_real(uuid,text) from public,anon,authenticated;
+commit;

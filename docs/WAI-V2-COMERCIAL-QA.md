@@ -66,3 +66,8 @@ Referencias de seguridad de funciones y permisos: [Supabase Database Functions](
 
 ### 30/12: pedidos escritos y control de repeticiones
 - QA aislado de texto: pedidos con cantidades y alimentos, con/sin saludo, respuesta directa de su local. Consultas de precio y reclamos no se confunden con pedidos; atención humana prevalece. 30 segundos de silencio ante fragmentos sucesivos y sin bienvenida duplicada tras responder un pedido. 57/57 pruebas del conjunto aislado aprobadas, sin publicar ni tocar Supabase. La preparación física del laboratorio permanece fijada al commit anterior para evitar cambiar un instalador ya entregado.
+
+
+### 30/12: integración de ajustes reales y retiro del antiguo respaldo
+- Nuevo lector privado de configuración existente por sucursal. No copia enlaces ni plantillas; valida gate, local activo, bot habilitado, URL, permisos reales del gerente, aviso retira y publicidad textual. No consulta catálogos ni colas antiguas. Imágenes continúan cerradas hasta soporte de transporte. Una prueba PGlite con formas de esquema real y tres locales aprobada (58 pruebas distintas acumuladas); no aplicado en producción y aún no conectado al productor comercial. Pendiente integrar contacto/historial/permisos y gateway/panel/central real. Cami pide no continuar laboratorio físico separado; no iniciar QR del laboratorio. La preparación del celular se confirmó, vinculación se canceló antes de QR.
+- 30/12 10:41 AR: Cami desinstaló respaldo ENSAYO antiguo de Torcuato; ejecutable e inicio automático confirmados ausentes en captura. Logs 13:37–13:49 UTC: cero RPC legado y otros WAI, con actividad normal del resto; último 13:36:54 UTC. Mantener monitor; no reinstalar el legado ni reactivar por este hecho.
