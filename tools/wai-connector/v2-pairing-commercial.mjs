@@ -4,6 +4,7 @@ import {sealQr} from './v2-commercial-qr-crypto.mjs';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const phone=x=>typeof x==='string'?x.replace(/^\+/,''):'';
 const jidNumber=x=>/^([1-9][0-9]{7,14})(?::\d+)?@s\.whatsapp\.net$/.exec(x||'')?.[1]??null;
+const signedIdentity=c=>!!c?.account&&['details','accountSignatureKey','accountSignature','deviceSignature'].every(k=>c.account[k] instanceof Uint8Array&&c.account[k].length>0)&&Array.isArray(c.signalIdentities)&&c.signalIdentities.length>0;
 export async function pairOnceCommercial({assignment,scope,orden,authority,auth,openSocket,provision,deadline,signal,now=Date.now,timeoutMs=7000}={}){
  if(!assignment||!scope||!['sucursal','linea','equipo','instancia'].every(k=>UUID.test(scope[k]||''))||
  !/^[1-9][0-9]{7,14}$/.test(phone(assignment.number))||typeof authority?.pair!=='function'||
@@ -12,7 +13,7 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
  !Number.isSafeInteger(deadline)||deadline<=now()||deadline-now()>300000)throw Error('Vinculación comercial no autorizada');
  // Existing registered state is not overwritten by a new QR.
  if(auth.state.creds.registered===true){await auth.close();return {estado:'ya_vinculado'};}
- let grant=null,socket=null,done=false,settle,closing=null,deadlineTimer=null,starting=null,uncertain=false,reconnected=false,qrCount=0,hooks=[],qrQueue=Promise.resolve(),qrValid=false;
+ let grant=null,socket=null,done=false,settle,closing=null,deadlineTimer=null,starting=null,uncertain=false,reconnected=false,pairAccepted=false,qrCount=0,hooks=[],qrQueue=Promise.resolve(),qrValid=false;
  const final=new Promise(r=>{settle=r;});
  const active=()=>!done&&!signal?.aborted&&now()<deadline&&grant&&now()<grant.vence_ms;
  function detach(current){for(const [n,f] of hooks){if(typeof current.ev.off==='function')current.ev.off(n,f);else current.ev.removeListener?.(n,f);}hooks=[];}
@@ -41,6 +42,8 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
  grant.vence_ms<=now()||grant.vence_ms>deadline||phone(grant.numero)!==phone(assignment.number)){
   signal?.removeEventListener('abort',abort);await auth.close();authority.stop?.();return {estado:'denegado'};
  }
+ // A 401 can leave a partially-paired identity; never reuse it as a fresh registration.
+ if(auth.state.creds.me?.id){return finish('sesión_parcial',{cancel:true});}
  async function startSocket(){
   if(!active())return finish('vencido');
   let current;starting=Promise.resolve().then(()=>openSocket(auth.state));
@@ -51,7 +54,7 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
   if(!current?.ev?.on||typeof current.query!=='function'||typeof current.end!=='function')return finish('error',{cancel:true});
   const valid=()=>active()&&socket===current;
   let confirming=false;
-  const onCreds=()=>{if(valid())void auth.saveCreds().catch(()=>finish('error',{cancel:true}));};
+  const onCreds=update=>{if(!valid())return;if(update&&typeof update==='object'){Object.assign(auth.state.creds,update);if(update.me?.id&&update.account&&signedIdentity(auth.state.creds)){if(jidNumber(update.me.id)!==phone(assignment.number)){void finish('número_incorrecto',{cancel:true});return;}pairAccepted=true;}}void auth.saveCreds().catch(()=>finish('error',{cancel:true}));};
   const onConnection=update=>{
    if(!valid())return;
    if(typeof update?.qr==='string'&&update.qr.length<=2048&&update.qr.length>0){
@@ -62,12 +65,13 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
     confirming=true;
     void (async()=>{
      const number=jidNumber(current.user?.id??auth.state.creds.me?.id);
-     if(number!==phone(assignment.number)||auth.state.creds.registered!==true)return finish('número_incorrecto',{cancel:true});
+     if(number!==phone(assignment.number)||!pairAccepted||!signedIdentity(auth.state.creds))return finish('número_o_identidad_no_verificados',{cancel:true});
      let pong;try{pong=await current.query({tag:'iq',attrs:{to:'s.whatsapp.net',type:'get',xmlns:'w:p'},content:[{tag:'ping',attrs:{}}]},timeoutMs);}catch{}
      if(!valid()||current.ws?.isOpen!==true||pong?.tag!=='iq'||pong.attrs?.type!=='result')return finish('señal_no_verificada',{cancel:true});
      try{
       await qrQueue;if(!qrValid||!valid())return finish('qr_no_confirmado',{cancel:true});
-      await auth.saveCreds();await auth.flush();
+      // Mark WAI's own authorization only after the scanned signed identity and live ping agree.
+      auth.state.creds.registered=true;await auth.saveCreds();await auth.flush();
       // Close the pairing socket before reporting prepared and provisioning the state.
       // It must never be used as a live bot without a new separate server grant.
       const physicallyClosed=await closeSocket();
@@ -80,8 +84,9 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
    }
    if(update?.connection==='close'&&!confirming){
     const code=update.lastDisconnect?.error?.output?.statusCode;
-    if(code===515&&!reconnected&&auth.state.creds.registered===true){
-     reconnected=true;void (async()=>{if(!await closeSocket())return finish('cierre_pendiente');await auth.flush();return startSocket();})().catch(()=>finish('error',{cancel:true}));
+    if(code===515&&!reconnected&&pairAccepted&&signedIdentity(auth.state.creds)&&jidNumber(auth.state.creds.me?.id)===phone(assignment.number)){
+     // Baileys rc14 pair-success provides me/account/signatures, not registered:true.
+     reconnected=true;void (async()=>{await qrQueue;if(!qrValid)return finish('qr_no_confirmado',{cancel:true});if(!await closeSocket())return finish('cierre_pendiente');await auth.saveCreds();await auth.flush();return startSocket();})().catch(()=>finish('error',{cancel:true}));
     }else void finish('desconectado',{cancel:true});
    }
   };
