@@ -3,10 +3,10 @@
 import {createLeaseFence} from './v2-lease-fence.mjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const scopeOf=a=>({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia});
-export function createCommercialSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000,dynamic=false}){
+export function createCommercialSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000,fenceMarginMs=12000,dynamic=false}){
  if(!['central','pc'].includes(role)||(dynamic===true&&role!=='central')||!Array.isArray(assignments)||assignments.length<(dynamic===true?0:1)||assignments.length>30||
  (role==='pc'&&assignments.length!==1)||typeof coordinate!=='function'||typeof createMotor!=='function'||
- !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>86400000||!Number.isSafeInteger(renewMarginMs)||renewMarginMs<12000||renewMarginMs>20000)throw Error('Supervisor comercial inválido');
+ !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>86400000||!Number.isSafeInteger(renewMarginMs)||renewMarginMs<12000||renewMarginMs>20000||!Number.isSafeInteger(fenceMarginMs)||fenceMarginMs<12000||fenceMarginMs>15000)throw Error('Supervisor comercial inválido');
  if(new Set(assignments.map(a=>a.sucursal)).size!==assignments.length||new Set(assignments.map(a=>a.linea)).size!==assignments.length||
  assignments.some(a=>!Object.values(scopeOf(a)).every(v=>uuid.test(v||''))||!/^[1-9][0-9]{7,14}$/.test(a.number||'')))throw Error('Asignación comercial inválida');
  const makeSlot=a=>({a:Object.freeze({...a}),fence:null,motor:null,starting:null,closing:null,generacion:null,due:mono(),blocked:false,removing:false,errors:0});
@@ -16,7 +16,7 @@ export function createCommercialSupervisor({role,assignments,coordinate,createMo
  let stopped=false,busy=null,stopping=null,driver=null,reconfiguring=null;
  const note=(s,stage)=>report({sucursal:s.a.sucursal,stage});
  function fenceFor(s){
-  return createLeaseFence({mono,wall,onStop:async()=>{
+  return createLeaseFence({mono,wall,marginMs:fenceMarginMs,onStop:async()=>{
    // This is a barrier: a slow constructor and its eventual socket must close before release.
    const motor=s.motor??await s.starting;
    if(motor&&await motor.stop()!==true)throw Error('Cierre de motor no comprobado');
