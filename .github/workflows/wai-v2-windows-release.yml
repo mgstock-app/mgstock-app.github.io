@@ -1,0 +1,115 @@
+name: WAI v2 · publicar instalador comercial preparado
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/wai-connector/v2-commercial-release.json'
+permissions:
+  contents: read
+concurrency:
+  group: wai-v2-commercial-release
+  cancel-in-progress: false
+jobs:
+  preparar-y-retirar:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+      - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
+      - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload
+      - name: Dependencias aisladas fijadas
+        working-directory: windows-v2-commercial-payload
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Compilar instalador aislado sin inicio automático
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DVersion=2.0.${{ github.run_number }}" tools/wai-connector/windows/v2-commercial-installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Instalar, comprobar apagado y retirar solo WAI QA
+        shell: pwsh
+        run: |
+          $startup=[Environment]::GetFolderPath('Startup')
+          $before=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          $old=Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-Ensayo'
+          New-Item -ItemType Directory -Path $old -Force | Out-Null
+          Set-Content (Join-Path $old 'qa-preservar.txt') 'no modificar'
+          $app=Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-V2-COMERCIAL'
+          $state=Join-Path $env:LOCALAPPDATA 'GESTLOK-WAI-V2-COMERCIAL-State'
+          $installer=Resolve-Path windows-v2-commercial-output/GESTLOK-WAI-V2-COMERCIAL.exe
+          $p=Start-Process $installer.Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if($p.ExitCode -ne 0){throw 'Falló instalación'}
+          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','unins000.exe')){
+            if(-not (Test-Path (Join-Path $app $f))){throw "Falta $f"}
+          }
+          foreach($f in @('connector.mjs','local-service.mjs','remote-auth.mjs','config.private.json','session.enc')){
+            if(Test-Path (Join-Path $app $f)){throw "Archivo antiguo o privado $f"}
+          }
+          $after=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          if(($before -join ',') -ne ($after -join ',')){throw 'Se modificó el arranque'}
+          $node=Join-Path $app 'node.exe'
+          & $node (Join-Path $app 'v2-commercial-cli.mjs') --estado
+          if($LASTEXITCODE -ne 0){throw 'El nuevo runtime no se importa apagado'}
+          $release=Get-Content (Join-Path $app 'v2-commercial-release.json') -Raw | ConvertFrom-Json
+          if($release.ready -ne $true -or $release.controllerKeySha256 -ne 'd60583ab6fb71bf96464a9110c5fea8992f4596630321f679f3406211e5f49f8') {throw 'Identidad comercial no coincide'}
+          if($release.endpoint -ne 'https://vgsepaaewbctjsjcpeta.supabase.co/functions/v1/gestlok-wai-v2/') {throw 'Destino no autorizado'}
+          & $node (Join-Path $app 'v2-commercial-cli.mjs') --preparar-pc
+          if($LASTEXITCODE -ne 0){throw 'No se preparó PC local'}
+          if(-not (Test-Path (Join-Path $state 'pc.private.json'))){throw 'Falta estado local PC'}
+          & $node (Join-Path $app 'v2-commercial-cli.mjs') --ejecutar-pc
+          if($LASTEXITCODE -eq 0){throw 'No debe iniciar sin autorización'}
+          if(@(Get-Process node -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $node}).Count -ne 0){throw 'Motor activo'}
+          (Get-FileHash (Join-Path $app 'unins000.exe') -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content (Join-Path $state 'uninstaller.sha256')
+          & $node tools/wai-connector/windows/v2-commercial-provision-test.mjs
+          if($LASTEXITCODE -ne 0){throw 'No se preparó orden ficticia firmada'}
+          $dummy=Join-Path $env:TEMP 'wai-v2-qa-dummy.js'
+          Set-Content $dummy 'setTimeout(()=>{},2000)'
+          $worker=Start-Process $node -ArgumentList ('"'+$dummy+'"') -PassThru
+          & (Join-Path $state 'v2-commercial-retire.ps1') -Sucursal '00000000-0000-4000-8000-000000000001' -Equipo '00000000-0000-4000-8000-000000000002' -ParentPid $worker.Id
+          if(Test-Path $node){throw 'Binario aún instalado'}
+          $record=Get-Content (Join-Path $state 'wai-v2-00000000-0000-4000-8000-000000000001-00000000-0000-4000-8000-000000000002.json') -Raw | ConvertFrom-Json
+          if($record.estado -ne 'retirado'){throw 'No se confirmó retiro'}
+          if((Get-Content (Join-Path $old 'qa-preservar.txt')) -ne 'no modificar'){throw 'Afectó instalación anterior'}
+          $final=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
+          if(($before -join ',') -ne ($final -join ',')){throw 'Afectó arranque de otra app'}
+          Get-FileHash $installer.Path -Algorithm SHA256
+      - name: Calcular huella instalador
+        shell: bash
+        run: |
+          cd windows-v2-commercial-output
+          sha256sum GESTLOK-WAI-V2-COMERCIAL.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WAI-v2-comercial-preparado
+          path: windows-v2-commercial-output/
+          retention-days: 7
+
+  publicar:
+    needs: preparar-y-retirar
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WAI-v2-comercial-preparado
+          path: dist
+      - name: Publicar solamente instalador preparado y huella
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          tag=wai-v2-comercial-20261230
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Ya existe una publicación con esta versión. No se reemplaza."
+            exit 1
+          fi
+          gh release create "$tag" GESTLOK-WAI-V2-COMERCIAL.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GESTLOK WAI V2 Comercial" --notes "Instalación preparada, sin iniciar WhatsApp ni consultas automáticas. Requiere autorización, equipo asignado y vinculación individual. No contiene datos de clientes ni claves privadas. El servicio permanece apagado hasta verificación. Verificar SHA256SUMS.txt."
