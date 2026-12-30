@@ -11,7 +11,7 @@ create table if not exists gestlok_chat_private.wai_v2_gateway_comercial_presupu
  primary key(clase,identidad)
 );
 create table if not exists gestlok_chat_private.wai_v2_comercial_central_locales(
- central_id uuid not null references gestlok_chat_private.wai_v2_centrales(central_id),sucursal_id uuid not null,equipo_id uuid not null,instancia uuid not null,linea_id uuid not null,habilitada boolean not null default false,revision bigint not null default 1 check(revision>0),
+ central_id uuid not null references gestlok_chat_private.wai_v2_centrales(central_id),sucursal_id uuid not null,equipo_id uuid not null,instancia uuid not null,linea_id uuid not null,habilitada boolean not null default false,revision bigint not null default 1 check(revision>0),bootstrap_pendiente boolean not null default false,
  primary key(central_id,sucursal_id),unique(sucursal_id),foreign key(sucursal_id,equipo_id) references gestlok_chat_private.wai_v2_relevo_equipos(sucursal_id,equipo_id)
 );
 alter table gestlok_chat_private.wai_v2_gateway_comercial_control enable row level security;
@@ -83,7 +83,7 @@ begin
  -- Include a bounded full roster on change; adapter may use its marker; no tester.
  if p_version=v then reg:=jsonb_build_object('central',p_central,'version',v,'sin_cambios',true);
  else select jsonb_build_object('central',p_central,'version',v,'locales',coalesce(jsonb_agg(to_jsonb(t) order by t.sucursal),'[]'::jsonb)) into reg from(
-  select l.sucursal_id sucursal,l.equipo_id equipo,l.instancia,l.linea_id linea,b.numero_clave number,l.revision,
+  select l.sucursal_id sucursal,l.equipo_id equipo,l.instancia,l.linea_id linea,b.numero_clave number,l.revision,l.bootstrap_pendiente,e.token_hash,
   (negocio and l.habilitada and e.autorizado and e.preparado and b.activo and b.hasta>now()) autorizada,not e.autorizado revocada,
   case when r.estado='pendiente' and r.hasta>now() and e.autorizado and not e.preparado then jsonb_build_object('orden',r.orden,'vence_ms',floor(extract(epoch from r.hasta)*1000)::bigint) end pareo
   from gestlok_chat_private.wai_v2_comercial_central_locales l join gestlok_chat_private.wai_v2_relevo_equipos e on e.sucursal_id=l.sucursal_id and e.equipo_id=l.equipo_id join gestlok_chat_private.wai_v2_comercial_locales b on b.sucursal_id=l.sucursal_id and b.linea_id=l.linea_id left join gestlok_chat_private.wai_v2_link_requests r on r.sucursal_id=l.sucursal_id and r.equipo_id=l.equipo_id and r.instancia=l.instancia where l.central_id=p_central order by l.sucursal_id limit 30)t;end if;
@@ -95,6 +95,21 @@ begin
  if jsonb_array_length(aceptadas)>0 then controles:=gestlok_chat_private.wai_v2_dispositivo_control_lote(aceptadas);if controles is null then return null;end if;end if;
  return jsonb_build_object('registro',reg,'controles',controles||denegadas);
 end$$;
+-- Called once by the trusted Edge after verifying a central ticket; the local
+-- derived token's hash is stored only for an explicitly assigned, inactive, unpaired device.
+create or replace function public.gestlok_chat_wai_v2_gateway_bootstrap(p_central uuid,p_token text,p_sucursal uuid,p_equipo uuid,p_instancia uuid,p_hash text)
+returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if p_token is null or p_token!~'^[a-f0-9]{64}$' or p_hash is null or p_hash!~'^[a-f0-9]{64}$' or not gestlok_chat_private.wai_v2_gateway_comercial_reservar(p_central,null,null,p_token,true) then return false;end if;
+ perform 1 from gestlok_chat_private.wai_v2_comercial_locales where sucursal_id=p_sucursal and not(activo and hasta>clock_timestamp()) for update;if not found then return false;end if;
+ perform 1 from gestlok_chat_private.wai_v2_relevo_lineas where sucursal_id=p_sucursal for update;if not found then return false;end if;
+ perform 1 from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central and sucursal_id=p_sucursal and equipo_id=p_equipo and instancia=p_instancia and bootstrap_pendiente for update;if not found then return false;end if;
+ update gestlok_chat_private.wai_v2_relevo_equipos set token_hash=p_hash where sucursal_id=p_sucursal and equipo_id=p_equipo and tipo='central' and autorizado and not preparado;if not found then return false;end if;
+ update gestlok_chat_private.wai_v2_comercial_central_locales set bootstrap_pendiente=false,revision=revision+1 where central_id=p_central and sucursal_id=p_sucursal and equipo_id=p_equipo;
+ return true;
+end$$;
+revoke all on function public.gestlok_chat_wai_v2_gateway_bootstrap(uuid,text,uuid,uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.gestlok_chat_wai_v2_gateway_bootstrap(uuid,text,uuid,uuid,uuid,text) to service_role;
 create or replace function public.gestlok_chat_wai_v2_gateway_operacion(p_sucursal uuid,p_linea uuid,p_equipo uuid,p_instancia uuid,p_generacion uuid,p_token text,p_operacion text,p_datos jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 begin

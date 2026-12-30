@@ -4,7 +4,7 @@ import {sealQr} from './v2-commercial-qr-crypto.mjs';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const phone=x=>typeof x==='string'?x.replace(/^\+/,''):'';
 const jidNumber=x=>/^([1-9][0-9]{7,14})(?::\d+)?@s\.whatsapp\.net$/.exec(x||'')?.[1]??null;
-export async function pairOnceCommercial({assignment,scope,orden,authority,auth,openSocket,provision,deadline,now=Date.now,timeoutMs=7000}={}){
+export async function pairOnceCommercial({assignment,scope,orden,authority,auth,openSocket,provision,deadline,signal,now=Date.now,timeoutMs=7000}={}){
  if(!assignment||!scope||!['sucursal','linea','equipo','instancia'].every(k=>UUID.test(scope[k]||''))||
  !/^[1-9][0-9]{7,14}$/.test(phone(assignment.number))||typeof authority?.pair!=='function'||
  typeof openSocket!=='function'||!UUID.test(orden||'')||typeof provision!=='function'||
@@ -14,7 +14,7 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
  if(auth.state.creds.registered===true){await auth.close();return {estado:'ya_vinculado'};}
  let grant=null,socket=null,done=false,settle,closing=null,deadlineTimer=null,starting=null,uncertain=false,reconnected=false,qrCount=0,hooks=[],qrQueue=Promise.resolve(),qrValid=false;
  const final=new Promise(r=>{settle=r;});
- const active=()=>!done&&now()<deadline&&grant&&now()<grant.vence_ms;
+ const active=()=>!done&&!signal?.aborted&&now()<deadline&&grant&&now()<grant.vence_ms;
  function detach(current){for(const [n,f] of hooks){if(typeof current.ev.off==='function')current.ev.off(n,f);else current.ev.removeListener?.(n,f);}hooks=[];}
  async function closeSocket(){
   const current=socket;socket=null;if(!current)return !uncertain;
@@ -24,7 +24,7 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
   if(current.ws?.isOpen!==false)uncertain=true;return !uncertain;
  }
  async function finish(status,{cancel=false}={}){
-  if(closing)return closing;done=true;if(deadlineTimer!==null)clearTimeout(deadlineTimer);
+  if(closing)return closing;done=true;signal?.removeEventListener('abort',abort);if(deadlineTimer!==null)clearTimeout(deadlineTimer);
   closing=(async()=>{
    let closed=false;try{
     if(starting){const pending=starting;const opened=await Promise.race([pending.catch(()=>null),new Promise(r=>setTimeout(()=>r(null),timeoutMs))]);if(opened)socket??=opened;else uncertain=true;}
@@ -34,10 +34,12 @@ export async function pairOnceCommercial({assignment,scope,orden,authority,auth,
    const result={estado:closed?status:'cierre_pendiente'};settle(result);return result;
   })();return closing;
  }
+ const abort=()=>void finish('cancelado',{cancel:true});
+ if(signal?.aborted){await auth.close();return {estado:'cancelado'};}signal?.addEventListener('abort',abort,{once:true});
  try{grant=await authority.pair(scope,'solicitar',{orden});}catch{grant=null;}
  if(grant?.estado!=='autorizado'||grant.orden!==orden||!grant.clave_publica||!Number.isSafeInteger(grant.vence_ms)||
  grant.vence_ms<=now()||grant.vence_ms>deadline||phone(grant.numero)!==phone(assignment.number)){
-  await auth.close();authority.stop?.();return {estado:'denegado'};
+  signal?.removeEventListener('abort',abort);await auth.close();authority.stop?.();return {estado:'denegado'};
  }
  async function startSocket(){
   if(!active())return finish('vencido');

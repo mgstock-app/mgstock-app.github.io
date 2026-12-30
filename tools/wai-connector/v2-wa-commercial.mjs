@@ -1,6 +1,7 @@
 // Draft commercial WhatsApp transport for pre-paired encrypted auth.
 // No legacy RPC, QR, socket creation, downloads or unsolicited sending in this module.
 // Every send requires an exact reserved job checked by the caller and current lease authority.
+import{validCommercialMedia}from'./v2-commercial-media.mjs';
 import {createHash} from 'node:crypto';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const phone=x=>typeof x==='string'?x.replace(/^\+/,''):'';
@@ -28,7 +29,7 @@ export function normalizeCommercialInbound({message,scope,expected,now=Date.now(
  const event=createHash('sha256').update(JSON.stringify([scope.sucursal,scope.linea,contact,message.key.id])).digest('hex');
  return {evento:event,contacto:contact,texto:t,fecha:Math.floor(ms)};
 }
-export async function createCommercialWaTransport({assignment,scope,socket,auth,authorized=false,canSend,onInbound=async()=>{},onDelivery=async()=>{},now=Date.now,timeoutMs=7000}={}){
+export async function createCommercialWaTransport({assignment,scope,socket,auth,authorized=false,canSend,mediaBudget=null,onInbound=async()=>{},onDelivery=async()=>{},now=Date.now,timeoutMs=7000}={}){
  if(authorized!==true||typeof canSend!=='function'||!assignment||!scope||!valid(assignment.number)||!socket?.ev?.on||
  typeof socket.query!=='function'||typeof socket.sendMessage!=='function'||typeof socket.end!=='function'||
  auth?.state?.creds?.registered!==true||typeof auth.saveCreds!=='function'||typeof auth.flush!=='function'||typeof auth.close!=='function'||
@@ -87,12 +88,13 @@ export async function createCommercialWaTransport({assignment,scope,socket,auth,
    return {ok:!closed&&!signal?.aborted&&connected&&r?.tag==='iq'&&r.attrs?.type==='result',numero:currentNumber()};
   }catch{return {ok:false};}
  }
- async function send({destino,texto,trabajo_id,reserva,signal}={}){
+ async function send({destino,texto,trabajo_id,reserva,media=null,signal}={}){
   if(!ready()||signal?.aborted||!valid(destino)||phone(destino)===phone(assignment.number)||typeof texto!=='string'||!texto||texto.length>2048||
    !UUID.test(trabajo_id||'')||!UUID.test(reserva||'')||networkPending||reservations.has(reserva)||reservations.size>=1024||sent.size>=1024||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return {accepted:false};
+  if(media!==null&&(!validCommercialMedia(media,scope.sucursal)||typeof mediaBudget?.download!=='function'))return {accepted:false,attempted:false};
   reservations.add(reserva); // Never attempt a reserved send twice, even if network acknowledgement is lost.
   networkPending=(async()=>{
-   try{const result=await socket.sendMessage(phone(destino)+'@s.whatsapp.net',{text:texto});
+   try{let content={text:texto};if(media){const image=await mediaBudget.download(media,scope.sucursal,signal);if(!image||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};content={image,caption:media.caption};}const result=await socket.sendMessage(phone(destino)+'@s.whatsapp.net',content);
     const id=result?.key?.id;if(!id||typeof id!=='string'||sent.has(id)||sent.size>=1024)return {accepted:false};
     sent.set(id,{trabajo_id,reserva,destino:phone(destino)});return {accepted:!closed&&!signal?.aborted};
    }catch{return {accepted:false};}

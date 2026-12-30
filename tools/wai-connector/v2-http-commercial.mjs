@@ -2,6 +2,8 @@
 // No listener/deployment in this module. Only server-owned keys, bounded request and response.
 import {createHash,createPrivateKey,sign,createHmac,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
+import{validCommercialMedia}from'./v2-commercial-media.mjs';
+import {deriveDeviceToken,deviceDigest} from './v2-derived-device-token.mjs';
 import {lifecycleSigningBytes} from './v2-device-lifecycle.mjs';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const TOKEN=/^[a-f0-9]{64}$/;
@@ -96,7 +98,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
   }
   return result;
  }
- function sanitizeRegistry(x,central){
+ async function sanitizeRegistry(x,central,secret){
   if(!x||x.central!==central||!Number.isSafeInteger(x.version)||x.version<0)return null;
   if(x.sin_cambios===true&&!Object.hasOwn(x,'locales'))return {central,version:x.version,sin_cambios:true};
   if(!Array.isArray(x.locales)||x.locales.length>30)return null;
@@ -104,18 +106,24 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
   for(const a of x.locales){
    if(!scoped.every(k=>validId(a?.[k]))||typeof a.autorizada!=='boolean'||typeof a.revocada!=='boolean'||
     !/^[1-9][0-9]{7,14}$/.test(a.number||'')||!Number.isSafeInteger(a.revision))return null;
+   let deviceTicket=null;
+   if(!a.revocada&&TOKEN.test(a.token_hash||'')){const derived=deriveDeviceToken(secret,a),hash=deviceDigest(derived);
+    if(a.bootstrap_pendiente===true&&typeof db.bootstrap==='function'){const ok=await db.bootstrap(central,secret,a,hash);if(ok===true)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});}
+    else if(a.token_hash===hash)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});
+   }
    rows.push({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia,number:a.number,
-    autorizada:a.autorizada,revocada:a.revocada,revision:a.revision,...(a.pareo&&validId(a.pareo.orden)&&Number.isSafeInteger(a.pareo.vence_ms)&&a.pareo.vence_ms>now()?{pareo:{orden:a.pareo.orden,vence_ms:a.pareo.vence_ms}}:{})});
+    autorizada:a.autorizada,revocada:a.revocada,revision:a.revision,...(deviceTicket?{deviceTicket}:{}),...(a.pareo&&validId(a.pareo.orden)&&Number.isSafeInteger(a.pareo.vence_ms)&&a.pareo.vence_ms>now()?{pareo:{orden:a.pareo.orden,vence_ms:a.pareo.vence_ms}}:{})});
   }
   return {central,version:x.version,locales:rows};
  }
  const bearer=req=>{const h=req.headers.get('authorization')||'';return h.startsWith('Bearer ')?h.slice(7):'';};
- function sanitizeOp(name,x){
+ function sanitizeOp(name,x,scope){
   if(!x||typeof x.estado!=='string')return null;
   if(name==='tomar'&&x.estado==='reservado'){
-   if(!validId(x.trabajo_id)||!validId(x.reserva)||!['enlace_web','pedido','aviso_retira','publicidad'].includes(x.tipo)||
+   if(!validId(x.trabajo_id)||!validId(x.reserva)||!['enlace_web','pedido','aviso_retira','publicidad','texto','nuevo_chat'].includes(x.tipo)||
     !/^[1-9][0-9]{7,14}$/.test(x.destino||'')||typeof x.texto!=='string'||x.texto.length>2048)return null;
-   return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto};
+   if(x.media!=null&&(x.tipo!=='publicidad'||!validCommercialMedia(x.media,scope.sucursal)))return null;
+   return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,...(x.media?{media:x.media}:{})};
   }
   return {estado:x.estado.slice(0,40)};
  }
@@ -131,7 +139,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
     const raw=await db.centralControl(body.central,secret,body.version,body.solicitudes);
     if(!raw)return json(403,{error:'cerrado'});
-    const registro=sanitizeRegistry(raw.registro,body.central),controles=sanitizeControls(raw.controles,body.solicitudes);
+    const registro=await sanitizeRegistry(raw.registro,body.central,secret),controles=sanitizeControls(raw.controles,body.solicitudes);
     return registro&&controles?json(200,{registro,controles}):json(503,{error:'control_inválido'});
    }
    if(path==='/control/equipo'){
@@ -147,7 +155,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
      !allowedOps.has(body.name)||!safeOperation(body.name,body.data))return json(400,{error:'solicitud_inválida'});
     if(await preauthorizeMachine(secret,'equipo',body.scope)!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'operacion'))return json(429,{error:'límite'});
-    const out=sanitizeOp(body.name,await db.operation(body.scope,secret,body.name,body.data));
+    const out=sanitizeOp(body.name,await db.operation(body.scope,secret,body.name,body.data),body.scope);
     return out?json(200,out):json(403,{error:'cerrado'});
    }
    if(path==='/parear'){

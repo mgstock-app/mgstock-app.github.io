@@ -16,6 +16,7 @@ create index if not exists wai_v2_entradas_hilo on gestlok_chat_private.wai_v2_e
 create index if not exists wai_v2_contactos_bandeja on gestlok_chat_private.wai_v2_contactos(sucursal_id,actualizado_at desc,clave);
 create index if not exists wai_v2_contactos_pendientes on gestlok_chat_private.wai_v2_contactos(sucursal_id,actualizado_at desc,clave) where pendiente;
 alter table gestlok_chat_private.wai_v2_comercial_trabajos add column if not exists config_version uuid;
+alter table gestlok_chat_private.wai_v2_comercial_trabajos add column if not exists media jsonb;
 create index if not exists wai_v2_trabajos_hilo on gestlok_chat_private.wai_v2_comercial_trabajos(sucursal_id,destino,creado_at desc,trabajo_id);
 alter table gestlok_chat_private.wai_v2_contactos enable row level security;
 alter table gestlok_chat_private.wai_v2_entradas enable row level security;
@@ -107,10 +108,10 @@ begin
  if p_accion='publicidad' and (c.publicidad_consentimiento_at is null or p_version is null or conf->>'version' is distinct from p_version::text) then return null;end if;
  -- Same click is idempotent; different content/recipient may not reuse an event.
  if exists(select 1 from gestlok_chat_private.wai_v2_comercial_trabajos j where j.sucursal_id=p_sucursal and j.evento=p_evento) then
-  return case when exists(select 1 from gestlok_chat_private.wai_v2_comercial_trabajos j where j.sucursal_id=p_sucursal and j.evento=p_evento and j.destino=c.telefono and j.tipo=p_accion and j.texto=conf->>'texto') then jsonb_build_object('ok',true,'duplicado',true) end;
+  return case when exists(select 1 from gestlok_chat_private.wai_v2_comercial_trabajos j where j.sucursal_id=p_sucursal and j.evento=p_evento and j.destino=c.telefono and j.tipo=p_accion and j.texto=conf->>'texto' and j.media is not distinct from conf->'media') then jsonb_build_object('ok',true,'duplicado',true) end;
  end if;
  if exists(select 1 from gestlok_chat_private.wai_v2_comercial_trabajos j where j.sucursal_id=p_sucursal and j.destino=c.telefono and j.tipo=p_accion and j.creado_at>ahora-interval '30 seconds' and j.estado<>'cancelado') then return null;end if;
- insert into gestlok_chat_private.wai_v2_comercial_trabajos(sucursal_id,evento,tipo,destino,texto,epoca_global,epoca_local,vence_at,config_version) values(p_sucursal,p_evento,p_accion,c.telefono,conf->>'texto',eg,el,ahora+interval '5 minutes',p_version) on conflict do nothing;
+ insert into gestlok_chat_private.wai_v2_comercial_trabajos(sucursal_id,evento,tipo,destino,texto,epoca_global,epoca_local,vence_at,config_version,media) values(p_sucursal,p_evento,p_accion,c.telefono,conf->>'texto',eg,el,ahora+interval '5 minutes',p_version,conf->'media') on conflict do nothing;
  get diagnostics n=row_count;if n<>1 then return null;end if;
  update gestlok_chat_private.wai_v2_contactos set manual=true,pendiente=false,actualizado_at=ahora where sucursal_id=p_sucursal and clave=p_clave;
  return jsonb_build_object('ok',true);
@@ -119,7 +120,7 @@ end$$;
 -- contact path. Old ledgers remain intact; no global scans or live customer data in QA.
 create or replace function public.gestlok_chat_wai_v2_hilo(p_sucursal uuid,p_clave text,p_antes timestamptz default null)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
-declare c gestlok_chat_private.wai_v2_contactos%rowtype;filas jsonb;
+declare c gestlok_chat_private.wai_v2_contactos%rowtype;filas jsonb;promo uuid;
 begin
  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('ver','gestionar','configurar') then return null;end if;
  if gestlok_chat_private.wai_v2_comercial_epoca() is null then return jsonb_build_object('pausado',true,'mensajes','[]'::jsonb);end if;
@@ -128,7 +129,8 @@ begin
  select coalesce(jsonb_agg(to_jsonb(x) order by x.creado_at,x.id),'[]'::jsonb) into filas from(
  select * from ((select e.evento id,'entrada' direccion,e.texto,e.creado_at,'recibido' estado from gestlok_chat_private.wai_v2_entradas e where e.sucursal_id=p_sucursal and e.clave=p_clave and(p_antes is null or e.creado_at<p_antes) order by e.creado_at desc,e.evento desc limit 50)
  union all(select j.trabajo_id::text id,'salida' direccion,j.texto,j.creado_at,j.estado from gestlok_chat_private.wai_v2_comercial_trabajos j where j.sucursal_id=p_sucursal and j.destino=c.telefono and(p_antes is null or j.creado_at<p_antes) order by j.creado_at desc,j.trabajo_id desc limit 50)) q order by q.creado_at desc,q.id desc limit 50)x;
- return jsonb_build_object('mensajes',filas,'manual',c.manual,'pendiente',c.pendiente,'publicidad_consentida',c.publicidad_consentimiento_at is not null);
+ select a.version into promo from gestlok_chat_private.wai_publicidad_config a where a.sucursal_id=p_sucursal and a.modo in ('publicidad','ambos') and(btrim(a.texto)<>'' or a.imagen_url<>'');
+ return jsonb_build_object('mensajes',filas,'manual',c.manual,'pendiente',c.pendiente,'publicidad_consentida',c.publicidad_consentimiento_at is not null,'publicidad_version',promo);
 end$$;
 -- Only the actual first eligible queue row is checked; cancellation and claim
 -- retain row lock through the same fenced transaction. No unbounded cleanup.
@@ -147,7 +149,7 @@ begin
   select * into c from gestlok_chat_private.wai_v2_contactos where sucursal_id=p_sucursal and clave=gestlok_chat_private.whatsapp_exclusion_key('+'||t.destino) for share;
   validar:=found and not gestlok_chat_private.wai_v2_excluido(p_sucursal,t.destino);
   if t.tipo in ('pedido','enlace_web') then validar:=validar and not c.manual and (gestlok_chat_private.wai_v2_config_real(p_sucursal,t.tipo)->>'texto') is not distinct from t.texto;
-  elsif t.tipo='publicidad' then validar:=validar and c.publicidad_consentimiento_at is not null and exists(select 1 from gestlok_chat_private.wai_publicidad_config a where a.sucursal_id=p_sucursal and a.version=t.config_version and a.texto=t.texto and a.modo in ('publicidad','ambos') and a.imagen_url='');end if;
+  elsif t.tipo='publicidad' then validar:=validar and c.publicidad_consentimiento_at is not null and exists(select 1 from gestlok_chat_private.wai_publicidad_config a where a.sucursal_id=p_sucursal and a.version=t.config_version and a.modo in ('publicidad','ambos') and ((t.media is null and a.imagen_url='' and a.texto=t.texto) or (t.media is not null and a.imagen_url=t.media->>'url' and a.texto=t.media->>'caption' and gestlok_chat_private.wai_publicidad_imagen_valida(p_sucursal,a.imagen_url))));end if;
   if validar is distinct from true then
    update gestlok_chat_private.wai_v2_comercial_trabajos set estado='cancelado',equipo_id=p_equipo,instancia=p_instancia,generacion=p_generacion,reserva=gen_random_uuid(),peticion=gen_random_uuid(),resultado_at=clock_timestamp() where sucursal_id=p_sucursal and trabajo_id=t.trabajo_id;
    return jsonb_build_object('estado','sin_trabajo');
@@ -157,7 +159,7 @@ begin
    update gestlok_chat_private.wai_v2_comercial_trabajos set estado='reservado',equipo_id=p_equipo,instancia=p_instancia,generacion=p_generacion,reserva=gen_random_uuid(),peticion=pet where sucursal_id=p_sucursal and trabajo_id=t.trabajo_id and estado='pendiente' and vence_at>clock_timestamp() returning * into t;
    if not found then return jsonb_build_object('estado','sin_trabajo');end if;
   exception when unique_violation then return jsonb_build_object('estado','peticion_repetida');end;
-  return jsonb_build_object('estado','reservado','trabajo_id',t.trabajo_id,'reserva',t.reserva,'tipo',t.tipo,'destino',t.destino,'texto',t.texto);
+  return jsonb_build_object('estado','reservado','trabajo_id',t.trabajo_id,'reserva',t.reserva,'tipo',t.tipo,'destino',t.destino,'texto',t.texto,'media',t.media);
  end if;
  if p_operacion not in ('resultado','entrega') then return null;end if;
  return gestlok_chat_private.wai_v2_comercial_operacion(p_sucursal,p_linea,p_equipo,p_instancia,p_generacion,p_token,p_operacion,p_datos);

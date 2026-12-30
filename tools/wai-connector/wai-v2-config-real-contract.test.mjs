@@ -5,7 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 const S='gestlok_chat_private',id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 test('configured local texts and links, gate + permission, no copy or catalog, independently editable',async()=>{
  const db=new PGlite();try{
- await db.exec(`create schema ${S};create schema auth;create role anon;create role authenticated;
+ await db.exec(`create schema ${S};create schema auth;create schema storage;create table storage.objects(bucket_id text,name text,metadata jsonb);create function ${S}.wai_publicidad_imagen_valida(uuid,text) returns boolean language sql stable as $$select $2 like 'https://vgsepaaewbctjsjcpeta.supabase.co/storage/v1/object/public/gestlok-chat-cartas/%'$$;create role anon;create role authenticated;
  create table ${S}.sucursales(id uuid primary key,slug text,activa boolean);
  create table ${S}.wai_v2_comercial_locales(sucursal_id uuid primary key,activo boolean,hasta timestamptz);
  create table ${S}.gate(active boolean);
@@ -36,7 +36,7 @@ test('configured local texts and links, gate + permission, no copy or catalog, i
  assert.equal((await conf(1,'aviso_retira')).texto,'Retirá en local-1');assert.equal((await conf(1,'publicidad')).texto,'Promo 1');
  assert.equal(await conf(2,'aviso_retira'),null);assert.equal(await conf(3,'publicidad'),null);
  await db.exec(`update ${S}.wai_publicidad_config set imagen_url='https://example.com/photo.jpg' where sucursal_id='${id(1)}'`);
- assert.equal(await conf(1,'publicidad'),null);await db.exec(`update ${S}.wai_v2_comercial_locales set activo=false where sucursal_id='${id(1)}'`);assert.equal(await conf(1,'pedido'),null);
+ assert.equal(await conf(1,'publicidad'),null);const url='https://vgsepaaewbctjsjcpeta.supabase.co/storage/v1/object/public/gestlok-chat-cartas/'+id(1)+'/'+id(88)+'.jpg';await db.query(`update ${S}.wai_publicidad_config set imagen_url=$1 where sucursal_id=$2`,[url,id(1)]);await db.query(`insert into storage.objects values('gestlok-chat-cartas',$1,$2::jsonb)`,[id(1)+'/'+id(88)+'.jpg',JSON.stringify({size:300000})]);assert.equal((await conf(1,'publicidad')).media.bytes,300000);await db.exec(`update storage.objects set metadata='{"size":500000}'`);assert.equal(await conf(1,'publicidad'),null);await db.exec(`update ${S}.wai_v2_comercial_locales set activo=false where sucursal_id='${id(1)}'`);assert.equal(await conf(1,'pedido'),null);
  const grants=await db.query(`select has_function_privilege('authenticated','${S}.wai_v2_config_real(uuid,text)','EXECUTE') auth,has_function_privilege('anon','${S}.wai_v2_config_real(uuid,text)','EXECUTE') anon`);assert.equal(grants.rows[0].auth,false);assert.equal(grants.rows[0].anon,false);
  }finally{await db.close()}
 });

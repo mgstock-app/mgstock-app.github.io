@@ -18,9 +18,9 @@ begin
 end$$;
 create or replace function public.gestlok_chat_wai_v2_admin_asignar(p_central uuid,p_sucursal uuid,p_equipo uuid,p_instancia uuid,p_hash text,p_confirma boolean)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare h record;numero text;
+declare h record;numero text;v_hash text;pendiente boolean:=p_hash is null;
 begin
- if not gestlok_chat_private.wai_v2_admin_ok() or p_confirma is distinct from true or p_central is null or p_sucursal is null or p_equipo is null or p_instancia is null or p_hash is null or p_hash!~'^[a-f0-9]{64}$' then return null;end if;
+ if not gestlok_chat_private.wai_v2_admin_ok() or p_confirma is distinct from true or p_central is null or p_sucursal is null or p_equipo is null or p_instancia is null or(p_hash is not null and p_hash!~'^[a-f0-9]{64}$') then return null;end if;
  -- Actual paid/enabled WhatsApp branch identity (read only, no change to old tables).
  select a.id,a.numero into h from gestlok_chat_private.whatsapp_premium_habilitaciones a join gestlok_chat_private.sucursales s on s.tenant_id=a.tenant_id and s.local_id=a.local_id where s.id=p_sucursal and s.activa and a.habilitada;
  if not found then return null;end if;
@@ -35,11 +35,13 @@ begin
  perform 1 from gestlok_chat_private.wai_v2_centrales where central_id=p_central for update;if not found then return null;end if;
  if (select count(*) from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central)>=30 and not exists(select 1 from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central and sucursal_id=p_sucursal) then return null;end if;
  if exists(select 1 from gestlok_chat_private.wai_v2_comercial_central_locales where sucursal_id=p_sucursal and (central_id<>p_central or equipo_id<>p_equipo or instancia<>p_instancia)) then return null;end if;
+ if pendiente and exists(select 1 from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central and sucursal_id=p_sucursal and equipo_id=p_equipo and instancia=p_instancia) then return jsonb_build_object('sucursal',p_sucursal,'linea',h.id,'equipo',p_equipo,'registrado',true,'conectado',false);end if;
+ v_hash:=coalesce(p_hash,encode(sha256(convert_to(gen_random_uuid()::text||gen_random_uuid()::text,'UTF8')),'hex'));
  if exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and tipo='central' and autorizado and equipo_id<>p_equipo) then return null;end if;
- insert into gestlok_chat_private.wai_v2_relevo_equipos(sucursal_id,equipo_id,tipo,token_hash,autorizado,preparado) values(p_sucursal,p_equipo,'central',p_hash,true,false) on conflict do nothing;
- if not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and tipo='central' and autorizado and token_hash=p_hash) then return null;end if;
+ insert into gestlok_chat_private.wai_v2_relevo_equipos(sucursal_id,equipo_id,tipo,token_hash,autorizado,preparado) values(p_sucursal,p_equipo,'central',v_hash,true,false) on conflict do nothing;
+ if not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and tipo='central' and autorizado and token_hash=v_hash) then return null;end if;
  if not gestlok_chat_private.wai_v2_comercial_config_local(p_sucursal,h.id,numero,false,null) then return null;end if;
- insert into gestlok_chat_private.wai_v2_comercial_central_locales(central_id,sucursal_id,equipo_id,instancia,linea_id,habilitada) values(p_central,p_sucursal,p_equipo,p_instancia,h.id,false) on conflict do nothing;
+ insert into gestlok_chat_private.wai_v2_comercial_central_locales(central_id,sucursal_id,equipo_id,instancia,linea_id,habilitada,bootstrap_pendiente) values(p_central,p_sucursal,p_equipo,p_instancia,h.id,false,pendiente) on conflict do nothing;
  return jsonb_build_object('sucursal',p_sucursal,'linea',h.id,'equipo',p_equipo,'registrado',true,'conectado',false);
 end$$;
 -- Ticket issuer reads an authenticated exact digest, not a raw token. The
@@ -52,7 +54,7 @@ declare h text;begin
   select token_hash into h from gestlok_chat_private.wai_v2_centrales where central_id=p_central;
   if not found then return null;end if;return jsonb_build_object('kind','central','central',p_central,'hash',h);
  end if;
- select e.token_hash into h from gestlok_chat_private.wai_v2_comercial_central_locales l join gestlok_chat_private.wai_v2_relevo_equipos e on e.sucursal_id=l.sucursal_id and e.equipo_id=l.equipo_id where l.central_id=p_central and l.sucursal_id=p_sucursal and l.equipo_id=p_equipo and e.autorizado;
+ select e.token_hash into h from gestlok_chat_private.wai_v2_comercial_central_locales l join gestlok_chat_private.wai_v2_relevo_equipos e on e.sucursal_id=l.sucursal_id and e.equipo_id=l.equipo_id where l.central_id=p_central and l.sucursal_id=p_sucursal and l.equipo_id=p_equipo and e.autorizado and not l.bootstrap_pendiente;
  if not found then return null;end if;return jsonb_build_object('kind','equipo','sucursal',p_sucursal,'equipo',p_equipo,'hash',h);
 end$$;
 -- Two independent controls, no automatic activation from installer enrollment.

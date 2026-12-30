@@ -3,7 +3,7 @@
 begin;
 create or replace function gestlok_chat_private.wai_v2_config_real(p_sucursal uuid,p_tipo text)
 returns jsonb language plpgsql stable set search_path='' as $$
-declare s_slug text; u text; plantilla text; texto text; ad record; activo boolean;
+declare s_slug text; u text; plantilla text; texto text; ad record; activo boolean; cantidad int;
 begin
  if p_tipo not in ('pedido','enlace_web','aviso_retira','publicidad') then return null;end if;
  -- Scope is checked before touching WAI configuration; no global listings, no catalog reads.
@@ -33,8 +33,13 @@ begin
   if p_tipo='aviso_retira' then texto:=public.gestlok_chat_wai_aviso_retira(p_sucursal);
   else
    select c.texto,c.imagen_url,c.modo,c.version into ad from gestlok_chat_private.wai_publicidad_config c where c.sucursal_id=p_sucursal;
-   -- Until media transport is qualified, fail closed rather than silently drop an image.
-   if not found or ad.modo not in ('publicidad','ambos') or coalesce(ad.imagen_url,'')<>'' then return null;end if;
+   if not found or ad.modo not in ('publicidad','ambos') then return null;end if;
+   if coalesce(ad.imagen_url,'')<>'' then
+    if not gestlok_chat_private.wai_publicidad_imagen_valida(p_sucursal,ad.imagen_url) then return null;end if;
+    select case when(o.metadata->>'size')~'^[0-9]{1,7}$' then (o.metadata->>'size')::int end into cantidad from storage.objects o where o.bucket_id='gestlok-chat-cartas' and o.name=split_part(ad.imagen_url,'/gestlok-chat-cartas/',2);
+    if cantidad is null or cantidad not between 1 and 409600 then return null;end if;
+    return jsonb_build_object('texto',case when btrim(ad.texto)='' then 'Publicidad · imagen' else ad.texto end,'version',ad.version,'media',jsonb_build_object('url',ad.imagen_url,'bytes',cantidad,'caption',ad.texto));
+   end if;
    texto:=ad.texto;
    if length(btrim(coalesce(texto,''))) not between 1 and 2048 then return null;end if;
    return jsonb_build_object('texto',texto,'version',ad.version);
