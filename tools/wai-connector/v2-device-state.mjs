@@ -53,5 +53,12 @@ export function createDeviceStateStore({directory,sucursal,equipo}={}){
   if(value.secuencia===old.secuencia&&value.orden!==old.orden)throw Error('Orden local inválida');
   await write(value);return true;
  });}
- return {load,save,provision};
+ // Explicit recovery of the unsigned local stop caused by the former transient
+ // error path. Caller must have freshly checked server authorization and paired auth.
+ function recoverUnsignedStop({confirmed=false}={}){return run(async()=>{
+  const old=await read();
+  if(confirmed!==true||!old||old.estado!=='apagado'||old.secuencia!==0||old.orden!==null)throw Error('Estado no recuperable');
+  await write({estado:'activo',secuencia:0,orden:null});return true;
+ });}
+ return {load,save,provision,recoverUnsignedStop};
 }

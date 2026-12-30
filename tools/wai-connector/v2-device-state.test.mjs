@@ -28,3 +28,13 @@ test('corrupt state and local symbolic link are rejected without modifying unrel
   assert.equal(await readFile(other,'utf8'),'preserve');
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('explicit recovery is limited to unsigned transient OFF; signed stop/retirement never rearmed',async()=>{
+ const directory=await mkdtemp(join(await realpath(tmpdir()),'wai-state-recovery-'));
+ try{
+  const s=createDeviceStateStore({directory,sucursal:id(1),equipo:id(2)});await s.provision();
+  await s.save({estado:'apagado',secuencia:0,orden:null});
+  await assert.rejects(s.recoverUnsignedStop());await s.recoverUnsignedStop({confirmed:true});assert.equal((await s.load()).estado,'activo');
+  await s.save({estado:'apagado',secuencia:1,orden:id(3)});await assert.rejects(s.recoverUnsignedStop({confirmed:true}));assert.equal((await s.load()).estado,'apagado');
+ }finally{await rm(directory,{recursive:true,force:true});}
+});

@@ -9,3 +9,17 @@ test('actual commercial runtime: off is zero, multiple direct contacts, exact re
  assert.equal((await room.receive(a.sucursal,{evento:'a'.repeat(64),contacto:dest,texto:'Hola',fecha:w})).estado,'admitido');assert.equal((await room.receive(a.sucursal,{evento:'b'.repeat(64),contacto:'12025550200',texto:'Hola',fecha:w})).estado,'admitido');assert.equal(await room.receive(a.sucursal,{evento:'b'.repeat(64),contacto:a.number,texto:'Hola',fecha:w}),null);
  await room.stop();const n=calls.length;await room.tick();assert.equal(calls.length,n);assert.equal(closed,true);
 });
+
+import {createActualCentralRegistry} from './v2-actual-central-registry.mjs';
+test('commercial central paces roster to first lease, never trips 3-second gateway or persists transient OFF',async()=>{
+ let m=0,w=1700000000000,previous=-Infinity,calls=[],denies=0,opened=0;const version=1;
+ const central=id(90),a={sucursal:id(91),linea:id(92),equipo:id(93),instancia:id(94),number:'12025550111',autorizada:true,revocada:false,revision:1},registry=createActualCentralRegistry({central,enabled:true});
+ const runtime=createActualCommercialRuntime({enabled:true,authorized:true,role:'central',assignments:[],deadline:w+300000,mono:()=>m,wall:()=>w,timeoutMs:1000,dynamicRegistry:registry,registryViaControl:true,authReady:async()=>true,
+  deviceLifecycleFactory:()=>({initialize:async()=>true,canStart:()=>true,deny:async()=>{denies++},apply:async()=>{},finishPending:async()=>{}}),
+  authority:{control:async(req,{registryVersion})=>{assert(m-previous>=3000,'gateway 429');previous=m;calls.push(req.length);if(calls.length===3)return null;
+   return {registro:registryVersion===version?{central,version,sin_cambios:true}:{central,version,locales:[a]},controles:new Map(req.map(r=>[r.sucursal,{...r,estado:'titular',generacion:id(95),lease_ms:45000,retry_ms:25000,senal:false,pendiente:false}]))};},operation:async()=>{throw Error('no work')}},
+  openTransport:async()=>{opened++;let closed=false;return {registered:true,probe:async()=>({ok:true,numero:a.number}),isClosed:()=>closed,close:async()=>{closed=true;return true;},send:async()=>{throw Error('no send')}}}});
+ await runtime.tick();assert.deepEqual(calls,[0]);m=1000;w+=1000;await runtime.tick();assert.deepEqual(calls,[0]);
+ m=4000;w+=3000;await runtime.tick();assert.deepEqual(calls,[0,1]);assert.equal(opened,1);
+ m+=25000;w+=25000;await runtime.tick();assert.deepEqual(calls,[0,1,1]);assert.equal(denies,0);await runtime.stop();assert.equal(runtime.stopped(),true);
+});
