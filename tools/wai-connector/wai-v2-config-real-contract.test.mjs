@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+const S='gestlok_chat_private',id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+test('configured local texts and links, gate + permission, no copy or catalog, independently editable',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create schema ${S};create schema auth;create schema storage;create table storage.objects(bucket_id text,name text,metadata jsonb);create function ${S}.wai_publicidad_imagen_valida(uuid,text) returns boolean language sql stable as $$select $2 like 'https://vgsepaaewbctjsjcpeta.supabase.co/storage/v1/object/public/gestlok-chat-cartas/%'$$;create role anon;create role authenticated;
+ create table ${S}.sucursales(id uuid primary key,slug text,activa boolean);
+ create table ${S}.wai_v2_comercial_locales(sucursal_id uuid primary key,activo boolean,hasta timestamptz);
+ create table ${S}.gate(active boolean);
+ insert into ${S}.gate values(false);
+ create function ${S}.wai_v2_comercial_epoca() returns uuid language sql stable as $$select case when active then '${id(9)}'::uuid end from ${S}.gate$$;
+ create table ${S}.wai_atencion_config(sucursal_id uuid primary key,agente_activo boolean);
+ create table ${S}.wai_enlaces_pedidos(sucursal_id uuid primary key,url text);
+ create table ${S}.plantillas(sucursal_id uuid primary key,plantilla text);
+ create function ${S}.wai_pedido_texto_efectivo(uuid) returns text language sql stable as $$select plantilla from ${S}.plantillas where sucursal_id=$1$$;
+ create table ${S}.wai_publicidad_config(sucursal_id uuid primary key,texto text,imagen_url text,modo text,version uuid);
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+ create table ${S}.roles(sucursal_id uuid,actor uuid,nivel text);
+ create function ${S}.wai_portal_nivel(uuid) returns text language sql stable as $$select nivel from ${S}.roles where sucursal_id=$1 and actor=auth.uid()$$;
+ create function public.gestlok_chat_wai_aviso_retira(uuid) returns text language sql stable as $$select 'Retirá en '||slug from ${S}.sucursales where id=$1$$;`);
+ await db.exec(await readFile(new URL('./wai-v2-config-real-contract.sql',import.meta.url),'utf8'));
+ for(const n of [1,2,3])await db.exec(`insert into ${S}.sucursales values('${id(n)}','local-${n}',true);insert into ${S}.wai_v2_comercial_locales values('${id(n)}',true,now()+interval '1 hour');insert into ${S}.wai_atencion_config values('${id(n)}',true);insert into ${S}.wai_enlaces_pedidos values('${id(n)}','https://local-${n}.example.com/pedido');insert into ${S}.plantillas values('${id(n)}','Pedí en {{enlace}}');insert into ${S}.wai_publicidad_config values('${id(n)}','Promo ${n}','','ambos','${id(n+30)}');`);
+ await db.exec(`insert into ${S}.roles values('${id(1)}','${id(11)}','gestionar'),('${id(2)}','${id(11)}','ver');`);
+ const conf=async(n,t)=> (await db.query(`select ${S}.wai_v2_config_real($1,$2) v`,[id(n),t])).rows[0].v;
+ assert.equal(await conf(1,'pedido'),null);await db.exec(`update ${S}.gate set active=true`);
+ assert.equal((await conf(1,'pedido')).texto,'Pedí en https://local-1.example.com/pedido');
+ assert.equal((await conf(2,'pedido')).texto,'Pedí en https://local-2.example.com/pedido');
+ assert.match((await conf(3,'enlace_web')).texto,/s=local-3/);
+ await db.exec(`update ${S}.plantillas set plantilla='Nuevo {{enlace}}' where sucursal_id='${id(2)}'`);
+ assert.equal((await conf(2,'pedido')).texto,'Nuevo https://local-2.example.com/pedido');
+ await db.exec(`update ${S}.wai_enlaces_pedidos set url='http://example.com' where sucursal_id='${id(2)}';update ${S}.wai_atencion_config set agente_activo=false where sucursal_id='${id(3)}'`);
+ assert.equal(await conf(2,'pedido'),null);assert.equal(await conf(3,'enlace_web'),null);
+ assert.equal(await conf(1,'publicidad'),null);await db.exec(`select set_config('test.uid','${id(11)}',false)`);
+ assert.equal((await conf(1,'aviso_retira')).texto,'Retirá en local-1');assert.equal((await conf(1,'publicidad')).texto,'Promo 1');
+ assert.equal(await conf(2,'aviso_retira'),null);assert.equal(await conf(3,'publicidad'),null);
+ await db.exec(`update ${S}.wai_publicidad_config set imagen_url='https://example.com/photo.jpg' where sucursal_id='${id(1)}'`);
+ assert.equal(await conf(1,'publicidad'),null);const url='https://vgsepaaewbctjsjcpeta.supabase.co/storage/v1/object/public/gestlok-chat-cartas/'+id(1)+'/'+id(88)+'.jpg';await db.query(`update ${S}.wai_publicidad_config set imagen_url=$1 where sucursal_id=$2`,[url,id(1)]);await db.query(`insert into storage.objects values('gestlok-chat-cartas',$1,$2::jsonb)`,[id(1)+'/'+id(88)+'.jpg',JSON.stringify({size:300000})]);assert.equal((await conf(1,'publicidad')).media.bytes,300000);await db.exec(`update storage.objects set metadata='{"size":500000}'`);assert.equal(await conf(1,'publicidad'),null);await db.exec(`update ${S}.wai_v2_comercial_locales set activo=false where sucursal_id='${id(1)}'`);assert.equal(await conf(1,'pedido'),null);
+ const grants=await db.query(`select has_function_privilege('authenticated','${S}.wai_v2_config_real(uuid,text)','EXECUTE') auth,has_function_privilege('anon','${S}.wai_v2_config_real(uuid,text)','EXECUTE') anon`);assert.equal(grants.rows[0].auth,false);assert.equal(grants.rows[0].anon,false);
+ }finally{await db.close()}
+});
