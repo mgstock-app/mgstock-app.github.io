@@ -41,3 +41,11 @@
 .wai-commercial-shell .wai-v2-empty-list{padding:12px 16px}
 .wai-commercial-shell .notice .hint{margin:0}
 @media(max-width:680px){.wai-commercial-shell .topbar{flex-wrap:wrap}.wai-commercial-shell .top-actions{flex-wrap:wrap;flex:1 1 100%;gap:6px}.wai-commercial-shell .toolbar-btn{font-size:12px;min-height:38px;padding:7px 9px}.wai-commercial-shell .wai-visual-actions{padding:8px;flex-wrap:nowrap;overflow-x:auto}.wai-commercial-shell .wai-visual-actions .btn{flex:none}}
+
+/* Old conversation cues, restored without reading any extra message data. */
+.wai-commercial-shell .chat-row .human-label,.wai-commercial-shell .chat-row .wai-contact-manual,.wai-commercial-shell .chat-row .history-label{display:block;margin-top:4px;white-space:normal}
+.wai-commercial-shell .wai-contact-manual{font-size:12px;color:#405c71;font-weight:650}
+.wai-commercial-shell .chat-row.manual:not(.needs-human){border-left:3px solid #7b9bb0}
+.wai-commercial-shell .chat-head[hidden],.wai-commercial-shell .wai-visual-actions[hidden],.wai-commercial-shell .compose[hidden]{display:none!important}
+.wai-commercial-shell .wai-visual-actions .btn{min-height:44px;white-space:normal}
+@media(max-width:680px){.wai-commercial-shell .wai-visual-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:min(30dvh,160px);overflow:auto}.wai-commercial-shell .wai-visual-actions .btn{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;padding:8px}}
