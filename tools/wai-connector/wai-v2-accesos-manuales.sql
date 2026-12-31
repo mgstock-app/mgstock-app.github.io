@@ -9,7 +9,7 @@ begin
  if not exists(select 1 from pg_constraint where conrelid='gestlok_chat_private.wai_v2_comercial_trabajos'::regclass and conname='wai_v2_acceso_integridad') then
   alter table gestlok_chat_private.wai_v2_comercial_trabajos add constraint wai_v2_acceso_integridad check(
    (acceso_tipo is null and acceso_clave is null and acceso_version is null)
-   or (tipo='texto' and acceso_tipo is not null and acceso_clave is not null and acceso_version is not null));
+   or (tipo='texto' and media is null and menu_consulta is null and acceso_tipo is not null and acceso_clave is not null and acceso_version is not null));
  end if;
 end$integridad$;
 -- Existing queue tipo='texto' is intentional: no new runtime or legacy motor.
@@ -133,7 +133,7 @@ begin
  if strpos(d,'t.acceso_tipo is not null')=0 then
   if (length(d)-length(replace(d,anchor,'')))/length(anchor)<>1 then raise exception 'Revisar contrato de reserva';end if;
   nuevo:=replace(d,anchor,$new$  if t.acceso_tipo is not null then
-   validar:=validar and t.acceso_clave=c.clave and t.destino=c.telefono and c.ultimo_contacto_at is not null
+   validar:=validar and t.tipo='texto' and t.media is null and t.menu_consulta is null and t.acceso_clave=c.clave and t.destino=c.telefono and c.ultimo_contacto_at is not null
     and (t.acceso_tipo<>'canal' or c.publicidad_consentimiento_at is not null)
     and encode(sha256(convert_to(t.acceso_tipo||chr(10)||t.texto,'UTF8')),'hex')=t.acceso_version
     and (gestlok_chat_private.wai_v2_acceso_contenido(p_sucursal,t.acceso_tipo)->>'version') is not distinct from t.acceso_version;

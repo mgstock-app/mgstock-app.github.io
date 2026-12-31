@@ -1,0 +1,12 @@
+/* Optional organization controls for the existing commercial shell. */
+.wai-organizacion-controles,.wai-organizacion-contacto,.wai-organizacion-historial{
+ display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;min-width:0
+}
+.wai-organizacion-controles>button,.wai-organizacion-contacto>button,.wai-organizacion-historial>button{
+ min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere
+}
+.wai-organizacion-contacto .btn{flex:0 1 auto}
+.alias-form{max-width:100%;min-width:0}
+.alias-form input{display:block;max-width:100%;width:100%;min-height:44px}
+.alias-form .message-action-buttons{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:640px){.wai-organizacion-contacto>button{flex:1 1 130px}.wai-organizacion-controles>button{flex:1 1 130px}}

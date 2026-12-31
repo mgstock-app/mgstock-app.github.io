@@ -35,7 +35,7 @@ FILES=(
  v2-qa-package.json v2-qa-package-lock.json
 )
 if [[ "$MODE" == "--native" || "$MODE" == "--polls" ]]; then FILES+=(v2-native-package.json v2-native-package-lock.json); fi
-if [[ "$MODE" == "--polls" ]]; then FILES+=(v2-commercial-poll-menu.test.mjs); fi
+if [[ "$MODE" == "--polls" ]]; then FILES+=(v2-commercial-poll-menu.test.mjs v2-commercial-media-category.test.mjs); fi
 for FILE in "${FILES[@]}"; do
  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 \
  "https://raw.githubusercontent.com/mgstock-app/mgstock-app.github.io/$REV/tools/wai-connector/$FILE" -o "$TMP/$FILE"
@@ -50,7 +50,7 @@ else
 fi
 (cd "$TMP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 if [[ "$MODE" == "--polls" ]]; then
- (cd "$TMP" && WAI_POLL_BAILEYS=baileys node --test v2-commercial-poll-menu.test.mjs)
+ (cd "$TMP" && WAI_POLL_BAILEYS=baileys node --test v2-commercial-poll-menu.test.mjs v2-commercial-media-category.test.mjs)
  (cd "$TMP" && node --input-type=module -e 'import{readFileSync,writeFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));if(manifest.ready!==true)throw Error("Manifest no preparado");const {pollCapability}=await loadCommercialWaLibrary({...manifest,nativeButtons:true,pollMenus:true});if(!pollCapability)throw Error("Votaciones no verifican");writeFileSync("v2-commercial-release.json",JSON.stringify({...manifest,nativeButtons:true,pollMenus:true}));')
 elif [[ "$MODE" == "--native" ]]; then
  (cd "$TMP" && node --input-type=module -e 'import{readFileSync,writeFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";import{nativeMenuContent}from"./v2-native-menu-candidate.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));if(manifest.ready!==true)throw Error("Manifest no preparado");const {lib,nativeReply}=await loadCommercialWaLibrary({...manifest,nativeButtons:true});if(typeof nativeReply!=="function")throw Error("Sin compatibilidad nativa");const m=await lib.generateWAMessageContent(nativeMenuContent({tipo:"texto",texto:"Menú de prueba",consulta:"inicio",capable:true}),{upload:()=>{throw Error("No media")}});if((m.interactiveMessage??m.viewOnceMessage?.message?.interactiveMessage)?.nativeFlowMessage?.buttons?.length!==4)throw Error("Botones no verifican");writeFileSync("v2-commercial-release.json",JSON.stringify({...manifest,nativeButtons:true}));')

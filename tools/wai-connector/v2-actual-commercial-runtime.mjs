@@ -1,6 +1,6 @@
 // Draft commercial transport, no automatic installation or activation.
 // The commercial server and signed enrollment must be supplied. No legacy adapter.
-import{validCommercialMedia}from'./v2-commercial-media.mjs';
+import{validCommercialJobMedia}from'./v2-commercial-media.mjs';
 import {randomUUID} from 'node:crypto';
 import {createCommercialSupervisor} from './v2-commercial-supervisor.mjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -95,7 +95,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
   const job=await operation('tomar',{peticion});
   if(job?.estado==='sin_trabajo')return job.mas===true;
   if(job?.estado!=='reservado'||!uuid.test(job.trabajo_id||'')||!uuid.test(job.reserva||'')||
-    !jobs.has(job.tipo)||!validPhone(job.destino)||typeof job.texto!=='string'||!job.texto.length||job.texto.length>2048||(job.media!=null&&(job.tipo!=='publicidad'||!validCommercialMedia(job.media,scope.sucursal))))return;
+    !jobs.has(job.tipo)||!validPhone(job.destino)||typeof job.texto!=='string'||!job.texto.length||job.texto.length>2048||!validCommercialJobMedia(job,scope.sucursal))return;
   if(attempted.has(job.reserva)||attempted.size>=1000){safeNote('reserva_repetida_o_límite');return;}
   attempted.set(job.reserva,{trabajo_id:job.trabajo_id,registered:false,pending:false,delivered:false});
   const ref={trabajo_id:job.trabajo_id,reserva:job.reserva};
@@ -105,7 +105,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
   let result;
   reserved={...ref,destino:phone(job.destino)};
   try{result=await tracked(signal=>wa.send({destino:phone(job.destino),texto:job.texto,
-   trabajo_id:job.trabajo_id,reserva:job.reserva,media:job.media??null,...(job.interaccion==null?{}:{tipo:job.tipo,interaccion:job.interaccion}),signal}));}
+   trabajo_id:job.trabajo_id,reserva:job.reserva,media:job.media??null,...(job.media!=null||job.interaccion!=null?{tipo:job.tipo}:{}),...(job.interaccion==null?{}:{interaccion:job.interaccion}),signal}));}
   catch{result=null;safeNote('envío_incierto');}
   finally{reserved=null;}
   const recorded=await operation('resultado',{...ref,estado:result?.accepted===true?'enviado':result?.attempted===false?'cancelado':'incierto'});
