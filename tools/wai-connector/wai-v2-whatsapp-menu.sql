@@ -134,7 +134,7 @@ begin
   if tipo<>'silencio' then update gestlok_chat_private.wai_v2_contactos set pendiente=true where sucursal_id=p_sucursal and clave=k;end if;
   return jsonb_build_object('estado','humano');
  end if;
- if tipo='silencio' or(tipo='pedido' and c.pedido_at>ahora-interval '30 seconds') or(tipo='enlace_web' and c.bienvenida_at>ahora-interval '24 hours') then return jsonb_build_object('estado','sin_respuesta');end if;
+ if tipo='silencio' or(tipo='pedido' and c.pedido_at>ahora-interval '30 seconds') then return jsonb_build_object('estado','sin_respuesta');end if;
  consulta:=gestlok_chat_private.wai_v2_menu_consulta(p_texto,tipo);
  if consulta is not null and gestlok_chat_private.wai_v2_menu_habilitado(p_sucursal) then
   conf:=gestlok_chat_private.wai_v2_menu_responder(p_sucursal,consulta);tipo:='texto';
