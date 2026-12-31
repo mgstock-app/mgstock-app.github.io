@@ -19,9 +19,9 @@ describe('WAI comercial · fixture visual real sin datos de clientes',()=>{
  const geometry=(w,desktop)=>{
    const d=w.document,q=s=>d.querySelector(s),b=s=>q(s).getBoundingClientRect(),ib=b('.inbox'),ch=b('.chat'),th=b('.thread'),cp=b('.compose'),head=b('.chat-head'),act=b('.wai-visual-actions');
    expect(d.documentElement.scrollWidth).to.be.at.most(w.innerWidth);
-   expect(ch.height).to.be.greaterThan(200);expect(th.height).to.be.greaterThan(75);
+   expect(ch.height).to.be.greaterThan(200);expect(th.height).to.be.greaterThan(desktop?75:149);
    expect(cp.bottom).to.be.at.most(w.innerHeight+2);expect(cp.height).to.be.greaterThan(42);expect(cp.top).to.be.greaterThan(th.bottom-2);
-   expect(head.top).to.be.lessThan(th.top);expect(act.top).to.be.at.least(th.bottom-2);
+   expect(head.top).to.be.lessThan(th.top);if(desktop)expect(act.top).to.be.at.least(th.bottom-2);
    expect(q('.thread').scrollHeight).to.be.greaterThan(q('.thread').clientHeight);
    expect(w.getComputedStyle(q('.thread')).backgroundImage).to.contain('wallpaper-gestlok');
    expect(w.getComputedStyle(q('.bubble')).alignSelf).to.equal('flex-start');expect(w.getComputedStyle(q('.bubble.out')).alignSelf).to.equal('flex-end');
@@ -38,7 +38,10 @@ describe('WAI comercial · fixture visual real sin datos de clientes',()=>{
  it('mobile one pane, back, scrollable thread, visible composer and all actions',()=>{
   fixture(375,667);cy.get('.inbox').should('be.visible');cy.get('.chat').should('not.be.visible');cy.screenshot('wai-mobile-bandeja-sintetica',{capture:'viewport'});cy.contains('.chat-row','Cliente de ensayo').click();cy.contains('.bubble.out','tienda online').should('exist');
   cy.window().then(w=>geometry(w,false));cy.get('.thread').scrollTo('bottom');cy.screenshot('wai-mobile-chat-sintetico',{capture:'viewport'});
-  cy.get('.wai-visual-actions').contains('button','Finalizar chat').scrollIntoView().should('be.visible');
+  cy.get('.wai-operator-panel').should('not.be.visible');
+  cy.get('[aria-label="Acciones del chat"]').click();cy.get('.wai-operator-panel').should('be.visible');cy.window().then(w=>geometry(w,false));cy.get('.wai-operator-panel').contains('button','Finalizar chat').scrollIntoView().should('be.visible');cy.screenshot('wai-mobile-acciones-sinteticas',{capture:'viewport'});
+  cy.go('back');cy.get('.wai-operator-panel').should('not.be.visible');cy.get('.chat').should('be.visible');
+  cy.get('[aria-label="Acciones del chat"]').click();cy.get('.compose textarea').focus();cy.get('.wai-operator-panel').should('not.be.visible');cy.get('.chat').should('be.visible');
   cy.get('[aria-label="Volver a chats"]').click();cy.get('.inbox').should('be.visible');cy.get('.chat').should('not.be.visible');
   cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales','gestlok_chat_wai_v2_bandeja_organizada','gestlok_chat_wai_v2_hilo_organizado','gestlok_chat_wai_v2_bandeja_organizada']));
  });
