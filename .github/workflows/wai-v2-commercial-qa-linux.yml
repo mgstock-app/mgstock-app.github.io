@@ -38,7 +38,7 @@ jobs:
           (cd "$RUNNER_TEMP/wai-v2-qa" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           ln -s "$RUNNER_TEMP/wai-v2-qa/node_modules" tools/wai-connector/node_modules
       - name: Pruebas aisladas del nuevo motor y panel
-        run: node --test tools/wai-connector/v2-*.test.mjs tools/wai-connector/wai-v2-*.test.mjs public/chat/wai/comercial/comercial.test.mjs
+        run: node --test tools/wai-connector/v2-*.test.mjs tools/wai-connector/wai-v2-*.test.mjs public/chat/wai/comercial/comercial.test.mjs public/chat/wai/comercial/borradores.test.mjs
       - name: Concurrencia PostgreSQL 17 sin conexión a Supabase
         env:
           WAI_QA_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
