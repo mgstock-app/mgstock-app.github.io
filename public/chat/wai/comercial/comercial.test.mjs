@@ -29,17 +29,24 @@ test('configuring manager can register and authorize own PC without a central or
 test('direct exclusions shortcut reads the selected local only when clicked, and not for read-only',async()=>{for(const nivel of ['gestionar','configurar','ver']){const f=install(true,{multi:false,activo:false,nivel});await import('./comercial.mjs?excluidos-'+nivel);await settle();const shortcut=button(f.root,'Números excluidos');assert.deepEqual(f.calls,['createClient','gestlok_chat_wai_v2_locales']);if(nivel==='ver'){assert.equal(shortcut,null);}else{assert(shortcut);await shortcut.handlers.click();await settle();assert.deepEqual(f.params.at(-1),{name:'gestlok_chat_panel_whatsapp_excluidos',args:{p_sucursal:id(1),p_accion:'ver'}});assert.match(f.body.text,/Lista de números excluidos/);assert.match(f.body.text,/1 número excluido/);assert.match(f.body.text,/Fixture/);assert.equal(f.calls.length,3);}f.events.pagehide();}});
 
 
-test('simple installer offer: choose same local, one authorization, encrypted launch and no QR polling in repose',async()=>{
- const {preparePcLink,parsePcProtocol,consumePcLink}=await import('../../../'+'../tools/wai-connector/v2-pc-enlace.mjs');
+test('one click Vincular automatically authorizes PC and begins the QR without manual code',async()=>{
+ const {preparePcLink,parsePcProtocol,consumePcLink}=await import('../../../../tools/wai-connector/v2-pc-enlace.mjs');
  const {mkdtemp,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const root=await mkdtemp(join(tmpdir(),'wai-simple-ui-'));const identity={equipo:id(77),instancia:id(78),hash:'c'.repeat(64)};
  const prev=globalThis.fetch;try{
  const offerUrl=await preparePcLink({root,identity,local:'local-demo'});
- const f=install(true,{multi:false,nivel:'configurar',activo:false,pcFixture:true,simple:true,offerUrl});
- const requests=[];globalThis.fetch=async(url,options)=>{const payload=JSON.parse(options.body);requests.push(payload);return{ok:true,json:async()=>({...payload,ticket:'fixture-ticket',expires:Date.now()+300000,publicKey:'fixture-public-key'})}};
- await import('./comercial.mjs?enlace-simple');await settle();assert(button(f.body,'Vincular este local'));assert.deepEqual(f.calls,['createClient','gestlok_chat_wai_v2_locales']);
- await button(f.body,'Vincular este local').handlers.click();await settle();
- const link=find(f.body,e=>e.tagName==='a'&&e.text==='Abrir WAI y mostrar QR');assert(link);assert(link.href.startsWith('gestlok-wai://vincular?d='));assert(!link.href.includes('fixture-ticket'));assert.deepEqual(f.calls,['createClient','gestlok_chat_wai_v2_locales','gestlok_chat_wai_v2_pc_registrar_local','gestlok_chat_wai_v2_qr_pedir']);assert.equal(requests.length,1);
- const v=await consumePcLink({root,payload:parsePcProtocol(link.href).payload,identity});assert.equal(v.authorization.sucursal,id(1));assert.equal(v.orden,id(19));assert.equal(v.authorization.ticket,'fixture-ticket');
+ const f=install(true,{multi:false,nivel:'configurar',activo:false,pcFixture:true,simple:true});
+ const requests=[];let handoff;
+ globalThis.fetch=async(url,options)=>{
+  requests.push(url);
+  if(url.includes('/status?'))return{ok:true,json:async()=>({version:1,setupUrl:offerUrl})};
+  if(url.endsWith('/pair')){const {enlace}=JSON.parse(options.body);handoff=await consumePcLink({root,payload:parsePcProtocol(enlace).payload,identity});return{status:202,json:async()=>({ok:true})};}
+  const payload=JSON.parse(options.body);return{ok:true,json:async()=>({...payload,ticket:'fixture-ticket',expires:Date.now()+300000,publicKey:'fixture-public-key'})};
+ };
+ await import('./comercial.mjs?enlace-one-click');await settle();assert.deepEqual(f.calls,['createClient','gestlok_chat_wai_v2_locales']);assert.deepEqual(requests,[]);
+ await button(f.root,'📱 Vincular').handlers.click();await settle();
+ assert.deepEqual(f.calls,['createClient','gestlok_chat_wai_v2_locales','gestlok_chat_wai_v2_pc_registrar_local','gestlok_chat_wai_v2_qr_pedir','gestlok_chat_wai_v2_qr_estado']);
+ assert.deepEqual(requests,['http://127.0.0.1:17485/status?local=local-demo','https://fixture.invalid/functions/v1/gestlok-wai-v2-admin','http://127.0.0.1:17485/pair']);
+ assert.equal(handoff.authorization.sucursal,id(1));assert.equal(handoff.orden,id(19));assert.equal(handoff.authorization.ticket,'fixture-ticket');assert(!button(f.body,'Vincular este local'));assert(!button(f.body,'Copiar autorización'));
  f.events.pagehide();await settle();assert.equal(f.params.at(-1).args.p_cancelar,true);
  }finally{globalThis.fetch=prev;await rm(root,{recursive:true,force:true});}
 });

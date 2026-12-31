@@ -13,3 +13,20 @@ export async function pcHandoff({offer,sucursal,slug,authorization,orden,vence},
  payload.sobre=await sealQr(JSON.stringify({nonce:offer.nonce,local:slug,authorization:a,orden,vence}),offer.publicKey,scope);return 'gestlok-wai://vincular?d='+enc(payload);
 }
 export function pcStartLink(slug=''){return 'gestlok-wai://preparar'+(typeof slug==='string'&&slug.length<=60&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)?'?local='+encodeURIComponent(slug):'');}
+
+// Only called by the explicit Vincular click. Chromium/Edge may request the
+// standard one-time permission to contact this computer, never a background probe.
+const localBase='http://127.0.0.1:17485';
+const localOpts={mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',targetAddressSpace:'loopback'};
+export async function pcLocalOffer(slug,fetchFn=fetch,signal){
+ if(typeof slug!=='string'||slug.length>60||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))throw Error('Local inválido');
+ const timeout=AbortSignal.timeout(25000),r=await fetchFn(localBase+'/status?local='+encodeURIComponent(slug),{...localOpts,signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ if(!r.ok)throw Error('Asistente no disponible');const data=await r.json();
+ const u=new URL(data.setupUrl);if(data.version!==1||u.origin!=='https://gestlok.com.ar'||u.pathname!=='/chat/wai/comercial/'||u.searchParams.get('local')!==slug)throw Error('Asistente inválido');
+ const o=pcOffer(u.href);if(!o||o.local!==slug)throw Error('Equipo inválido');return o;
+}
+export async function pcLocalPair(enlace,fetchFn=fetch,signal){
+ if(typeof enlace!=='string'||!enlace.startsWith('gestlok-wai://vincular?d=')||enlace.length>8000)throw Error('Vinculación inválida');
+ const timeout=AbortSignal.timeout(12000),r=await fetchFn(localBase+'/pair',{...localOpts,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({enlace}),signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ if(r.status!==202||(await r.json())?.ok!==true)throw Error('Asistente no confirmó');return true;
+}

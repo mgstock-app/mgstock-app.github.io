@@ -67,6 +67,15 @@ export async function recoverCentralControl({config,root,sucursal,equipo,deps,fe
  }finally{await auth?.close();http.stop();}
 }
 async function main(){let flag=process.argv[2],linkIntent=null;
+ if(flag==='--asistente-pc'||flag==='--detener-asistente-pc'){
+  if(process.platform!=='win32'||process.argv.length!==3)throw Error('Asistente Windows inválido');
+  const root=await protectQaDirectory(fixedRoot()),bridge=await import('./v2-pc-asistente.mjs');
+  if(flag==='--detener-asistente-pc'){await bridge.stopPcAssistant(root);return;}
+  await manifest();
+  const server=await bridge.startPcAssistant({root,identity:()=>prepareCommercialPc(root),launch:uri=>spawn(process.execPath,[fileURLToPath(import.meta.url),'--enlace-pc',uri],{shell:false,windowsHide:true,stdio:'ignore'})});
+  process.once('SIGTERM',()=>void server.close());process.once('SIGINT',()=>void server.close());return;
+ }
+
  if(flag==='--conectar-pc'||flag==='--enlace-pc'){
   if(process.platform!=='win32'||process.argv.length!==(flag==='--enlace-pc'?4:3))throw Error('Vinculación Windows inválida');
   await manifest();const link=await import('./v2-pc-enlace.mjs'),root=await protectQaDirectory(fixedRoot());
