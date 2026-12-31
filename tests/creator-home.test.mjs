@@ -318,3 +318,25 @@ test('WAI: rubro declarado por local, herencia visible y motor disponible para t
  assert.deepEqual(JSON.parse(JSON.stringify(r.argsLog[i])),{p_tenant:'b',p_local:'uno',p_rubro:'servicios'});
  html=r.h.view({parts:{}});assert.match(html,/Rubro: Servicios/);assert.match(html,/Rubro: Gastronomía/);
 });
+
+
+test('WAI pausado: la administradora conserva acceso al panel sin consultas WAI ni activación',async()=>{
+ const r=load(async()=>({data:DASH,error:null}));
+ r.window.SPM_CONFIG={serviciosPausados:true};
+ r.h.mode();await tick();await tick();r.h.setTab('wai');
+ const before=r.calls.length;
+ const html=r.h.view({parts:{}});await tick();
+ assert.match(html,/href="\/chat\/wai\/comercial\/"/);
+ assert.match(html,/Abrir panel WAI/);
+ assert.match(html,/Munro, Don Torcuato/);
+ assert.match(html,/WhatsApp permanece apagado/);
+ assert.doesNotMatch(html,/data-wai-commercial|Activar WAI|ajustes y QR/);
+ assert.equal(r.calls.length,before);
+ r.listeners.click({preventDefault(){},target:{closest:s=>s==='[data-wai-commercial]'?{dataset:{waiCommercial:'listar'}}:null}});
+ await tick();assert.equal(r.calls.length,before);
+ const other=load(async()=>({data:DASH}),{email:'other@example.com'});
+ other.window.SPM_CONFIG={serviciosPausados:true};
+ other.h.mode();await tick();other.h.setTab('wai');
+ assert.notEqual(other.h.tab(),'wai');
+ assert.doesNotMatch(other.h.view({parts:{}}),/Abrir panel WAI/);
+});
