@@ -39,7 +39,7 @@ declare p record;r record;f jsonb;txt text;linea text;busqueda text;matches int;
 begin
  if not gestlok_chat_private.wai_v2_menu_habilitado(p_sucursal) then return null;end if;
  if p_consulta='carta' then
-  txt:='📋 Carta y precios'||chr(10)||'Elegí una categoría escribiendo CATEGORÍA y su nombre:'||chr(10);
+  txt:='📋 Carta con fotos y precios'||chr(10)||'Elegí una categoría:'||chr(10);
   for p in select titulo,clave from gestlok_chat_private.wai_carta_paginas where sucursal_id=p_sucursal and activa and length(titulo) between 1 and 90 order by orden,clave limit 21 loop
    linea:='• '||p.titulo||chr(10);
    if length(txt||linea)>1750 then exit;end if;
@@ -47,9 +47,9 @@ begin
   end loop;
   if cant=0 then return null;end if;
   if cant between 2 and 8 and (select count(distinct gestlok_chat_private.wai_v2_menu_normalizar(t)) from jsonb_array_elements_text(cats) t)=cant then
-   return jsonb_build_object('texto',txt||nav,'categorias',cats);
+   return jsonb_build_object('texto',txt||chr(10)||'Escribí CATEGORÍA + nombre, PEDIDO o PERSONA.','categorias',cats);
   end if;
-  return jsonb_build_object('texto',txt||nav);
+  return jsonb_build_object('texto',txt||chr(10)||'Escribí CATEGORÍA + nombre, PEDIDO o PERSONA.');
  end if;
  if p_consulta is null or p_consulta!~'^(categoria|foto|precios) [a-z0-9 ]{1,90}$' then return null;end if;
  busqueda:=substr(p_consulta,strpos(p_consulta,' ')+1);
