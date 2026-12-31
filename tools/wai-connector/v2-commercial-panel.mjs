@@ -2,10 +2,11 @@
 // No eager requests, old RPCs, QR observers or hidden-tab polling. One combined inbox/signal read.
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const hash=/^[a-f0-9]{64}$/;
-const key=/^[0-9]{8,18}$/;
+// Canonical DB keys must pass through unchanged (AR, E.164 or historical digits).
+const key=/^(?:AR:[0-9]{10}|[+][1-9][0-9]{7,14}|[0-9]{8,18})$/;
 export function createCommercialPanel({sucursal,rpc,onUpdate=()=>{},onError=()=>{},visible=()=>true,setTimer=setTimeout,clearTimer=clearTimeout,interval=60000,enabled=false,mayManage=false,confirm=async()=>false,eventId=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')}={}){
  if(!uuid.test(sucursal||'')||typeof rpc!=='function'||interval<60000)throw Error('Panel inválido');
- let active=false,timer=null,busy=false,stopped=false,marca=null,selected=null,generation=0,mutating=false;
+ let active=false,timer=null,busy=false,stopped=false,marca=null,selected=null,generation=0,mutating=false,opening=null;
  function clear(){if(timer!==null){clearTimer(timer);timer=null;}}
  function plan(){clear();if(active&&!stopped&&visible()&&!selected)timer=setTimer(()=>{timer=null;void refresh();},interval);}
  async function refresh({manual=false}={}){
@@ -23,10 +24,22 @@ export function createCommercialPanel({sucursal,rpc,onUpdate=()=>{},onError=()=>
  async function start(){if(!enabled||stopped||active||!visible())return false;active=true;return refresh();}
  function stop(){active=false;stopped=true;generation++;clear();selected=null;marca=null;}
  function visibilityChanged(){if(!visible()){generation++;clear();return;}if(active&&!selected&&!busy)void refresh();}
- async function openContact(clave){
-  if(!active||!visible()||!key.test(clave||''))return false;
+ function openContact(clave){
+  if(!active||stopped||!visible())return Promise.resolve(false);
+  if(!key.test(clave||'')){selected=null;generation++;clear();onError('Clave de conversación inválida.',{scope:'hilo',clave});return Promise.resolve(false);}
+  if(opening?.clave===clave&&opening.epoch===generation)return opening.promise;
   selected=clave;clear();const epoch=++generation;
-  try{const r=await rpc('gestlok_chat_wai_v2_hilo',{p_sucursal:sucursal,p_clave:clave});if(epoch!==generation||selected!==clave||!visible())return false;if(!Array.isArray(r?.mensajes)||r.mensajes.length>50)throw Error();onUpdate({hilo:r,clave});return true;}catch{onError('No se pudo abrir la conversación.');return false;}
+  const request={clave,epoch,promise:null};opening=request;
+  request.promise=(async()=>{let deadline;
+   try{
+    const timeout=new Promise((_,reject)=>{deadline=setTimer(()=>reject(Error('Tiempo de espera agotado')),12000);});
+    const r=await Promise.race([rpc('gestlok_chat_wai_v2_hilo',{p_sucursal:sucursal,p_clave:clave}),timeout]);
+    if(epoch!==generation||selected!==clave||!visible()||!active)return false;
+    if(!Array.isArray(r?.mensajes)||r.mensajes.length>50)throw Error();
+    onUpdate({hilo:r,clave});return true;
+   }catch{if(epoch===generation&&selected===clave&&visible()&&active)onError('No se pudo abrir la conversación.',{scope:'hilo',clave});return false;}
+   finally{if(deadline!==undefined)clearTimer(deadline);if(opening===request)opening=null;}
+  })();return request.promise;
  }
  async function closeContact(){selected=null;generation++;return refresh({manual:true});}
  async function action(accion,{version=null,consent=false}={}){
@@ -42,5 +55,5 @@ export function createCommercialPanel({sucursal,rpc,onUpdate=()=>{},onError=()=>
    if(result?.ok!==true)throw Error();onUpdate({accion,clave,ok:true});return true;
   }catch{onError('No se confirmó la acción. No se reenviará automáticamente.');return false;}finally{mutating=false;}
  }
- return{start,stop,visibilityChanged,refresh:()=>refresh({manual:true}),openContact,closeContact,action};
+ return{start,stop,visibilityChanged,refresh:()=>selected?openContact(selected):refresh({manual:true}),openContact,closeContact,action};
 }
