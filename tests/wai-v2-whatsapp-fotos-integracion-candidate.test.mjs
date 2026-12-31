@@ -71,7 +71,33 @@ const fnStart=rawContract.indexOf('create or replace function gestlok_chat_priva
 assert(fnStart>=0);
 await db.exec('drop function gestlok_chat_private.wai_v2_comercial_operacion(uuid,uuid,uuid,uuid,uuid,text,text,jsonb)');
 await db.exec(rawContract.slice(fnStart,rawContract.indexOf('commit;',fnStart)));
-await db.exec(await readFile(new URL('../tools/wai-connector/wai-v2-whatsapp-foto-nav.sql',import.meta.url),'utf8'));
+// Combined order matches deployed contracts. Missing prerequisite is fail-closed.
+const navSQL=await readFile(new URL('../tools/wai-connector/wai-v2-whatsapp-foto-nav.sql',import.meta.url),'utf8');
+await assert.rejects(db.exec(navSQL),/acceso manual/);await db.exec('rollback;');
+await db.exec(`
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $select 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid$;
+create function gestlok_chat_private.wai_portal_nivel(s uuid) returns text language sql stable as $select case when s='11111111-1111-1111-1111-111111111111'::uuid then 'configurar' end$;
+alter table gestlok_chat_private.wai_v2_comercial_locales add column activo bool default true,add column desde timestamptz default now()-interval '1 hour',add column hasta timestamptz default now()+interval '1 hour';
+alter table gestlok_chat_private.wai_v2_comercial_trabajos add column actor uuid;
+alter table gestlok_chat_private.wai_v2_entradas rename column fecha to creado_at;
+alter table gestlok_chat_private.sucursales add column datos_transferencia text,add column resena_url text;
+create table gestlok_chat_private.wai_v2_comercial_senales(sucursal_id uuid,epoca_global uuid,epoca_local uuid,verificada_hasta timestamptz);
+create table gestlok_chat_private.wai_canal_config(sucursal_id uuid primary key,url text,plantilla text);
+create function gestlok_chat_private.wai_link_resena_activo(s uuid) returns text language sql stable as $select resena_url from gestlok_chat_private.sucursales where id=s and activa$;
+create function gestlok_chat_private.wai_v2_comercial_epoca() returns uuid language sql stable as $select epoca from gestlok_chat_private.wai_v2_comercial_global where id$;
+create function gestlok_chat_private.wai_v2_comercial_epoca_lectura() returns uuid language sql stable as $select gestlok_chat_private.wai_v2_comercial_epoca()$;
+insert into gestlok_chat_private.wai_v2_comercial_senales select l.sucursal_id,g.epoca,l.epoca,now()+interval '10 minutes' from gestlok_chat_private.wai_v2_comercial_locales l cross join gestlok_chat_private.wai_v2_comercial_global g;
+`);
+await db.exec(await readFile(new URL('../tools/wai-connector/wai-v2-contactos-organizacion.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../tools/wai-connector/wai-v2-accesos-manuales.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../tools/wai-connector/wai-v2-whatsapp-fotos-optimizada.sql',import.meta.url),'utf8'));
+const definition=async()=>(await db.query("select pg_get_functiondef('gestlok_chat_private.wai_v2_business_operacion(uuid,uuid,uuid,uuid,uuid,text,text,jsonb)'::regprocedure) d")).rows[0].d;
+const beforeNavDefinition=await definition();assert.match(beforeNavDefinition,/t\.acceso_tipo is not null/);
+await db.exec(navSQL);const afterNavDefinition=await definition();
+const guard=beforeNavDefinition.slice(beforeNavDefinition.indexOf('  if t.acceso_tipo is not null'),beforeNavDefinition.indexOf('  if validar is distinct from true then'));
+assert(guard.length>250&&afterNavDefinition.includes(guard));await db.exec(navSQL);assert.equal(await definition(),afterNavDefinition);
+
 const scopedOp=async(s,op,data)=>(await db.query('select gestlok_chat_private.wai_v2_business_operacion($1,$1,$1,$1,$1,$2,$3,$4) r',[s,'fixture',op,JSON.stringify(data)])).rows[0].r;
 const claim=async(s)=>scopedOp(s,'tomar',{peticion:randomUUID()});
 const resultFor=(j,media=true,estado='enviado')=>({trabajo_id:j.trabajo_id,reserva:j.reserva,estado,...(media?{media_enviada:true}:{})});
@@ -88,5 +114,21 @@ const after=await photoJob(a,'15555550115');assert((await scopedOp(a,'resultado'
 const beforeNav=await photoJob(a,'15555550116');assert((await scopedOp(a,'resultado',resultFor(beforeNav))).mas);await db.query("update gestlok_chat_private.wai_v2_contactos set ultimo_contacto_at=clock_timestamp()+interval '1 second' where sucursal_id=$1 and telefono=$2",[a,beforeNav.destino]);assert.equal((await claim(a)).estado,'sin_trabajo');
 assert.equal((await db.query("select count(*)::int n from gestlok_chat_private.wai_v2_comercial_trabajos where sucursal_id=$1 and continuacion_de=$2",[a,primary.trabajo_id])).rows[0].n,1);
 assert.equal((await db.query("select count(*)::int n from gestlok_chat_private.wai_v2_comercial_trabajos where sucursal_id=$1 and continuacion_de=$2",[b,primary.trabajo_id])).rows[0].n,0);
+// #899 access claims must continue to enforce live config, consent and local scope after nav patch.
+const access=async(s,key,accion,evento)=>(await db.query('select public.gestlok_chat_wai_v2_enviar_acceso($1,$2,$3,$4,true) r',[s,key,accion,evento])).rows[0].r;
+const contact=(s,numero)=>db.query("insert into gestlok_chat_private.wai_v2_contactos(sucursal_id,clave,telefono,ultimo_contacto_at,publicidad_consentimiento_at) values($1,$2,$3,clock_timestamp(),clock_timestamp())",[s,'+'+numero,numero]);
+await contact(a,'15555550121');await contact(b,'15555550121');await contact(a,'15555550122');await contact(a,'15555550123');
+await db.query("update gestlok_chat_private.sucursales set resena_url='https://fixture.invalid/old-review',datos_transferencia='Alias: empresa.a'||chr(10)||'Titular: Comercio A' where id=$1",[a]);
+await db.query("insert into gestlok_chat_private.wai_canal_config values($1,'https://whatsapp.com/channel/FixtureA','Sumate {{enlace}}')",[a]);
+const e=()=>createHash('sha256').update(randomUUID()).digest('hex');
+assert.equal(await access(b,'+15555550121','resena',e()),null);
+assert((await access(a,'+15555550121','resena',e())).ok);
+await db.query("update gestlok_chat_private.sucursales set resena_url='https://fixture.invalid/new-review' where id=$1",[a]);assert.equal((await claim(a)).estado,'sin_trabajo');assert.equal((await claim(b)).estado,'sin_trabajo');
+assert((await access(a,'+15555550122','canal',e())).ok);
+await db.query("update gestlok_chat_private.wai_v2_contactos set publicidad_consentimiento_at=null where sucursal_id=$1 and telefono='15555550122'",[a]);assert.equal((await claim(a)).estado,'sin_trabajo');
+assert((await access(a,'+15555550123','transferencia',e())).ok);
+const allowed=await claim(a);assert.equal(allowed.estado,'reservado');assert.match(allowed.texto,/empresa.a/);assert.equal(allowed.interaccion,undefined);assert.equal((await scopedOp(a,'resultado',resultFor(allowed,false))).estado,'registrado');assert.equal((await claim(a)).estado,'sin_trabajo');
+const archived=await photoJob(a,'15555550124');assert((await scopedOp(a,'resultado',resultFor(archived))).mas);
+await db.query("update gestlok_chat_private.wai_v2_contactos set archivado_at=clock_timestamp() where sucursal_id=$1 and telefono=$2",[a,archived.destino]);assert.equal((await claim(a)).estado,'sin_trabajo');
 for(const e of engines)await e.close();assert.equal(downloads,2);
 console.log('Integrated PGlite + simulated WhatsApp poll/photo/text/horario/order/idle passed',calls,'fixture RPC calls');await db.close();
