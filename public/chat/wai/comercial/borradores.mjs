@@ -1,7 +1,7 @@
 // Manager draft/event ledger. Memory only, one instance per authorized local view.
 // No storage, polling, background sending, transport or business-record access.
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const contactOK=k=>typeof k==='string'&&/^[A-Za-z0-9+_-]{1,128}$/.test(k);
+const contactOK=k=>typeof k==='string'&&/^[A-Za-z0-9+_:-]{1,128}$/.test(k);
 const eventOK=k=>typeof k==='string'&&/^[a-f0-9]{64}$/.test(k);
 export function createCommercialDrafts({sucursal,makeEvent,confirm,enqueue,canSend,maxContacts=100}={}){
  if(!uuid.test(sucursal||'')||typeof makeEvent!=='function'||typeof confirm!=='function'||typeof enqueue!=='function'||typeof canSend!=='function'||!Number.isInteger(maxContacts)||maxContacts<1||maxContacts>256)throw Error('Borradores inválidos');
@@ -42,6 +42,7 @@ export function createCommercialDrafts({sucursal,makeEvent,confirm,enqueue,canSe
    return{estado:'incierto',clave};
   }finally{busy=false;}
  }
+ function hasUncertain(){return !closed&&[...drafts.values()].some(d=>!!d.pending);}
  function close(){closed=true;drafts.clear();}
- return{view,edit,send,close};
+ return{view,edit,send,hasUncertain,close};
 }
