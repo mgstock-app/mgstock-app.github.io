@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 REV="${1:-}"
 MODE="${2:-}"
-if [[ ! "$REV" =~ ^[0-9a-f]{40}$ ]] || [[ $# -gt 2 ]] || [[ "$MODE" != "" && "$MODE" != "--native" ]]; then
+if [[ ! "$REV" =~ ^[0-9a-f]{40}$ ]] || [[ $# -gt 2 ]] || [[ "$MODE" != "" && "$MODE" != "--native" && "$MODE" != "--polls" ]]; then
   echo "Indicá una revisión completa de GitHub autorizada para WAI comercial." >&2
   exit 2
 fi
@@ -29,18 +29,19 @@ trap cleanup EXIT
 FILES=(
  v2-actual-central-registry.mjs v2-commercial-supervisor.mjs v2-lease-fence.mjs
  v2-actual-commercial-runtime.mjs v2-device-lifecycle.mjs v2-device-state.mjs
- v2-http-client-commercial.mjs v2-wa-commercial.mjs v2-native-menu-candidate.mjs v2-derived-device-token.mjs v2-commercial-media.mjs
+ v2-http-client-commercial.mjs v2-wa-commercial.mjs v2-native-menu-candidate.mjs v2-commercial-poll-menu.mjs v2-derived-device-token.mjs v2-commercial-media.mjs
  v2-runtime-commercial.mjs v2-pairing-commercial.mjs v2-commercial-qr-crypto.mjs
  v2-private-root.mjs v2-auth-standalone.mjs v2-windows-commercial-retire.mjs v2-commercial-cli.mjs v2-commercial-release.json
  v2-qa-package.json v2-qa-package-lock.json
 )
-if [[ "$MODE" == "--native" ]]; then FILES+=(v2-native-package.json v2-native-package-lock.json); fi
+if [[ "$MODE" == "--native" || "$MODE" == "--polls" ]]; then FILES+=(v2-native-package.json v2-native-package-lock.json); fi
+if [[ "$MODE" == "--polls" ]]; then FILES+=(v2-commercial-poll-menu.test.mjs); fi
 for FILE in "${FILES[@]}"; do
  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 \
  "https://raw.githubusercontent.com/mgstock-app/mgstock-app.github.io/$REV/tools/wai-connector/$FILE" -o "$TMP/$FILE"
  case "$FILE" in *.mjs|*.cjs) node --check "$TMP/$FILE";; esac
 done
-if [[ "$MODE" == "--native" ]]; then
+if [[ "$MODE" == "--native" || "$MODE" == "--polls" ]]; then
  mv -- "$TMP/v2-native-package.json" "$TMP/package.json"
  mv -- "$TMP/v2-native-package-lock.json" "$TMP/package-lock.json"
 else
@@ -48,7 +49,10 @@ else
  mv -- "$TMP/v2-qa-package-lock.json" "$TMP/package-lock.json"
 fi
 (cd "$TMP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-if [[ "$MODE" == "--native" ]]; then
+if [[ "$MODE" == "--polls" ]]; then
+ (cd "$TMP" && WAI_POLL_BAILEYS=baileys node --test v2-commercial-poll-menu.test.mjs)
+ (cd "$TMP" && node --input-type=module -e 'import{readFileSync,writeFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));if(manifest.ready!==true)throw Error("Manifest no preparado");const {pollCapability}=await loadCommercialWaLibrary({...manifest,nativeButtons:true,pollMenus:true});if(!pollCapability)throw Error("Votaciones no verifican");writeFileSync("v2-commercial-release.json",JSON.stringify({...manifest,nativeButtons:true,pollMenus:true}));')
+elif [[ "$MODE" == "--native" ]]; then
  (cd "$TMP" && node --input-type=module -e 'import{readFileSync,writeFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";import{nativeMenuContent}from"./v2-native-menu-candidate.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));if(manifest.ready!==true)throw Error("Manifest no preparado");const {lib,nativeReply}=await loadCommercialWaLibrary({...manifest,nativeButtons:true});if(typeof nativeReply!=="function")throw Error("Sin compatibilidad nativa");const m=await lib.generateWAMessageContent(nativeMenuContent({tipo:"texto",texto:"Menú de prueba",consulta:"inicio",capable:true}),{upload:()=>{throw Error("No media")}});if((m.interactiveMessage??m.viewOnceMessage?.message?.interactiveMessage)?.nativeFlowMessage?.buttons?.length!==4)throw Error("Botones no verifican");writeFileSync("v2-commercial-release.json",JSON.stringify({...manifest,nativeButtons:true}));')
 fi
 node "$TMP/v2-commercial-cli.mjs" --estado
