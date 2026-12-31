@@ -17,4 +17,9 @@ assert.deepEqual(await resolveCommercialMediaContent({media:m,sucursal:a,texto:'
 assert.equal(await resolveCommercialMediaContent({media:pub,sucursal:a,texto:'Pub',mediaBudget:fail,signal,stillAllowed:()=>true}),null);
 assert.equal(await resolveCommercialMediaContent({media:m,sucursal:b,texto:'Precios',mediaBudget:fail,signal,stillAllowed:()=>true}),null);
 let active=true;assert.equal(await resolveCommercialMediaContent({media:m,sucursal:a,texto:'Precios',mediaBudget:{download:async()=>{active=false;return null}},signal,stillAllowed:()=>active}),null);
+const allowed=['46f2c7f2-134a-4b03-bee0-d28eb4d1a5a5','6c910c3a-fc10-4ef9-84ab-61c7290aca6c'];
+const variant='https://gestlok.com.ar/chat/carta-wai/empanadas-sabores-20261231.jpg';
+for(const id of allowed){const photo={kind:'carta',sucursal:id,url:variant,bytes:394374,caption:'Precios'};assert(validCommercialMedia(photo,id));assert(!validCommercialMedia({...photo,bytes:394375},id));assert(!validCommercialJobMedia({tipo:'publicidad',media:photo},id));assert(!validCommercialMedia({...photo,sucursal:a},a));}
+assert(!validCommercialMedia({kind:'carta',sucursal:a,url:variant,bytes:394374,caption:'Precios'},a));
+const tampered=Buffer.alloc(394374);tampered.set([255,216,255]);const tamperedBudget=createCommercialMediaBudget({fetchFn:async()=>new Response(tampered,{headers:{'content-type':'image/jpeg','content-length':'394374'}})});assert.equal(await tamperedBudget.download({kind:'carta',sucursal:allowed[0],url:variant,bytes:394374,caption:'Precios'},allowed[0]),null);
 console.log('Media category scope/cache/fallback checks passed');
