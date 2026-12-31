@@ -2,7 +2,7 @@ import{availableAccesses,createManualAccess}from'./accesos.mjs?v=20270101-acceso
 import{contactStatus,activityLabel,messageStatus}from'./presentacion.mjs?v=20270101-paridad';
 import{createInboxCues,inboxCueControls,inboxCueSummary,contactCue}from'./avisos.mjs?v=20261231-avisos';
 import{createOrganizedPanel,organizationInboxControls,organizationContactControls,organizationAliasForm,organizationHistoryControls,contactPresentation}from'./organizacion.mjs?v=20261231-organizacion';
-import{createLocalTools}from'./herramientas-local.mjs?v=20270101-ajustes';
+import{createLocalTools}from'./herramientas-local.mjs?v=20270101-excluidos';
 import{createCommercialDrafts}from'./borradores.mjs';
 import{createCommercialPanel}from'./panel.mjs?v=20261231-clave-canonica';import{createQrViewer}from'./qr-crypto.mjs';
 const root=document.getElementById('wai-commercial-root'),C=window.GESTLOK_CHAT_CONFIG,flag=C?.waiComercial===true,uid=()=>crypto.randomUUID(),event=()=>uid().replaceAll('-','')+uid().replaceAll('-','');
@@ -66,10 +66,10 @@ async function openLocal(s){
  const localBrand=el('div',{class:'brand'},el('img',{src:'/chat/gestlok-monograma.svg',alt:''}),el('div',{},el('strong',{},'GESTLOK ',el('span',{},'WAI')),el('small',{},s.nombre||s.slug)));
  const notice=el('div',{class:'notice',role:'status'},dot,sign,note,toolbar('Actualizar',()=>current?loadContact(current):(s.activo||organized)?controller.refresh():directory()));
  note.className='hint';say('');
- const openTools=()=>{if(!toolsDialog)toolsDialog=createLocalTools({sucursal:s.id,nivel:s.nivel,rpc,el,btn,input,body:document.body,storage:sb.storage,storageOrigin:new URL(C.url).origin,menuWhatsapp:C.waiComercialMenuWhatsapp===true,nativeButtons:C.waiComercialBotonesNativos===true,canAdmin:isAdmin,confirm:x=>confirm(x),onClose:()=>{toolsDialog=null}});};
+ const openTools=(section=null)=>{if(!toolsDialog)toolsDialog=createLocalTools({sucursal:s.id,nivel:s.nivel,rpc,el,btn,input,body:document.body,storage:sb.storage,storageOrigin:new URL(C.url).origin,menuWhatsapp:C.waiComercialMenuWhatsapp===true,nativeButtons:C.waiComercialBotonesNativos===true,canAdmin:isAdmin,confirm:x=>confirm(x),onClose:()=>{toolsDialog=null}});if(section&&toolsDialog)void toolsDialog.open(section);};
  const shell=el('main',{class:'shell wai-commercial-shell'},
-  el('header',{class:'topbar'},localBrand,el('div',{class:'top-actions'},directoryAllowed?toolbar('Mis locales',()=>{if(canLeave())void directory({forceList:true});}):null,canManage?toolbar('📱 Vincular',()=>openSync(s)):null,canManage?toolbar('⚙ Ajustes',openTools):null,canManage?toolbar('Sincronización',()=>openSync(s)):null,toolbar('Salir',async()=>{if(!confirm('¿Cerrar sesión de WAI?')||!canLeave())return;cleanup();await sb.auth.signOut();location.reload()}))),
-  notice,el('div',{class:'workspace'},el('aside',{class:'inbox'},el('div',{class:'inbox-head'},el('p',{class:'eyebrow'},'Bandeja del local'),el('h2',{class:'inbox-title'},'Conversaciones'),canManage?actionBtn('+ Nuevo chat',()=>newChat(s),!s.activo,true):null,search,organized?orgInbox:null,organized?cueControls:null,organized?cueNotice:null),list),el('section',{class:'chat','aria-label':'Conversación seleccionada'},head,organized?orgHistory:null,thread,operatorPanel,draftStatus,compose)));
+  el('header',{class:'topbar'},localBrand,el('div',{class:'top-actions'},directoryAllowed?toolbar('Mis locales',()=>{if(canLeave())void directory({forceList:true});}):null,canManage?toolbar('📱 Vincular',()=>openSync(s)):null,canManage?toolbar('⚙ Ajustes',()=>openTools()):null,canManage?toolbar('Sincronización',()=>openSync(s)):null,toolbar('Salir',async()=>{if(!confirm('¿Cerrar sesión de WAI?')||!canLeave())return;cleanup();await sb.auth.signOut();location.reload()}))),
+  notice,el('div',{class:'workspace'},el('aside',{class:'inbox'},el('div',{class:'inbox-head'},el('p',{class:'eyebrow'},'Bandeja del local'),el('h2',{class:'inbox-title'},'Conversaciones'),canManage?el('div',{class:'wc-row'},actionBtn('+ Nuevo chat',()=>newChat(s),!s.activo,true),actionBtn('Números excluidos',()=>openTools('excluidos'))):null,search,organized?orgInbox:null,organized?cueControls:null,organized?cueNotice:null),list),el('section',{class:'chat','aria-label':'Conversación seleccionada'},head,organized?orgHistory:null,thread,operatorPanel,draftStatus,compose)));
  root.replaceChildren(shell);
  function threadFailed(clave,message='No se pudo abrir la conversación.'){
   if(clave!==current)return;
