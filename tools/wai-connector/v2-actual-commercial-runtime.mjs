@@ -132,11 +132,11 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
    trabajo_id:job.trabajo_id,reserva:job.reserva,media:job.media??null,...(job.media!=null||job.interaccion!=null?{tipo:job.tipo}:{}),...(job.interaccion==null?{}:{interaccion:job.interaccion}),signal}));}
   catch{result=null;safeNote('envío_incierto');}
   finally{reserved=null;}
-  const recorded=await operation('resultado',{...ref,estado:result?.accepted===true?'enviado':result?.attempted===false?'cancelado':'incierto'});
+  const recorded=await operation('resultado',{...ref,estado:result?.accepted===true?'enviado':result?.attempted===false?'cancelado':'incierto',...(result?.accepted===true&&job.media?.kind==='carta'&&result.mediaEnviada===true?{media_enviada:true}:{})});
   const pendingReceipt=attempted.get(job.reserva);
   if(result?.accepted===true&&['registrado','ya_registrado'].includes(recorded?.estado)){pendingReceipt.registered=true;if(pendingReceipt.pending&&!pendingReceipt.delivered){pendingReceipt.delivered=true;await operation('entrega',ref);}} 
   if(result?.accepted!==true&&result?.attempted!==false){verified=false;closed=true;return false;}
-  return job.mas===true;
+  return job.mas===true||recorded?.estado==='registrado'&&recorded.mas===true;
  }
  function tick(){
   if(closed)return Promise.resolve();

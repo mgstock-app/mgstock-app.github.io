@@ -23,7 +23,7 @@ function safeOperation(name,d){
  
  if(name==='recibir')return keys.length===4&&safeDigest(d.evento)&&/^[1-9][0-9]{7,14}$/.test(d.contacto||'')&&typeof d.texto==='string'&&Buffer.byteLength(d.texto)<=4096&&Number.isSafeInteger(d.fecha);
  if(name==='tomar')return keys.length===1&&validId(d.peticion);
- if(name==='resultado')return keys.length===3&&validId(d.trabajo_id)&&validId(d.reserva)&&['enviado','incierto','cancelado'].includes(d.estado);
+ if(name==='resultado')return (keys.length===3&&!Object.hasOwn(d,'media_enviada')||keys.length===4&&d.media_enviada===true&&d.estado==='enviado')&&validId(d.trabajo_id)&&validId(d.reserva)&&['enviado','incierto','cancelado'].includes(d.estado);
  if(name==='entrega')return keys.length===2&&validId(d.trabajo_id)&&validId(d.reserva);
  return false;
 }
@@ -134,6 +134,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
    if(x.tipo==='texto'&&x.media==null&&x.interaccion&&typeof x.interaccion==='object'&&!Array.isArray(x.interaccion)){
     const i=x.interaccion;
     if(i.consulta==='inicio'||i.consulta==='promos')interaccion={consulta:i.consulta};
+    else if(i.consulta==='foto_nav'&&typeof i.categoria==='string'&&/^[a-z0-9]+(?: [a-z0-9]+)*$/.test(i.categoria)&&i.categoria.length<=90&&['otras','promos','pedido'].every(k=>typeof i[k]==='boolean'))interaccion={consulta:'foto_nav',categoria:i.categoria,otras:i.otras,promos:i.promos,pedido:i.pedido};
     else if(i.consulta==='carta'&&Array.isArray(i.categorias)&&i.categorias.length>=1&&i.categorias.length<=8&&i.categorias.every(c=>typeof c==='string'&&c.trim().length>0&&c.length<=60&&!/[\u0000-\u001f\u007f]/.test(c))){
      const normalized=i.categorias.map(c=>c.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
      if(normalized.every(Boolean)&&new Set(normalized).size===normalized.length)interaccion={consulta:'carta',categorias:i.categorias.map(c=>c.trim())};
@@ -141,7 +142,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
    }
    return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,mas:x.mas===true,...(media?{media}:{}),...(interaccion?{interaccion}:{})};
   }
-  return {estado:x.estado.slice(0,40),...(name==='tomar'?{mas:x.mas===true}:{})};
+  return {estado:x.estado.slice(0,40),...(name==='tomar'||name==='resultado'&&x.estado==='registrado'&&x.mas===true?{mas:x.mas===true}:{})};
  }
  return async function handle(req){
   if(req.method!=='POST')return json(405,{error:'método'});

@@ -65,5 +65,28 @@ await A.inbound({conversation:'CATEGORÍA Pizzas INDI'});job=await q(a,'','claim
 await A.inbound({conversation:'Horarios y ubicación'});job=await q(a,'','claim');assert.match(job.texto,new RegExp(a));assert((await A.send(job)).accepted);assert.equal(downloads,2);
 await B.inbound({conversation:'Pedido'});job=await q(b,'','claim');assert.match(job.texto,new RegExp(b));assert.equal(job.menu_consulta,undefined);assert((await B.send(job)).accepted);assert.equal(downloads,2);
 assert.equal(await q(c,'carta'),null);const before=calls;await new Promise(r=>setTimeout(r,60));assert.equal(calls,before);
+// Candidate second reserved job only after the exact primary accepted media result.
+const rawContract=await readFile(new URL('../tools/wai-connector/wai-v2-comercial-contract.sql',import.meta.url),'utf8');
+const fnStart=rawContract.indexOf('create or replace function gestlok_chat_private.wai_v2_comercial_operacion(');
+assert(fnStart>=0);
+await db.exec('drop function gestlok_chat_private.wai_v2_comercial_operacion(uuid,uuid,uuid,uuid,uuid,text,text,jsonb)');
+await db.exec(rawContract.slice(fnStart,rawContract.indexOf('commit;',fnStart)));
+await db.exec(await readFile(new URL('../tools/wai-connector/wai-v2-whatsapp-foto-nav.sql',import.meta.url),'utf8'));
+const scopedOp=async(s,op,data)=>(await db.query('select gestlok_chat_private.wai_v2_business_operacion($1,$1,$1,$1,$1,$2,$3,$4) r',[s,'fixture',op,JSON.stringify(data)])).rows[0].r;
+const claim=async(s)=>scopedOp(s,'tomar',{peticion:randomUUID()});
+const resultFor=(j,media=true,estado='enviado')=>({trabajo_id:j.trabajo_id,reserva:j.reserva,estado,...(media?{media_enviada:true}:{})});
+const photoJob=async(s,contact)=>{await q(s,'CATEGORÍA Pizzas Family','receive',contact);const j=await claim(s);assert(j.media);return j;};
+const primary=await photoJob(a,'15555550111'),r1=await scopedOp(a,'resultado',resultFor(primary));assert.deepEqual(r1,{estado:'registrado',mas:true});
+assert.equal((await scopedOp(a,'resultado',resultFor(primary))).estado,'ya_registrado');
+assert.equal(await scopedOp(b,'resultado',resultFor(primary)),null);
+const nav=await claim(a);assert.equal(nav.estado,'reservado');assert.notEqual(nav.trabajo_id,primary.trabajo_id);assert.notEqual(nav.reserva,primary.reserva);assert.deepEqual(nav.interaccion,{consulta:'foto_nav',categoria:'pizzas family',otras:true,promos:false,pedido:true});assert.equal(nav.destino,primary.destino);assert.equal(nav.media,null);
+assert.equal((await scopedOp(a,'resultado',resultFor(nav,false))).estado,'registrado');assert.equal((await claim(a)).estado,'sin_trabajo');
+const fallback=await photoJob(a,'15555550112');assert.equal((await scopedOp(a,'resultado',resultFor(fallback,false))).estado,'registrado');assert.equal((await claim(a)).estado,'sin_trabajo');
+const uncertain=await photoJob(a,'15555550113');assert.equal(await scopedOp(a,'resultado',resultFor(uncertain,true,'incierto')),null);assert.equal((await scopedOp(a,'resultado',resultFor(uncertain,false,'incierto'))).estado,'registrado');assert.equal((await claim(a)).estado,'sin_trabajo');
+const stale=await photoJob(a,'15555550114');await db.query("update gestlok_chat_private.wai_v2_contactos set ultimo_contacto_at=clock_timestamp()+interval '1 second' where sucursal_id=$1 and telefono=$2",[a,stale.destino]);assert.equal((await scopedOp(a,'resultado',resultFor(stale))).estado,'registrado');assert.equal((await claim(a)).estado,'sin_trabajo');
+const after=await photoJob(a,'15555550115');assert((await scopedOp(a,'resultado',resultFor(after))).mas);await db.query("update gestlok_chat_private.wai_v2_contactos set manual=true where sucursal_id=$1 and telefono=$2",[a,after.destino]);assert.equal((await claim(a)).estado,'sin_trabajo');
+const beforeNav=await photoJob(a,'15555550116');assert((await scopedOp(a,'resultado',resultFor(beforeNav))).mas);await db.query("update gestlok_chat_private.wai_v2_contactos set ultimo_contacto_at=clock_timestamp()+interval '1 second' where sucursal_id=$1 and telefono=$2",[a,beforeNav.destino]);assert.equal((await claim(a)).estado,'sin_trabajo');
+assert.equal((await db.query("select count(*)::int n from gestlok_chat_private.wai_v2_comercial_trabajos where sucursal_id=$1 and continuacion_de=$2",[a,primary.trabajo_id])).rows[0].n,1);
+assert.equal((await db.query("select count(*)::int n from gestlok_chat_private.wai_v2_comercial_trabajos where sucursal_id=$1 and continuacion_de=$2",[b,primary.trabajo_id])).rows[0].n,0);
 for(const e of engines)await e.close();assert.equal(downloads,2);
 console.log('Integrated PGlite + simulated WhatsApp poll/photo/text/horario/order/idle passed',calls,'fixture RPC calls');await db.close();

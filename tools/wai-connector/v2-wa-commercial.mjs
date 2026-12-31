@@ -110,10 +110,10 @@ export async function createCommercialWaTransport({assignment,scope,socket,auth,
   reservations.add(reserva); // Never attempt a reserved send twice, even if network acknowledgement is lost.
   networkPending=(async()=>{
    let poll=null;
-   try{let content=nativeMenuContent({tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,capable:!polls&&typeof nativeReply==='function'&&!media});if(media){content=await resolveCommercialMediaContent({media,sucursal:scope.sucursal,texto,mediaBudget,signal,stillAllowed:()=>ready()&&canSend({scope,destino:phone(destino),trabajo_id,reserva})===true});if(!content||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};}if(polls&&!media){poll=polls.prepare(phone(destino),{tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias});if(poll)content=poll.content;}
+   try{let content=nativeMenuContent({tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,capable:!polls&&typeof nativeReply==='function'&&!media});if(media){content=await resolveCommercialMediaContent({media,sucursal:scope.sucursal,texto,mediaBudget,signal,stillAllowed:()=>ready()&&canSend({scope,destino:phone(destino),trabajo_id,reserva})===true});if(!content||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};}if(polls&&!media){poll=polls.prepare(phone(destino),{tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,categoria:interaccion?.categoria,otras:interaccion?.otras,promos:interaccion?.promos,pedido:interaccion?.pedido});if(poll)content=poll.content;}
     const result=await socket.sendMessage(phone(destino)+'@s.whatsapp.net',content,poll?{messageId:poll.id}:undefined);if(poll&&!polls.settle(poll.id,result?.key?.id))return {accepted:false};
     const id=result?.key?.id;if(!id||typeof id!=='string'||sent.has(id)||sent.size>=1024)return {accepted:false};
-    sent.set(id,{trabajo_id,reserva,destino:phone(destino)});return {accepted:!closed&&!signal?.aborted};
+    sent.set(id,{trabajo_id,reserva,destino:phone(destino)});const accepted=!closed&&!signal?.aborted;return {accepted,...(accepted&&polls&&media?.kind==='carta'&&content.image?{mediaEnviada:true}:{})};
    }catch{if(poll)polls?.settle(poll.id,null);return {accepted:false};}
   })();
   try{return await networkPending;}finally{networkPending=null;}
