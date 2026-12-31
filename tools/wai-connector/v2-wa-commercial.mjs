@@ -2,7 +2,8 @@
 // No legacy RPC, QR, socket creation, downloads or unsolicited sending in this module.
 // Every send requires an exact reserved job checked by the caller and current lease authority.
 import{nativeMenuContent,nativeMenuReply}from'./v2-native-menu-candidate.mjs';
-import{validCommercialMedia}from'./v2-commercial-media.mjs';
+import{createCommercialPollMenu}from'./v2-commercial-poll-menu.mjs';
+import{validCommercialJobMedia,resolveCommercialMediaContent}from'./v2-commercial-media.mjs';
 import {createHash} from 'node:crypto';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const phone=x=>typeof x==='string'?x.replace(/^\+/,''):'';
@@ -15,7 +16,7 @@ function textOf(message){
 }
 function timestamp(v){try{if(typeof v==='bigint')return Number(v);if(typeof v==='number')return v;if(typeof v?.toNumber==='function')return v.toNumber();return NaN;}catch{return NaN;}}
 function delay(ms){return new Promise(r=>setTimeout(r,ms));}
-export function normalizeCommercialInbound({message,scope,expected,now=Date.now(),nativeReply=null}){
+export function normalizeCommercialInbound({message,scope,expected,now=Date.now(),nativeReply=null,pollVote=null}){
  if(!scope||!UUID.test(scope.linea||'')||!UUID.test(scope.sucursal||'')||!valid(expected)||
  !message?.key||message.key.fromMe!==false||typeof message.key.id!=='string'||message.key.id.length<1||message.key.id.length>150)return null;
  const remote=message.key.remoteJid,alternate=message.key.remoteJidAlt;
@@ -26,22 +27,23 @@ export function normalizeCommercialInbound({message,scope,expected,now=Date.now(
  const raw=message.message?.ephemeralMessage?.message??message.message;
  // No download, no media bytes in RPC. Only a non-content marker for manager review.
  let selected=null;if(typeof nativeReply==='function'){try{selected=nativeMenuReply(nativeReply(message));}catch{}}
- const t=textOf(message.message)??selected??(raw?.imageMessage||raw?.documentMessage||raw?.videoMessage||raw?.audioMessage?'[Adjunto recibido en WhatsApp]':null);
+ const t=pollVote?.text??textOf(message.message)??selected??(raw?.imageMessage||raw?.documentMessage||raw?.videoMessage||raw?.audioMessage?'[Adjunto recibido en WhatsApp]':null);
  if(t===null)return null;
- const event=createHash('sha256').update(JSON.stringify([scope.sucursal,scope.linea,contact,message.key.id])).digest('hex');
+ const event=createHash('sha256').update(JSON.stringify([scope.sucursal,scope.linea,contact,pollVote?'poll:'+pollVote.id:message.key.id])).digest('hex');
  return {evento:event,contacto:contact,texto:t,fecha:Math.floor(ms)};
 }
-export async function createCommercialWaTransport({assignment,scope,socket,auth,authorized=false,canSend,mediaBudget=null,nativeReply=null,onInbound=async()=>null,onDelivery=async()=>{},onOverflow=()=>{},now=Date.now,timeoutMs=7000}={}){
+export async function createCommercialWaTransport({assignment,scope,socket,auth,authorized=false,canSend,mediaBudget=null,nativeReply=null,pollCapability=null,onInbound=async()=>null,onDelivery=async()=>{},onOverflow=()=>{},now=Date.now,timeoutMs=7000}={}){
  if(authorized!==true||typeof canSend!=='function'||!assignment||!scope||!valid(assignment.number)||!socket?.ev?.on||
  typeof socket.query!=='function'||typeof socket.sendMessage!=='function'||typeof socket.end!=='function'||
  auth?.state?.creds?.registered!==true||typeof auth.saveCreds!=='function'||typeof auth.flush!=='function'||typeof auth.close!=='function'||
  !Number.isSafeInteger(timeoutMs)||timeoutMs<20||timeoutMs>7000)throw Error('Transporte comercial no autorizado');
  let connected=socket.ws?.isOpen===true,closed=false,confirmedClosed=false,closing=null,active=false,networkPending=null,draining=null;
  const queue=[],seen=new Map(),sent=new Map(),reservations=new Set(),acknowledged=new Set(),receiptTasks=new Set();
+ const polls=pollCapability?createCommercialPollMenu({...pollCapability,ownJids:()=>[socket.user?.id,socket.user?.lid,auth.state.creds.me?.id,auth.state.creds.me?.lid],now}):null;
  const currentNumber=()=>jidNumber(socket.user?.id??auth.state.creds.me?.id);
  const ready=()=>active&&connected&&!closed&&socket.ws?.isOpen===true&&currentNumber()===phone(assignment.number);
  const deactivateReceiver=()=>{active=false;};
- function drop(){active=false;connected=false;queue.length=0;}
+ function drop(){active=false;connected=false;queue.length=0;polls?.clear();}
  function drain(){
   if(draining||!ready()||!queue.length)return draining??Promise.resolve();
   draining=(async()=>{while(ready()&&queue.length){const item=queue.shift();if(now()-item.fecha>120000||seen.has(item.evento))continue;
@@ -57,7 +59,16 @@ export async function createCommercialWaTransport({assignment,scope,socket,auth,
   if(closed||!['notify','append'].includes(e?.type)||!Array.isArray(e.messages))return;
   for(const m of e.messages.slice(0,200)){
    if(queue.length>=200){onOverflow();break;}
-   const item=normalizeCommercialInbound({message:m,scope,expected:assignment.number,now:now(),nativeReply});
+   const raw=m.message?.ephemeralMessage?.message??m.message;
+   let pollVote=null;
+   if(raw?.pollUpdateMessage){
+    if(!connected||closed||!polls)continue;
+    // Apply all normal ingress guards before consuming a poll.
+    const envelope=normalizeCommercialInbound({message:{...m,message:{conversation:'poll-check'}},scope,expected:assignment.number,now:now()});
+    if(!envelope)continue;
+    pollVote=polls.vote(m,envelope.contacto);if(!pollVote)continue;
+   }
+   const item=normalizeCommercialInbound({message:m,scope,expected:assignment.number,now:now(),nativeReply:polls?null:nativeReply,pollVote});
    if(item&&!seen.has(item.evento)&&!queue.some(q=>q.evento===item.evento))queue.push(item);
   }
   if(active)void drain();
@@ -95,13 +106,15 @@ export async function createCommercialWaTransport({assignment,scope,socket,auth,
  async function send({destino,texto,trabajo_id,reserva,media=null,tipo=null,interaccion=null,signal}={}){
   if(!ready()||signal?.aborted||!valid(destino)||phone(destino)===phone(assignment.number)||typeof texto!=='string'||!texto||texto.length>2048||
    !UUID.test(trabajo_id||'')||!UUID.test(reserva||'')||networkPending||reservations.has(reserva)||reservations.size>=1024||sent.size>=1024||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return {accepted:false};
-  if(media!==null&&(!validCommercialMedia(media,scope.sucursal)||typeof mediaBudget?.download!=='function'))return {accepted:false,attempted:false};
+  if(media!==null&&(!validCommercialJobMedia({tipo,media},scope.sucursal)||typeof mediaBudget?.download!=='function'))return {accepted:false,attempted:false};
   reservations.add(reserva); // Never attempt a reserved send twice, even if network acknowledgement is lost.
   networkPending=(async()=>{
-   try{let content=nativeMenuContent({tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,capable:typeof nativeReply==='function'&&!media});if(media){const image=await mediaBudget.download(media,scope.sucursal,signal);if(!image||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};content={image,caption:media.caption};}const result=await socket.sendMessage(phone(destino)+'@s.whatsapp.net',content);
+   let poll=null;
+   try{let content=nativeMenuContent({tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,capable:!polls&&typeof nativeReply==='function'&&!media});if(media){content=await resolveCommercialMediaContent({media,sucursal:scope.sucursal,texto,mediaBudget,signal,stillAllowed:()=>ready()&&canSend({scope,destino:phone(destino),trabajo_id,reserva})===true});if(!content||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};}if(polls&&!media){poll=polls.prepare(phone(destino),{tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias});if(poll)content=poll.content;}
+    const result=await socket.sendMessage(phone(destino)+'@s.whatsapp.net',content,poll?{messageId:poll.id}:undefined);if(poll&&!polls.settle(poll.id,result?.key?.id))return {accepted:false};
     const id=result?.key?.id;if(!id||typeof id!=='string'||sent.has(id)||sent.size>=1024)return {accepted:false};
     sent.set(id,{trabajo_id,reserva,destino:phone(destino)});return {accepted:!closed&&!signal?.aborted};
-   }catch{return {accepted:false};}
+   }catch{if(poll)polls?.settle(poll.id,null);return {accepted:false};}
   })();
   try{return await networkPending;}finally{networkPending=null;}
  }
