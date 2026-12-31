@@ -136,7 +136,7 @@ async function resumePc(s){await act(async()=>{
  if(local?.id!==s.id||s.nivel!=='configurar'||!s.pc_preparado||s.activo)return;
  if(!selfService)return say('La administradora debe habilitar la atención WAI.');
  say('Preparando el bot de este local…');
- const offer=await pcLocalOffer(s.slug);if(offer.equipo!==s.pc_equipo)return say('Encendé WAI desde la PC vinculada a este local.');
+ let offer;try{offer=await pcLocalOffer(s.slug);}catch{if(s.central_preparado&&s.central_disponible)return enableCentral(s);return say('La PC vinculada no está disponible.');}if(offer.equipo!==s.pc_equipo){if(s.central_preparado&&s.central_disponible)return enableCentral(s);return say('Encendé WAI desde la PC vinculada a este local.');}
  const auth=await issuePcAuthorization(s,offer);
  const r=await rpc('gestlok_chat_wai_v2_pc_arranque_pedir',{p_sucursal:s.id,p_equipo:offer.equipo,p_instancia:offer.instancia,p_clave:null,p_confirma:true});if(!r?.orden)throw Error();
  try{await pcLocalPair(await pcHandoff({offer,sucursal:s.id,slug:s.slug,authorization:auth,orden:r.orden,vence:r.vence_ms,modo:'manual'}));}catch{say('El equipo no confirmó el arranque. No se reintentará automáticamente.');return;}
@@ -148,9 +148,10 @@ async function startLink(s){
  if(selfService&&s.central_disponible===true)return act(()=>openQr(s,{central:true}));
  return directPcSetup(s);
 }
+async function enableCentral(s){if(local?.id!==s.id||s.nivel!=='configurar'||s.activo||!selfService)return;if(await rpc('gestlok_chat_wai_v2_central_encender',{p_sucursal:s.id,p_confirma:true})!==true)throw Error();say('Bot habilitado. Verificando señal de la central…');await directory();}
 async function resumeLocal(s){
- if(s.central_preparado===true&&s.central_disponible===true&&selfService)return act(async()=>{if(local?.id!==s.id||s.nivel!=='configurar'||s.activo)return;if(await rpc('gestlok_chat_wai_v2_central_encender',{p_sucursal:s.id,p_confirma:true})!==true)throw Error();say('Bot habilitado. Verificando señal de la central…');await directory();});
  if(s.pc_preparado)return resumePc(s);
+ if(s.central_preparado===true&&s.central_disponible===true&&selfService)return act(()=>enableCentral(s));
  return say('La central no está disponible. Podés esperar a que vuelva o instalar WAI de forma opcional en esta PC.');
 }
 async function directPcSetup(s){await act(async()=>{
