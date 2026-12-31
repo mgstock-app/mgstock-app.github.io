@@ -6,7 +6,7 @@ window.GESTLOK_CHAT_CONFIG = {
   waiPanelLecturaMunro: true, // La tabla privada impone acceso y ventana; nunca activa el motor.
   waiComercial: true, // Panel nuevo; sin habilitar WhatsApp.
   waiComercialActivacion: false,
-  waiComercialOrganizacion: false, // Requiere migración y QA explícitas; no activa el motor.
+  waiComercialOrganizacion: true, // Sólo panel organizado; no activa WhatsApp.
   waiComercialBotonesNativos: true, // Preferencia por local; no activa WhatsApp ni las respuestas por sí sola.
   waiComercialMenuWhatsapp: true, // Preferencia por local; estado del motor y del menú siguen OFF en base.
   waiPiloto: null, // Ventana independiente; no activa push ni otros servicios.
