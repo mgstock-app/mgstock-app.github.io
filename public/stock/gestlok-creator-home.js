@@ -324,8 +324,8 @@
     finally{if(epoch===waiCommercialEpoch){waiCommercialBusy=false;if(premiumAdmin()&&tab==='wai')api?.render?.();}}
   }
   function waiCommercialView(){
-    if(serviciosPausados())return premiumAdmin()?'<p>GESTLOK WAI en pausa. Datos conservados.</p>':'';
     if(!premiumAdmin())return '';
+    if(serviciosPausados())return '<section class="gl-admin-card" aria-label="Administración WAI"><header><h2>GESTLOK WAI</h2></header><p>Administrá tus locales, la central y las vinculaciones desde el panel actualizado.</p><p><small>El motor anterior está desactivado y los datos se conservan. Abrir el panel no enciende WhatsApp.</small></p><a class="btn primary" href="/wai/">Abrir panel WAI</a></section>';
     if(!waiCommercialRows&&!waiCommercialBusy&&!waiCommercialError)queueMicrotask(()=>waiCommercialRequest());
     const rows=waiCommercialRows||[],disable=waiCommercialBusy?' disabled':'';
     const safeSlug=v=>typeof v==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)&&v.length>=3&&v.length<=60;

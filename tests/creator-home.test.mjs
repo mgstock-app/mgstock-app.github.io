@@ -318,3 +318,18 @@ test('WAI: rubro declarado por local, herencia visible y motor disponible para t
  assert.deepEqual(JSON.parse(JSON.stringify(r.argsLog[i])),{p_tenant:'b',p_local:'uno',p_rubro:'servicios'});
  html=r.h.view({parts:{}});assert.match(html,/Rubro: Servicios/);assert.match(html,/Rubro: Gastronomía/);
 });
+
+
+test('WAI en pausa: creadora abre panel actualizado sin consultas antiguas ni encender nada',async()=>{
+ const r=load(async fn=>({data:fn==='gestlok_creator_dashboard'?DASH:[],error:null}));
+ r.window.SPM_CONFIG={serviciosPausados:true};
+ r.h.mode();await tick();await tick();r.h.setTab('wai');const before=r.calls.length;
+ const html=r.h.view({parts:{}});await tick();await tick();
+ assert.match(html,/aria-label="Administración WAI"/);
+ assert.match(html,/href="\/wai\/">Abrir panel WAI/);
+ assert.match(html,/Abrir el panel no enciende WhatsApp/);
+ assert.doesNotMatch(html,/data-wai-commercial|GESTLOK WAI · Prueba/);
+ assert.equal(r.calls.length,before);
+ assert.ok(!r.calls.some(fn=>fn.startsWith('gestlok_chat_wai_')));
+ const other=load(async()=>({data:DASH}),{email:'other@example.com'});other.window.SPM_CONFIG={serviciosPausados:true};other.h.mode();await tick();other.h.setTab('wai');assert.notEqual(other.h.tab(),'wai');assert.doesNotMatch(other.h.view({parts:{}}),/Abrir panel WAI/);
+});
