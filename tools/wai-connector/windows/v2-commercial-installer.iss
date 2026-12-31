@@ -26,7 +26,7 @@ Source: "..\..\..\windows-v2-commercial-payload\*"; DestDir: "{app}"; Flags: ign
 ; State lives outside the app folder and survives removal. Only helper is installed here, no credentials.
 Source: "v2-commercial-retire.ps1"; DestDir: "{localappdata}\GESTLOK-WAI-V2-COMERCIAL-State"; Flags: ignoreversion uninsneveruninstall
 [Icons]
-Name: "{userprograms}\GESTLOK WAI V2 - Preparar PC"; Filename: "{app}\node.exe"; Parameters: """{app}\v2-commercial-cli.mjs"" --preparar-pc"; WorkingDir: "{app}"
+Name: "{userprograms}\GESTLOK WAI V2 - Preparar PC"; Filename: "{app}\node.exe"; Parameters: """{app}\v2-commercial-cli.mjs"" --preparar-pc-interactivo"; WorkingDir: "{app}"
 Name: "{userprograms}\GESTLOK WAI V2 - Autorizar PC"; Filename: "{app}\node.exe"; Parameters: """{app}\v2-commercial-cli.mjs"" --autorizar-pc"; WorkingDir: "{app}"
 Name: "{userprograms}\GESTLOK WAI V2 - Vincular PC"; Filename: "{app}\node.exe"; Parameters: """{app}\v2-commercial-cli.mjs"" --vincular-pc"; WorkingDir: "{app}"
 Name: "{userprograms}\GESTLOK WAI V2 - Iniciar PC"; Filename: "{app}\node.exe"; Parameters: """{app}\v2-commercial-cli.mjs"" --ejecutar-pc"; WorkingDir: "{app}"
