@@ -2,7 +2,7 @@
 // No listener/deployment in this module. Only server-owned keys, bounded request and response.
 import {createHash,createPrivateKey,sign,createHmac,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
-import{validCommercialMedia}from'./v2-commercial-media.mjs';
+import{validCommercialJobMedia}from'./v2-commercial-media.mjs';
 import {deriveDeviceToken,deviceDigest} from './v2-derived-device-token.mjs';
 import {lifecycleSigningBytes} from './v2-device-lifecycle.mjs';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -122,8 +122,24 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
   if(name==='tomar'&&x.estado==='reservado'){
    if(!validId(x.trabajo_id)||!validId(x.reserva)||!['enlace_web','pedido','aviso_retira','publicidad','texto','nuevo_chat'].includes(x.tipo)||
     !/^[1-9][0-9]{7,14}$/.test(x.destino||'')||typeof x.texto!=='string'||x.texto.length>2048)return null;
-   if(x.media!=null&&(x.tipo!=='publicidad'||!validCommercialMedia(x.media,scope.sucursal)))return null;
-   return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,mas:x.mas===true,...(x.media?{media:x.media}:{})};
+   let media=null,interaccion=null;
+   if(x.media!=null){
+    if(!validCommercialJobMedia(x,scope.sucursal)){
+     if(x.tipo!=='texto')return null; // malformed category: send original text only
+    }else{
+     // Project exact descriptor fields; never expose file content, storage metadata or unknown keys.
+     const m=x.media;media={url:m.url,bytes:m.bytes,caption:m.caption,...(m.kind==='carta'?{kind:'carta',sucursal:scope.sucursal}:{})};
+    }
+   }
+   if(x.tipo==='texto'&&x.media==null&&x.interaccion&&typeof x.interaccion==='object'&&!Array.isArray(x.interaccion)){
+    const i=x.interaccion;
+    if(i.consulta==='inicio'||i.consulta==='promos')interaccion={consulta:i.consulta};
+    else if(i.consulta==='carta'&&Array.isArray(i.categorias)&&i.categorias.length>=1&&i.categorias.length<=8&&i.categorias.every(c=>typeof c==='string'&&c.trim().length>0&&c.length<=60&&!/[\u0000-\u001f\u007f]/.test(c))){
+     const normalized=i.categorias.map(c=>c.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+     if(normalized.every(Boolean)&&new Set(normalized).size===normalized.length)interaccion={consulta:'carta',categorias:i.categorias.map(c=>c.trim())};
+    }
+   }
+   return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,mas:x.mas===true,...(media?{media}:{}),...(interaccion?{interaccion}:{})};
   }
   return {estado:x.estado.slice(0,40),...(name==='tomar'?{mas:x.mas===true}:{})};
  }
