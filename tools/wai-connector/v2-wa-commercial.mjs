@@ -3,7 +3,7 @@
 // Every send requires an exact reserved job checked by the caller and current lease authority.
 import{nativeMenuContent,nativeMenuReply}from'./v2-native-menu-candidate.mjs';
 import{createCommercialPollMenu}from'./v2-commercial-poll-menu.mjs';
-import{validCommercialMedia}from'./v2-commercial-media.mjs';
+import{validCommercialJobMedia,resolveCommercialMediaContent}from'./v2-commercial-media.mjs';
 import {createHash} from 'node:crypto';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const phone=x=>typeof x==='string'?x.replace(/^\+/,''):'';
@@ -106,11 +106,11 @@ export async function createCommercialWaTransport({assignment,scope,socket,auth,
  async function send({destino,texto,trabajo_id,reserva,media=null,tipo=null,interaccion=null,signal}={}){
   if(!ready()||signal?.aborted||!valid(destino)||phone(destino)===phone(assignment.number)||typeof texto!=='string'||!texto||texto.length>2048||
    !UUID.test(trabajo_id||'')||!UUID.test(reserva||'')||networkPending||reservations.has(reserva)||reservations.size>=1024||sent.size>=1024||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return {accepted:false};
-  if(media!==null&&(!validCommercialMedia(media,scope.sucursal)||typeof mediaBudget?.download!=='function'))return {accepted:false,attempted:false};
+  if(media!==null&&(!validCommercialJobMedia({tipo,media},scope.sucursal)||typeof mediaBudget?.download!=='function'))return {accepted:false,attempted:false};
   reservations.add(reserva); // Never attempt a reserved send twice, even if network acknowledgement is lost.
   networkPending=(async()=>{
    let poll=null;
-   try{let content=nativeMenuContent({tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,capable:!polls&&typeof nativeReply==='function'&&!media});if(media){const image=await mediaBudget.download(media,scope.sucursal,signal);if(!image||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};content={image,caption:media.caption};}if(polls&&!media){poll=polls.prepare(phone(destino),{tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias});if(poll)content=poll.content;}
+   try{let content=nativeMenuContent({tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias,capable:!polls&&typeof nativeReply==='function'&&!media});if(media){content=await resolveCommercialMediaContent({media,sucursal:scope.sucursal,texto,mediaBudget,signal,stillAllowed:()=>ready()&&canSend({scope,destino:phone(destino),trabajo_id,reserva})===true});if(!content||!ready()||signal?.aborted||canSend({scope,destino:phone(destino),trabajo_id,reserva})!==true)return{accepted:false,attempted:false};}if(polls&&!media){poll=polls.prepare(phone(destino),{tipo,texto,consulta:interaccion?.consulta,categorias:interaccion?.categorias});if(poll)content=poll.content;}
     const result=await socket.sendMessage(phone(destino)+'@s.whatsapp.net',content,poll?{messageId:poll.id}:undefined);if(poll&&!polls.settle(poll.id,result?.key?.id))return {accepted:false};
     const id=result?.key?.id;if(!id||typeof id!=='string'||sent.has(id)||sent.size>=1024)return {accepted:false};
     sent.set(id,{trabajo_id,reserva,destino:phone(destino)});return {accepted:!closed&&!signal?.aborted};
