@@ -1,0 +1,80 @@
+import test from 'node:test';import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';import{PGlite}from'@electric-sql/pglite';
+const S='gestlok_chat_private',id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),token='a'.repeat(64),hash=c=>c.repeat(64),file=n=>readFile(new URL(n,import.meta.url),'utf8');
+test('accesos manuales v2: consentimiento y configuración locales, dedup y fence al reservar',async()=>{const db=new PGlite();try{
+ await db.exec(`create schema ${S};create schema auth;create role anon;create role authenticated;create table ${S}.sucursales(id uuid primary key,slug text,activa boolean,tenant_id uuid);create table ${S}.whatsapp_excluidos(tenant_id uuid,sucursal_id uuid,clave text);create function ${S}.wai_publicidad_imagen_valida(uuid,text) returns boolean language sql stable as $$select false$$;create table ${S}.wai_publicidad_config(sucursal_id uuid primary key,version uuid,texto text,modo text,imagen_url text);create function ${S}.whatsapp_exclusion_key(text) returns text language sql immutable as $$select case when $1 ~ '^[+]54(?:9)?[0-9]{10}$' then 'AR:'||right($1,10) when $1 ~ '^[+][1-9][0-9]{7,14}$' then $1 end$$;create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;create function ${S}.wai_portal_nivel(uuid) returns text language sql stable as $$select case when $1='${id(10)}' and auth.uid()='${id(19)}' then 'gestionar' when $1='${id(20)}' and auth.uid()='${id(29)}' then 'configurar' when $1='${id(10)}' and auth.uid()='${id(49)}' then 'ver' end$$;create function ${S}.wai_v2_config_real(uuid,text) returns jsonb language sql stable as $$select jsonb_build_object('texto','Mensaje local '||slug||' '||$2) from ${S}.sucursales where id=$1 and activa$$;`);
+ for(const t of ['wai_piloto_entorno','wai_piloto_consumo','wai_respaldo_control'])await db.exec(`create table ${S}.${t}(id boolean primary key,habilitado boolean);insert into ${S}.${t} values(true,false);`);
+ await db.exec(`create table ${S}.wai_piloto_ambito_v2(id boolean primary key,hasta timestamptz);insert into ${S}.wai_piloto_ambito_v2 values(true,null);`);
+ for(const f of ['wai-v2-relevo-contract.sql','wai-v2-comercial-contract.sql','wai-v2-business-contract.sql'])await db.exec(await file('./'+f));
+ await db.exec(`alter table ${S}.sucursales add column datos_transferencia text,add column mensajes jsonb;create table ${S}.wai_canal_config(sucursal_id uuid primary key,url text,plantilla text);
+ create function ${S}.wai_link_resena_activo(s uuid) returns text language sql stable as $$select case when mensajes->>'resena_url'~'^https://g[.]page/r/[A-Za-z0-9_-]+/review$' then mensajes->>'resena_url' end from ${S}.sucursales where id=s$$;
+ alter table ${S}.wai_v2_comercial_trabajos add column if not exists actor uuid;
+ alter table ${S}.wai_v2_comercial_trabajos drop constraint wai_v2_comercial_trabajos_tipo_check;alter table ${S}.wai_v2_comercial_trabajos add check(tipo in ('enlace_web','pedido','aviso_retira','publicidad','texto','nuevo_chat'));`);
+ await db.exec(`create schema storage;create table storage.buckets(id text primary key,public bool);create table storage.objects(bucket_id text,name text,metadata jsonb);
+ alter table ${S}.sucursales add column horario text,add column direccion text,add column ubicacion_url text;
+ create table ${S}.wai_carta_paginas(sucursal_id uuid,clave text,titulo text,imagen_url text,orden int,activa bool,categorias text[],productos_nombres text[]);
+ create table ${S}.fotos_qa_local(id uuid primary key,activa bool,filas jsonb);
+ create table ${S}.wai_v2_menu_whatsapp_config(sucursal_id uuid primary key,activa bool,botones_nativos bool);
+ alter table ${S}.wai_v2_comercial_trabajos add column if not exists menu_consulta text;
+ create function ${S}.wai_v2_menu_normalizar(t text) returns text language sql immutable as $$select btrim(regexp_replace(lower(t),'[^a-z0-9]+',' ','g'))$$;
+ create function ${S}.wai_v2_menu_habilitado(s uuid) returns boolean language sql as $$select coalesce((select activa from ${S}.fotos_qa_local where id=s),false)$$;
+ create function ${S}.wai_v2_menu_filas_snapshot(s uuid) returns jsonb language sql as $$select filas from ${S}.fotos_qa_local where id=s and activa$$;
+ create function ${S}.wai_v2_menu_interaccion(s uuid,t text) returns jsonb language sql as $$select '{}'::jsonb$$;`);
+ for(const f of ['wai-v2-panel-readonly.sql','wai-v2-contactos-organizacion.sql','wai-v2-whatsapp-fotos.sql','wai-v2-whatsapp-fotos-integracion.sql','wai-v2-accesos-manuales.sql','wai-v2-accesos-hilo.sql'])await db.exec(await file('./'+f));
+ const q=async(s,p=[]) =>(await db.query(s,p)).rows,val=async(s,p=[]) => (await q(s,p))[0].v;
+ await q(`select ${S}.wai_v2_comercial_config_global(true,clock_timestamp()+interval '1 hour')`);
+ const scopes={};for(const n of [10,20]){const num='12025550'+String(n).padStart(3,'0');await q(`insert into ${S}.sucursales(id,slug,activa,tenant_id) values($1,$2,true,$3)`,[id(n),'local-'+n,id(1)]);await q(`insert into ${S}.wai_v2_relevo_lineas values($1,$2,true)`,[id(n),id(n+1)]);await q(`insert into ${S}.wai_v2_relevo_equipos values($1,$2,'central',encode(sha256(convert_to($3,'UTF8')),'hex'),true,true)`,[id(n),id(n+2),token]);await q(`select ${S}.wai_v2_comercial_config_local($1,$2,$3,true,clock_timestamp()+interval '1 hour')`,[id(n),id(n+1),num]);const req={sucursal:id(n),linea:id(n+1),equipo:id(n+2),instancia:id(n+3),token,accion:'solicitar',generacion:null};const control=x=>val(`select ${S}.wai_v2_comercial_control_lote($1::jsonb) v`,[JSON.stringify([x])]);const r=await control(req),g=r[id(n)].generacion;await control({...req,accion:'renovar',generacion:g,ping_ok:true,numero:num});scopes[n]=[id(n),id(n+1),id(n+2),id(n+3),g,token]}
+ const rec=(n,event,phone,txt)=>val(`select ${S}.wai_v2_business_recibir($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()) v`,[...scopes[n],hash(event),phone,txt]);
+ const ar='5491100000001',ak='AR:1100000001',phone='12025550199',pk='+'+phone;
+ const uid=n=>q("select set_config('test.uid',$1,false)",[id(n)]);
+ const act=(n,k,access,event,yes=true)=>val('select public.gestlok_chat_wai_v2_enviar_acceso($1,$2,$3,$4,$5) v',[id(n),k,access,hash(event),yes]);
+ const enabled=(n,k)=>val(`select ${S}.wai_v2_accesos_estado($1,$2) v`,[id(n),k]);
+ const claim=(n,nr)=>val(`select ${S}.wai_v2_business_operacion($1,$2,$3,$4,$5,$6,'tomar',$7::jsonb) v`,[...scopes[n],JSON.stringify({peticion:id(nr)})]);
+ const count=()=>val(`select count(*) v from ${S}.wai_v2_comercial_trabajos`);
+ await q(`update ${S}.sucursales set datos_transferencia=$2,mensajes=$3::jsonb where id=$1`,[id(10),'Alias: negocio.demo\nTitular: Local Ficticio\nClave: no-compartir',JSON.stringify({resena_url:'https://g.page/r/FICTICIO/review'})]);
+ await q(`update ${S}.sucursales set datos_transferencia=$2 where id=$1`,[id(20),'Contraseña: privada\nAlias: inválido!']);
+ await q(`insert into ${S}.wai_canal_config values($1,$2,$3)`,[id(10),'https://whatsapp.com/channel/FICTICIO','Novedades: {{enlace}}']);
+ await rec(10,'1',ar,'Necesito ayuda');await rec(10,'2',phone,'Necesito ayuda');await rec(20,'1',ar,'Necesito ayuda');
+ assert.equal(await count(),0);assert.equal(await act(10,ak,'resena','3'),null);
+ await uid(49);assert.equal(await act(10,ak,'resena','3'),null);assert.equal(await enabled(10,ak),null);
+ await uid(19);assert.deepEqual(await enabled(10,ak),{resena:true,canal:false,transferencia:true});assert.deepEqual((await val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2) v',[id(10),ak])).accesos,{resena:true,canal:false,transferencia:true});assert.equal(await val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2) v',[id(20),ak]),null);
+ assert.equal(await act(20,ak,'resena','3'),null);assert.equal(await act(10,'+'+ar,'resena','3'),null);
+ assert.equal(await act(10,ak,'resena','3',false),null);
+ assert.equal(await act(10,ak,'canal','4'),null);
+ assert.equal(await act(10,ak,'transferencia','5',false),null);
+ const review=await act(10,ak,'resena','3');assert.equal(review.ok,true);assert.equal((await act(10,ak,'resena','3')).duplicado,true);assert.equal(await act(10,ak,'resena','9'),null);
+ assert.equal(await act(10,pk,'resena','3'),null);
+ const a=await claim(10,100);assert.equal(a.tipo,'texto');assert.match(a.texto,/totalmente opcional/);assert.doesNotMatch(a.texto,/premio|regalo|descuento/);
+ await q(`update ${S}.wai_v2_contactos set publicidad_consentimiento_at=clock_timestamp() where sucursal_id=$1 and clave=$2`,[id(10),ak]);
+ assert.equal((await enabled(10,ak)).canal,true);
+ assert.equal((await act(10,ak,'canal','4')).ok,true);assert.equal((await act(10,ak,'canal','4')).duplicado,true);
+ assert.equal(await act(10,ak,'canal','6'),null);assert.equal((await enabled(10,ak)).canal,false);
+ await q(`update ${S}.wai_v2_contactos set publicidad_consentimiento_at=null where sucursal_id=$1 and clave=$2`,[id(10),ak]);
+ assert.equal((await claim(10,101)).estado,'sin_trabajo');
+ assert.equal(await val(`select estado v from ${S}.wai_v2_comercial_trabajos where sucursal_id=$1 and evento=$2`,[id(10),hash('4')]),'cancelado');
+ await q(`update ${S}.wai_v2_contactos set publicidad_consentimiento_at=clock_timestamp() where sucursal_id=$1 and clave=$2`,[id(10),ak]);
+ assert.equal(await act(10,ak,'canal','6'),null); // same version never repeats, even after cancellation
+ await q(`update ${S}.wai_canal_config set plantilla='Canal actualizado: {{enlace}}' where sucursal_id=$1`,[id(10)]);
+ assert.equal((await act(10,ak,'canal','6')).ok,true);
+ await q(`update ${S}.wai_canal_config set plantilla='Canal corregido: {{enlace}}' where sucursal_id=$1`,[id(10)]);
+ assert.equal((await claim(10,102)).estado,'sin_trabajo'); // changed before reserve
+ assert.equal((await act(10,ak,'canal','7')).ok,true);const channel=await claim(10,103);assert.equal(channel.tipo,'texto');assert.equal(channel.texto,'Canal corregido: https://whatsapp.com/channel/FICTICIO');
+ assert.equal((await act(10,ak,'transferencia','5')).ok,true);
+ const transfer=await claim(10,104);assert.equal(transfer.tipo,'texto');assert.equal(transfer.media,null);assert.equal(transfer.interaccion,undefined);assert.equal(transfer.texto,'Datos para la transferencia:\\nAlias: negocio.demo\\nTitular: Local Ficticio'.replaceAll('\\n','\n'));assert.doesNotMatch(transfer.texto,/no-compartir|Clave:/);
+ assert.equal((await act(10,pk,'resena','8')).ok,true);await q(`insert into ${S}.whatsapp_excluidos values($1,$2,$3)`,[id(1),id(10),pk]);assert.equal((await claim(10,105)).estado,'sin_trabajo');assert.equal(await act(10,pk,'resena','8'),null);
+ await uid(29);assert.deepEqual(await enabled(20,ak),{resena:false,canal:false,transferencia:false});assert.equal(await act(20,ak,'transferencia','5'),null);
+ await q(`insert into ${S}.wai_canal_config values($1,$2,$3)`,[id(20),'https://whatsapp.com/channel/FICTICIO','Canal corregido: {{enlace}}']);await q(`update ${S}.wai_v2_contactos set publicidad_consentimiento_at=clock_timestamp() where sucursal_id=$1 and clave=$2`,[id(20),ak]);assert.equal((await act(20,ak,'canal','7')).ok,true);assert.equal((await claim(20,106)).texto,'Canal corregido: https://whatsapp.com/channel/FICTICIO');
+ // Actual #898 photo/integration SQL runs with the access guard; no access
+ // metadata on menu work and no media on manual work. Verify both claim paths.
+ await q(`insert into ${S}.fotos_qa_local values($1,true,$2)`,[id(10),JSON.stringify([{categoria:'Pizzas grandes',co:1,po:1,nombre:'Muzzarella',precio:100,disponible:true}])]);
+ await q(`insert into ${S}.wai_v2_menu_whatsapp_config values($1,true,true,true)`,[id(10)]);
+ for(const [k,l,u,i] of [['family','Pizzas Family','https://gestlok.com.ar/chat/carta-wai/pizzas-family.jpg',1],['indi','Pizzas INDI','https://gestlok.com.ar/chat/carta-wai/pizzas-indi-promos.jpg',2]])await q(`insert into ${S}.wai_carta_paginas values($1,$2,$3,$4,$5,true,ARRAY['Pizzas grandes'],ARRAY['Muzzarella'])`,[id(10),k,l,u,i]);
+ const pc='12025550211';await rec(10,'c',pc,'carta');const cats=await claim(10,108);assert.equal(cats.estado,'reservado');assert.deepEqual(cats.interaccion.categorias,['Pizzas Family','Pizzas INDI']);assert.equal(cats.media,null);
+ await rec(10,'d',pc,'categoria pizzas family');const image=await claim(10,109);assert.equal(image.estado,'reservado');assert.equal(image.media.kind,'carta');assert.equal(image.media.bytes,275544);assert.equal(image.interaccion,undefined);
+ await rec(10,'e',pc,'categoria pizzas indi');await q(`update ${S}.wai_v2_menu_whatsapp_config set fotos=false where sucursal_id=$1`,[id(10)]);
+ const unsafe=await claim(10,110); // text can be canceled if menu changed, never sends old photo
+ assert.equal(unsafe.media??null,null);assert.notEqual(unsafe.media?.kind,'carta');
+ await uid(49);assert.equal((await val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2) v',[id(10),ak])).accesos,null);await uid(19);
+ await uid(19);await q(`update ${S}.wai_v2_comercial_senales set verificada_at=clock_timestamp()-interval '2 seconds',verificada_hasta=clock_timestamp()-interval '1 second' where sucursal_id=$1`,[id(10)]);assert.equal(await act(10,ak,'transferencia','b'),null);const jobs=await count();await q(`select ${S}.wai_v2_comercial_config_global(false,null)`);
+ assert.equal(await act(10,ak,'transferencia','b'),null);const off=await val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2) v',[id(10),ak]);assert.equal(off.pausado,true);assert.equal(off.senal,false);assert.equal(off.accesos.transferencia,true);assert.equal(await val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2) v',[id(20),ak]),null);assert.equal(await count(),jobs);
+ assert.equal(await val("select has_function_privilege('anon','public.gestlok_chat_wai_v2_enviar_acceso(uuid,text,text,text,boolean)','EXECUTE') v"),false);
+ }finally{await db.close()}});
