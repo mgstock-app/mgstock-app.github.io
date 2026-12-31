@@ -15,7 +15,15 @@ export function pollMenuDefinition({tipo,texto,consulta,categorias}={}){
  if(choices.some(([label,value])=>!label||label.length>60||value.length>100||value==='CATEGORÍA '||/[\u0000-\u001f\u007f]/.test(label))||new Set(choices.map(x=>normalized(x[0]))).size!==choices.length)return null;
  // The initial poll reproduces the customer-confirmed historical title and exact order.
  // Other menus preserve their reserved text; no truncation or second send.
- const name=consulta==='inicio'?'¡Hola! ¿En qué podemos ayudarte?':texto.trim();
+ let name=consulta==='inicio'?'¡Hola! ¿En qué podemos ayudarte?':texto.trim();
+ // The authoritative carta body repeats its exact categories as bullets. In a
+ // poll the options already display those labels, so retain the known heading
+ // and avoid unintentionally disabling valid long category lists (255 limit).
+ // Do not compact arbitrary/custom bodies or promotion price lists.
+ if(consulta==='carta'&&name.length>255){
+  const heading=name.split('\n')[0];
+  if(['📋 Carta con fotos y precios','📋 Carta y precios'].includes(heading)&&choices.every(([label])=>name.split('\n').includes('• '+label)))name=heading+'\nElegí una categoría:';
+ }
  if(name.length>255)return null;
  return {name,choices};
 }

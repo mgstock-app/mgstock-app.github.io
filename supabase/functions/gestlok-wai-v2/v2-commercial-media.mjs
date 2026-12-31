@@ -1,4 +1,5 @@
 import {Buffer} from 'node:buffer';
+import {createHash} from 'node:crypto';
 // Explicit publicity and scoped category media only, never inbox preview, prefetch or legacy download.
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const STATIC_CARTA=new Map([
@@ -7,9 +8,13 @@ const STATIC_CARTA=new Map([
  ['https://gestlok.com.ar/chat/carta-wai/pizzas-family.jpg',275544],
  ['https://gestlok.com.ar/chat/carta-wai/pizzas-indi-promos.jpg',324945],
 ]);
+// Versioned, optimized copy of one shared public photo, limited to the two approved stores.
+const OPTIMIZED_EMPANADAS='https://gestlok.com.ar/chat/carta-wai/empanadas-sabores-20261231.jpg';
+const OPTIMIZED_STORES=new Set(['46f2c7f2-134a-4b03-bee0-d28eb4d1a5a5','6c910c3a-fc10-4ef9-84ab-61c7290aca6c']);
 export function validCommercialMedia(m,sucursal){
  if(!UUID.test(sucursal||'')||typeof m?.url!=='string'||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>409600||typeof m.caption!=='string'||m.caption.length>2048)return false;
  if(m.kind!==undefined&&(m.kind!=='carta'||m.sucursal!==sucursal))return false;
+ if(m.url===OPTIMIZED_EMPANADAS)return m.kind==='carta'&&OPTIMIZED_STORES.has(sucursal)&&m.bytes===394374;
  if(m.kind==='carta'&&STATIC_CARTA.get(m.url)===m.bytes)return true;
  try{const u=new URL(m.url);return u.origin==='https://vgsepaaewbctjsjcpeta.supabase.co'&&!u.search&&!u.hash&&!u.username&&!u.password&&new RegExp('^/storage/v1/object/public/gestlok-chat-cartas/'+sucursal+'/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\\.(?:jpg|jpeg|png|webp)$').test(u.pathname)&&u.href===m.url}catch{return false}
 }
@@ -45,7 +50,9 @@ export function createCommercialMediaBudget({maxBytes=10*1024*1024,cacheBytes=2*
    if(!['image/jpeg','image/png','image/webp'].includes(type)||cl!==null&&Number(cl)!==m.bytes){await response.body.cancel();return null;}
    const reader=response.body.getReader(),chunks=[];let n=0;
    try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;bytes+=r.value.byteLength;if(n>m.bytes||bytes>maxBytes||signal?.aborted){await reader.cancel();return null;}chunks.push(Buffer.from(r.value));}}finally{reader.releaseLock()}
-   const data=Buffer.concat(chunks);return data.length===m.bytes&&magic(data,type)?data:null;
+   const data=Buffer.concat(chunks);if(data.length!==m.bytes||!magic(data,type))return null;
+   if(m.url===OPTIMIZED_EMPANADAS&&(type!=='image/jpeg'||createHash('sha256').update(data).digest('hex')!=='4754bf95a316a7940974c351fc1b73e2043e8928d21835fe9f807d1441d67db2'))return null;
+   return data;
   }catch{return null;}finally{reserved-=m.bytes;}
  }
  async function download(m,sucursal,signal){
