@@ -12,7 +12,7 @@ test('organizar v2: roles, AR/E164, archivo, nueva entrada, paginación y sin mo
  const a='5491100000001',same='541100000001',e164='12025550199',ak='AR:1100000001',ek='+'+e164;
  const uid=n=>q("select set_config('test.uid',$1,false)",[id(n)]);
  const act=(n,k,action,alias=null)=>val('select public.gestlok_chat_wai_v2_contacto_organizar($1,$2,$3,$4) v',[id(n),k,action,alias]);
- const thread=(n,k,before=null)=>val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2,$3) v',[id(n),k,before]);
+ const thread=(n,k,before=null,cursor=null)=>val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2,$3,$4) v',[id(n),k,before,cursor]);
  const list=(n,archive=false,after=null,key=null,marker=null)=>val('select public.gestlok_chat_wai_v2_bandeja_organizada($1,$2,$3,$4,$5) v',[id(n),after,key,marker,archive]);
  const snapshot=(n,k)=>q(`select alias,manual,pendiente,ultimo_contacto_at,actualizado_at,archivado_at,leido_at,publicidad_consentimiento_at from ${S}.wai_v2_contactos where sucursal_id=$1 and clave=$2`,[id(n),k]).then(r=>r[0]);
  await rec(10,'1',a,'Necesito ayuda');await rec(10,'2',e164,'Hola');await rec(20,'1',same,'Hola');await rec(30,'1',a,'Hola');
@@ -47,7 +47,7 @@ test('organizar v2: roles, AR/E164, archivo, nueva entrada, paginación y sin mo
  const outgoing=await thread(10,ar2);assert.equal(outgoing.mensajes.filter(x=>x.direccion==='salida').length,2);
  assert.equal(outgoing.mensajes.filter(x=>x.direccion==='entrada').length,2);assert.equal(outgoing.pausado,false);
  assert.equal(await thread(10,'+5491100000002'),null);assert.equal(await thread(20,ar2),null);
- await q(`insert into ${S}.wai_v2_entradas(sucursal_id,clave,evento,texto,creado_at) select $1,$2,lpad(to_hex(g),64,'0'),'Ficticio '||g,clock_timestamp()-((g+100)::text||' minutes')::interval from generate_series(1,54)g`,[id(10),ar2]);
+ await q(`insert into ${S}.wai_v2_entradas(sucursal_id,clave,evento,texto,creado_at) select $1,$2,lpad(to_hex(g),64,'0'),'Ficticio '||g,now()-interval '2 hours' from generate_series(1,54)g`,[id(10),ar2]);
  const beforeOffJobs=await val(`select count(*) v from ${S}.wai_v2_comercial_trabajos`);
  await q(`select ${S}.wai_v2_comercial_config_global(false,null)`);
 
@@ -58,10 +58,10 @@ test('organizar v2: roles, AR/E164, archivo, nueva entrada, paginación y sin mo
   assert.equal(await list(20),null);
   const h1=await thread(10,ar2);assert.equal(h1.pausado,true);assert.equal(h1.senal,false);assert.equal(h1.mensajes.length,50);
   assert.equal(h1.mensajes.filter(x=>x.direccion==='salida').length,2);
-  const h2=await thread(10,ar2,h1.mensajes[0].creado_at);assert.equal(h2.mensajes.length,8);
+  const h2=await thread(10,ar2,h1.mensajes[0].creado_at,h1.mensajes[0].id);assert.equal(h2.mensajes.length,8);
   assert.equal(new Set([...h1.mensajes,...h2.mensajes].map(x=>x.id)).size,58);
   assert.deepEqual(h1.mensajes.map(x=>x.creado_at),h1.mensajes.map(x=>x.creado_at).sort());
-  assert.equal(await thread(20,ak),null);
+  assert.equal(await thread(20,ak),null);assert.equal(await thread(10,ak,null,h1.mensajes[0].id),null);
  }finally{await db.exec('rollback');}
  assert.equal(await val(`select count(*) v from ${S}.wai_v2_comercial_trabajos`),beforeOffJobs);
 

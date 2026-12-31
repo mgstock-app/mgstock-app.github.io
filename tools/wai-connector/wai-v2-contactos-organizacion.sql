@@ -90,12 +90,12 @@ grant execute on function public.gestlok_chat_wai_v2_bandeja_organizada(uuid,tim
 -- Replacement for hilo, same chronological bounded text page, independent of
 -- motor activation. Use both canonical Argentinian transport numbers via
 -- two indexed lookups: changing 54/549 does not hide previous sent messages.
-create or replace function public.gestlok_chat_wai_v2_hilo_organizado(p_sucursal uuid,p_clave text,p_antes timestamptz default null)
-returns jsonb language plpgsql stable security definer set search_path='' as $
+create or replace function public.gestlok_chat_wai_v2_hilo_organizado(p_sucursal uuid,p_clave text,p_antes timestamptz default null,p_antes_id text default null)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare c gestlok_chat_private.wai_v2_contactos%rowtype;filas jsonb;promo uuid;eg uuid;el uuid;pausado boolean;senal boolean:=false;
 begin
  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'') not in ('ver','gestionar','configurar')
- or p_clave is null or p_clave!~'^(AR:[0-9]{10}|[+][1-9][0-9]{7,14}) then return null;end if;
+ or p_clave is null or p_clave!~'^(AR:[0-9]{10}|[+][1-9][0-9]{7,14})$' or (p_antes_id is not null and (p_antes is null or p_antes_id!~'^([a-f0-9]{64}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$')) then return null;end if;
  select * into c from gestlok_chat_private.wai_v2_contactos where sucursal_id=p_sucursal and clave=p_clave;
  if not found or gestlok_chat_private.whatsapp_exclusion_key('+'||c.telefono) is distinct from c.clave then return null;end if;
  eg:=gestlok_chat_private.wai_v2_comercial_epoca_lectura();
@@ -109,7 +109,7 @@ begin
  select coalesce(jsonb_agg(to_jsonb(x) order by x.creado_at,x.id),'[]'::jsonb) into filas from(
   select * from (
    (select e.evento id,'entrada' direccion,e.texto,e.creado_at,'recibido' estado
-    from gestlok_chat_private.wai_v2_entradas e where e.sucursal_id=p_sucursal and e.clave=p_clave and(p_antes is null or e.creado_at<p_antes)
+    from gestlok_chat_private.wai_v2_entradas e where e.sucursal_id=p_sucursal and e.clave=p_clave and(p_antes is null or e.creado_at<p_antes or (p_antes_id is not null and e.creado_at=p_antes and e.evento<p_antes_id))
     order by e.creado_at desc,e.evento desc limit 50)
    union all
    (select z.* from (
@@ -118,14 +118,14 @@ begin
     ) v(numero) cross join lateral(
      select j.trabajo_id::text id,'salida' direccion,j.texto,j.creado_at,j.estado
      from gestlok_chat_private.wai_v2_comercial_trabajos j
-     where v.numero is not null and j.sucursal_id=p_sucursal and j.destino=v.numero and(p_antes is null or j.creado_at<p_antes)
+     where v.numero is not null and j.sucursal_id=p_sucursal and j.destino=v.numero and(p_antes is null or j.creado_at<p_antes or (p_antes_id is not null and j.creado_at=p_antes and j.trabajo_id::text<p_antes_id))
      order by j.creado_at desc,j.trabajo_id desc limit 50) z)
   ) q order by q.creado_at desc,q.id desc limit 50)x;
  select a.version into promo from gestlok_chat_private.wai_publicidad_config a where a.sucursal_id=p_sucursal and a.modo in ('publicidad','ambos') and(btrim(a.texto)<>'' or a.imagen_url<>'');
  return jsonb_build_object('mensajes',filas,'clave',c.clave,'alias',c.alias,'manual',c.manual,'pendiente',c.pendiente,
   'archivado',c.archivado_at is not null,'no_leido',c.ultimo_contacto_at is not null and (c.leido_at is null or c.ultimo_contacto_at>c.leido_at),
   'pausado',pausado,'senal',senal,'publicidad_consentida',c.publicidad_consentimiento_at is not null,'publicidad_version',promo);
-end$;
-revoke all on function public.gestlok_chat_wai_v2_hilo_organizado(uuid,text,timestamptz) from public,anon,authenticated;
-grant execute on function public.gestlok_chat_wai_v2_hilo_organizado(uuid,text,timestamptz) to authenticated;
+end$$;
+revoke all on function public.gestlok_chat_wai_v2_hilo_organizado(uuid,text,timestamptz,text) from public,anon,authenticated;
+grant execute on function public.gestlok_chat_wai_v2_hilo_organizado(uuid,text,timestamptz,text) to authenticated;
 commit;
