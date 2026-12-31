@@ -38,7 +38,7 @@ returns text language sql immutable set search_path='' as $$
  when t~'^(?:(?:hola|buenas|buen dia|buenas tardes|buenas noches)(?: y)? )?(?:el |un |otro )?(pedido|pedir)$'
  or t~'\m((quiero|quisiera|necesito|queria|me gustaria|puedo|podria) (hacer |realizar )?(un |otro )?(pedido|pedir|comprar|encargar)|te pido|les pido|te encargo|les encargo|hacer un pedido|realizar un pedido)\M'
  or(t!~'\m(cuanto (sale|salen|cuesta|cuestan)|que precio|precio de|tienen|hay stock|esta abierto|horario)\M' and(t~'\m([1-9][0-9]?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|media docena|una docena|docena) (de )?(empanadas?|pizzas?|carne|pollo|jamon|queso|verdura|humita|caprese|latas?|bebidas?|gaseosas?|salsas?|combos?|packs?)\M' or t~'\m(quiero|quisiera|queria|necesito|encargar) (un |una |unas |unos )?(empanadas?|pizzas?|combos?|packs?)\M')) then 'pedido'
- when t~'^(hola|buenas|buen dia|buenas tardes|buenas noches|hola como estas|hola buenas)$' then 'enlace_web'
+ when t~'^(?:(?:ho+l+a+|holi+s?|buenas+|buen dia|buenos dias|buenas tardes|buenas noches)(?: (?:buenas+|buen dia|buenos dias|buenas tardes|buenas noches|como estas|como estan|como andas|como andan|como va|como te va|que tal|todo bien))?|como estas|como estan|como andas|como andan|como va|como te va|que tal)$' then 'enlace_web'
  when t~'^(gracias|muchas gracias|ok|dale|perfecto|listo|genial)$' then 'silencio' else 'humano' end from n
 $$;
 create or replace function gestlok_chat_private.wai_v2_business_recibir(
@@ -61,7 +61,7 @@ begin
   if tipo<>'silencio' then update gestlok_chat_private.wai_v2_contactos set pendiente=true where sucursal_id=p_sucursal and clave=k;end if;
   return jsonb_build_object('estado','humano');
  end if;
- if tipo='silencio' or(tipo='pedido' and c.pedido_at>ahora-interval '30 seconds') or(tipo='enlace_web' and c.bienvenida_at>ahora-interval '24 hours') then return jsonb_build_object('estado','sin_respuesta');end if;
+ if tipo='silencio' or(tipo='pedido' and c.pedido_at>ahora-interval '30 seconds') then return jsonb_build_object('estado','sin_respuesta');end if;
  if tipo in ('pedido','enlace_web') then conf:=gestlok_chat_private.wai_v2_config_real(p_sucursal,tipo);end if;
  if conf is null then update gestlok_chat_private.wai_v2_contactos set manual=true,pendiente=true where sucursal_id=p_sucursal and clave=k;return jsonb_build_object('estado','humano');end if;
  select epoca into eg from gestlok_chat_private.wai_v2_comercial_global where id;
