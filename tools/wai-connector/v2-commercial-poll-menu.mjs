@@ -4,18 +4,19 @@ const normalized=s=>typeof s==='string'?s.normalize('NFD').replace(/[\u0300-\u03
 const pn=x=>/^([1-9]\d{7,14})(?::\d+)?@s\.whatsapp\.net$/.exec(x||'')?.[1]??null;
 const route=x=>pn(x)?pn(x)+'@s.whatsapp.net':/^\d{1,20}(?::\d+)?@lid$/.test(x||'')?x.replace(/:\d+@/,'@'):null;
 const idOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(x);
-export function pollMenuDefinition({tipo,texto,consulta,categorias}={}){
+export function pollMenuDefinition({tipo,texto,consulta,categorias,categoria,otras,promos,pedido}={}){
  if(tipo!=='texto'||typeof texto!=='string'||!texto.trim()||texto.length>2048||/https?:\/\//i.test(texto))return null;
  let choices;
  if(consulta==='inicio')choices=[['Ver carta con fotos','Carta'],['Horarios y ubicación','Horarios y ubicación'],['Hacer un pedido','Pedido'],['Hablar con una persona','Persona']];
  else if(consulta==='promos')choices=[['Ver carta con fotos','Carta'],['Hacer un pedido','Pedido'],['Hablar con una persona','Persona']];
+ else if(consulta==='foto_nav'&&typeof categoria==='string'&&categoria.length<=90&&/^[a-z0-9]+(?: [a-z0-9]+)*$/.test(categoria)&&[otras,promos,pedido].every(x=>typeof x==='boolean'))choices=[...(otras?[[promos?'Ver otras promociones / carta':'Ver otras opciones de la carta','Carta']]:[]),['Ver productos y precios','PRECIOS '+categoria],...(pedido?[['Hacer un pedido','Pedido']]:[]),['Hablar con una persona','Persona']];
  else if(consulta==='carta'&&Array.isArray(categorias)&&categorias.length>=2&&categorias.length<=8){
   choices=categorias.map(x=>[typeof x==='string'?x.trim():'','CATEGORÍA '+normalized(x)]);
  }else return null;
  if(choices.some(([label,value])=>!label||label.length>60||value.length>100||value==='CATEGORÍA '||/[\u0000-\u001f\u007f]/.test(label))||new Set(choices.map(x=>normalized(x[0]))).size!==choices.length)return null;
  // The initial poll reproduces the customer-confirmed historical title and exact order.
  // Other menus preserve their reserved text; no truncation or second send.
- let name=consulta==='inicio'?'¡Hola! ¿En qué podemos ayudarte?':texto.trim();
+ let name=consulta==='inicio'?'¡Hola! ¿En qué podemos ayudarte?':consulta==='foto_nav'?'¿Qué te gustaría hacer ahora?':texto.trim();
  // The authoritative carta body repeats its exact categories as bullets. In a
  // poll the options already display those labels, so retain the known heading
  // and avoid unintentionally disabling valid long category lists (255 limit).

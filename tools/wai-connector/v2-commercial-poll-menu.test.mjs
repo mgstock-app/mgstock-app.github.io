@@ -68,6 +68,7 @@ test('real encrypted vote pipeline through room: greeting → long configured ca
      jobs.push(j);return{estado:'admitido'};
     }
     if(name==='tomar')return jobs.shift()??{estado:'sin_trabajo'};
+    if(name==='resultado'&&data.media_enviada===true){jobs.push({estado:'reservado',trabajo_id:uid(job++),reserva:uid(job++),tipo:'texto',destino:pn.split('@')[0],texto:'¿Qué te gustaría hacer ahora? Escribí CARTA.',interaccion:{consulta:'foto_nav',categoria:'empanadas y promociones para compartir',otras:true,promos:true,pedido:true},mas:false});return{estado:'registrado',mas:true};}
     return{estado:'registrado'};
    }});
   await room.tick();room.setControl({...s,estado:'titular',senal:true,pendiente:false});await room.tick();
@@ -86,9 +87,10 @@ test('real encrypted vote pipeline through room: greeting → long configured ca
  assert.equal(wire.pollCreationMessageV3.selectableOptionsCount,1);
  assert.deepEqual(wire.pollCreationMessageV3.options.map(o=>o.optionName),categories);
  const choice=event(second.opts.messageId,second.content.poll.messageSecret,[categories[0]],pn,undefined,'VOTE2');
- a.emit(choice);a.emit(choice);await a.flush();assert.equal(a.sent.length,3);assert.equal(a.downloads(),1);assert.deepEqual(a.sent[2].content,{image:Buffer.from([255,216,255,217]),caption:'Precios y disponibilidad'});
- a.emit(a.typed('IN2','Pedido'));await a.flush();assert.deepEqual(a.sent[3].content,{text:'Ingresá https://example.invalid/local-100'});
- assert.deepEqual(a.calls,['recibir','tomar','resultado','recibir','tomar','resultado','recibir','tomar','resultado','recibir','tomar','resultado']);
+ a.emit(choice);a.emit(choice);await a.flush();assert.equal(a.sent.length,4);assert.equal(a.downloads(),1);assert.deepEqual(a.sent[2].content,{image:Buffer.from([255,216,255,217]),caption:'Precios y disponibilidad'});
+ const nav=a.sent[3],navWire=await lib.generateWAMessageContent(nav.content);assert.equal(navWire.pollCreationMessageV3.name,'¿Qué te gustaría hacer ahora?');assert.deepEqual(navWire.pollCreationMessageV3.options.map(o=>o.optionName),['Ver otras promociones / carta','Ver productos y precios','Hacer un pedido','Hablar con una persona']);
+ const next=event(nav.opts.messageId,nav.content.poll.messageSecret,['Hacer un pedido'],pn,undefined,'VOTE3');a.emit(next);a.emit(next);b.emit(next);await a.flush();assert.deepEqual(a.sent[4].content,{text:'Ingresá https://example.invalid/local-100'});
+ assert.deepEqual(a.calls,['recibir','tomar','resultado','recibir','tomar','resultado','recibir','tomar','resultado','tomar','resultado','recibir','tomar','resultado']);
  assert.equal(b.calls.length,3);assert.equal(b.downloads(),0);
  await a.room.stop();await b.room.stop();
 });
