@@ -7,15 +7,17 @@ const idOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(x);
 export function pollMenuDefinition({tipo,texto,consulta,categorias}={}){
  if(tipo!=='texto'||typeof texto!=='string'||!texto.trim()||texto.length>2048||/https?:\/\//i.test(texto))return null;
  let choices;
- if(consulta==='inicio')choices=[['Ver carta con fotos','Carta'],['Ver promociones','Promos'],['Hacer un pedido','Pedido'],['Hablar con una persona','Persona']];
+ if(consulta==='inicio')choices=[['Ver carta con fotos','Carta'],['Horarios y ubicación','Horarios y ubicación'],['Hacer un pedido','Pedido'],['Hablar con una persona','Persona']];
  else if(consulta==='promos')choices=[['Ver carta con fotos','Carta'],['Hacer un pedido','Pedido'],['Hablar con una persona','Persona']];
  else if(consulta==='carta'&&Array.isArray(categorias)&&categorias.length>=2&&categorias.length<=8){
   choices=categorias.map(x=>[typeof x==='string'?x.trim():'','CATEGORÍA '+normalized(x)]);
  }else return null;
  if(choices.some(([label,value])=>!label||label.length>60||value.length>100||value==='CATEGORÍA '||/[\u0000-\u001f\u007f]/.test(label))||new Set(choices.map(x=>normalized(x[0]))).size!==choices.length)return null;
- // Keep the greeting/menu in the same poll title; never truncate meaningful text or send twice.
- if(texto.trim().length>255)return null;
- return {name:texto.trim(),choices};
+ // The initial poll reproduces the customer-confirmed historical title and exact order.
+ // Other menus preserve their reserved text; no truncation or second send.
+ const name=consulta==='inicio'?'¡Hola! ¿En qué podemos ayudarte?':texto.trim();
+ if(name.length>255)return null;
+ return {name,choices};
 }
 export function createCommercialPollMenu({decryptVote,newMessageId,ownJids,now=Date.now,max=256,ttl=1800000}={}){
  if(typeof decryptVote!=='function'||typeof newMessageId!=='function'||typeof ownJids!=='function'||max<1||max>256||ttl<1||ttl>3600000)throw Error('Poll capability invalid');
