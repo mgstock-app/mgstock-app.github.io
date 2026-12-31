@@ -12,3 +12,22 @@ test('tools are manual, only exact branch RPC on tab and stock change; channel d
  await t.open('excluidos');assert.equal(calls.length,3);await button(body,'Quitar').click();assert.equal(calls.length,4);assert.equal(calls[3].args.p_accion,'quitar');
  await t.open('canal');assert.equal(calls.length,5);await button(body,'Guardar canal').click();assert.equal(calls.length,6);assert.equal(calls[5].args.p_accion,'guardar');assert(calls.every(c=>c.args.p_sucursal==='s1'));assert(!calls.some(c=>/invitar|gateway|bandeja|tomar/.test(c.name)));t.close();await t.open('menu');assert.equal(calls.length,6);
 });
+
+test('publicidad manager and admin: explicit local read/save/upload, bounded, no sends',async()=>{
+ const branch='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',origin='https://example.supabase.co';
+ const id='12345678-1234-4234-8234-123456789abc',root=origin+'/storage/v1/object/public/gestlok-chat-cartas/',path=branch+'/ad345678-1234-4234-8234-123456789abc.jpg';
+ for(const nivel of ['gestionar','configurar']){
+  const body=el('body',{}),calls=[],uploads=[];let state={sucursal_id:branch,texto:'Hola',imagen_url:'',modo:'ambos'};
+  const rpc=async(name,args)=>{calls.push({name,args});assert.equal(name,'gestlok_chat_wai_publicidad_config');assert.equal(args.p_sucursal,branch);if(args.p_accion==='guardar')state={...state,texto:args.p_texto,imagen_url:args.p_imagen_url,modo:args.p_modo};return state;};
+  const storage={from:b=>{assert.equal(b,'gestlok-chat-cartas');return{upload:async(p,f,o)=>{uploads.push({p,size:f.size,o});return{data:{path:p}}},getPublicUrl:p=>({data:{publicUrl:root+p}})}}};
+  const opts={sucursal:branch,nivel,rpc,el,btn,input,body,storage,storageOrigin:origin,randomUUID:()=>id,confirm:()=>true};
+  assert.equal(createLocalTools({...opts,nivel:'ver'}),null);
+  const tools=createLocalTools(opts);assert.equal(calls.length,0);assert.equal(uploads.length,0);await button(body,'Publicidad').click();assert.equal(calls.length,1);
+  const file=find(body,e=>e.tag==='input'&&e.type==='file');file.files=[{type:'image/jpeg',size:2097153}];await button(body,'Subir foto').click();assert.equal(uploads.length,0);
+  file.files=[{type:'image/jpeg',size:1000}];await button(body,'Subir foto').click();assert.deepEqual(uploads,[{p:path,size:1000,o:{contentType:'image/jpeg',upsert:false}}]);assert.equal(calls.length,1);
+  assert.equal(find(body,e=>e.tag==='img'),null);await button(body,'Ver foto').click();assert.equal(find(body,e=>e.tag==='img').src,root+path);
+  find(body,e=>e.tag==='textarea').value='Nueva';find(body,e=>e.tag==='select').value='publicidad';await button(body,'Guardar publicidad').click();assert.equal(calls.length,2);assert.deepEqual(calls[1].args,{p_sucursal:branch,p_accion:'guardar',p_texto:'Nueva',p_imagen_url:root+path,p_modo:'publicidad'});
+  await button(body,'Quitar foto').click();await button(body,'Guardar publicidad').click();assert.equal(calls[2].args.p_imagen_url,'');
+  state={...state,imagen_url:root+other+'/'+id+'.jpg'};await tools.open('publicidad');await button(body,'Guardar publicidad').click();assert.equal(calls.length,4);tools.close();await tools.open('publicidad');assert.equal(calls.length,4);
+ }
+});

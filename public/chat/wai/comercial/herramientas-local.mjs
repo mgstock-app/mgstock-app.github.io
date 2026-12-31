@@ -1,6 +1,6 @@
 // Per-local legacy configuration data, accessed ONLY on explicit actions.
 // This module does not import the legacy WAI panel, motor, timers, or queue.
-export function createLocalTools({sucursal,nivel,rpc,el,btn,input,body,onClose=()=>{},confirm=()=>false}={}){
+export function createLocalTools({sucursal,nivel,rpc,el,btn,input,body,storage,storageOrigin='',randomUUID=()=>crypto.randomUUID(),onClose=()=>{},confirm=()=>false}={}){
  if(!['gestionar','configurar'].includes(nivel)||typeof rpc!=='function'||typeof sucursal!=='string')return null;
  let closed=false,busy=false,view=null;
  const note=el('p',{role:'status',class:'wc-note'},'Elegí una sección. Nada se consulta hasta abrirla.'),slot=el('div',{class:'wc-tools-slot'});
@@ -34,8 +34,28 @@ export function createLocalTools({sucursal,nivel,rpc,el,btn,input,body,onClose=(
    const next=await call('gestlok_chat_wai_canal_config',{p_accion:'guardar',p_url:url.value,p_plantilla:msg.value});canal(next);say('Canal guardado. No se envió ningún mensaje.');
   }),true));
  }
- async function open(which){await action(async()=>{view=which;say('Cargando sección…');mount();if(which==='menu')menu(await call('gestlok_chat_wai_menu_ajustes',{p_accion:'ver',p_datos:{}}));else if(which==='excluidos')excluded(await call('gestlok_chat_panel_whatsapp_excluidos',{p_accion:'ver'}));else if(which==='canal')canal(await call('gestlok_chat_wai_canal_config',{p_accion:'obtener'}));else return;say('');});}
- const nav=el('div',{class:'wc-row'},btn('Carta y disponibilidad',()=>open('menu')),btn('Números excluidos',()=>open('excluidos')),btn('Canal de WhatsApp',()=>open('canal')));
+ function publicidad(data){
+  if(data?.sucursal_id!==sucursal||typeof data.texto!=='string'||typeof data.imagen_url!=='string'||!['ambos','publicidad','canal'].includes(data.modo))throw Error('Respuesta inválida');
+  const msg=input('Texto publicitario (opcional)','textarea');msg.value=data.texto;msg.maxLength=1000;
+  const mode=el('select',{'aria-label':'Botones disponibles'},el('option',{value:'ambos'},'Publicidad y canal'),el('option',{value:'publicidad'},'Solo publicidad'),el('option',{value:'canal'},'Solo canal'));mode.value=data.modo;
+  let url=data.imagen_url;
+  const photoLabel=el('p',{},url?'Imagen guardada.':'Sin imagen.'),preview=el('div',{}),file=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp','aria-label':'Foto publicitaria'});
+  const sameLocal=value=>{try{const u=new URL(value),root='/storage/v1/object/public/gestlok-chat-cartas/'+sucursal+'/';return u.origin===storageOrigin&&u.pathname.startsWith(root)&&/^(?:ad[0-9a-f]{6}|[0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$/.test(u.pathname.slice(root.length))&&!u.search&&!u.hash&&!u.username&&!u.password;}catch{return false;}};
+  const imageTools=el('div',{class:'wc-row'},storage?file:null,storage?btn('Subir foto',()=>action(async()=>{
+   const f=file.files?.[0],ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f?.type];if(!ext||!f.size||f.size>2097152){say('Elegí JPG, PNG o WebP de hasta 2 MB.');return;}
+   if(!confirm('¿Subir esta foto publicitaria de este local?'))return;
+   const id=randomUUID();if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))throw Error();
+   const path=sucursal+'/ad'+id.slice(2)+'.'+ext,bucket=storage.from('gestlok-chat-cartas');const result=await bucket.upload(path,f,{contentType:f.type,upsert:false});if(result?.error||!result?.data)throw Error();
+   if(closed)return;const next=bucket.getPublicUrl(path)?.data?.publicUrl;if(!sameLocal(next))throw Error();url=next;preview.replaceChildren();photoLabel.textContent='Foto lista, falta guardar.';say('Foto subida. Guardá la configuración para aplicarla.');
+  })):null,btn('Ver foto',()=>{if(closed||busy||!sameLocal(url))return;preview.replaceChildren(el('img',{src:url,alt:'Foto publicitaria',loading:'lazy',style:'max-width:100%;max-height:220px;object-fit:contain'}));}),btn('Quitar foto',()=>{if(closed||busy)return;url='';preview.replaceChildren();photoLabel.textContent='Sin imagen.';say('Guardá para quitar la asociación; la foto original se conserva.');}));
+  mount(el('h2',{},'Publicidad'),el('p',{},'Editá solo este local. Guardar no envía mensajes. Enviá promociones únicamente con autorización del cliente.'),el('label',{},'Botones manuales',mode),el('label',{},'Texto (opcional)',msg),photoLabel,imageTools,preview,btn('Guardar publicidad',()=>action(async()=>{
+   const value=msg.value.trim();if(value.length>1000||!['ambos','publicidad','canal'].includes(mode.value)){say('Revisá el texto y el modo.');return;}
+   if(url&&!sameLocal(url)){say('La foto guardada no pertenece a este local. Quitala o subí otra.');return;}
+   const next=await call('gestlok_chat_wai_publicidad_config',{p_accion:'guardar',p_texto:value,p_imagen_url:url,p_modo:mode.value});publicidad(next);say('Publicidad guardada solo en este local. No se envió ningún mensaje.');
+  }),true));
+ }
+ async function open(which){await action(async()=>{view=which;say('Cargando sección…');mount();if(which==='menu')menu(await call('gestlok_chat_wai_menu_ajustes',{p_accion:'ver',p_datos:{}}));else if(which==='excluidos')excluded(await call('gestlok_chat_panel_whatsapp_excluidos',{p_accion:'ver'}));else if(which==='canal')canal(await call('gestlok_chat_wai_canal_config',{p_accion:'obtener'}));else if(which==='publicidad')publicidad(await call('gestlok_chat_wai_publicidad_config',{p_accion:'obtener'}));else return;say('');});}
+ const nav=el('div',{class:'wc-row'},btn('Carta y disponibilidad',()=>open('menu')),btn('Números excluidos',()=>open('excluidos')),btn('Canal de WhatsApp',()=>open('canal')),btn('Publicidad',()=>open('publicidad')));
  const panel=el('dialog',{class:'wc-dialog wc-tools-dialog'},el('div',{class:'wc-row'},el('h2',{},'Herramientas del local'),btn('Cerrar',()=>{closed=true;panel.close();panel.remove();onClose();})),nav,note,slot);
  body.append(panel);panel.showModal();
  return {open,close:()=>{if(!closed){closed=true;panel.close();panel.remove();onClose();}}};

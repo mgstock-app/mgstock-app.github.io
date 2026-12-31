@@ -28,7 +28,7 @@ async function openLocal(s){
  const notice=el('div',{class:'notice',role:'status'},dot,sign,note,toolbar('Actualizar',()=>s.activo?controller.refresh():directory()));
  note.className='hint';say('');
  const canManage=['gestionar','configurar'].includes(s.nivel);
- const openTools=()=>{if(!toolsDialog)toolsDialog=createLocalTools({sucursal:s.id,nivel:s.nivel,rpc,el,btn,input,body:document.body,confirm:x=>confirm(x),onClose:()=>{toolsDialog=null}});};
+ const openTools=()=>{if(!toolsDialog)toolsDialog=createLocalTools({sucursal:s.id,nivel:s.nivel,rpc,el,btn,input,body:document.body,storage:sb.storage,storageOrigin:new URL(C.url).origin,confirm:x=>confirm(x),onClose:()=>{toolsDialog=null}});};
  const shell=el('main',{class:'shell wai-commercial-shell'},
   el('header',{class:'topbar'},localBrand,el('div',{class:'top-actions'},directoryAllowed?toolbar('Mis locales',()=>directory({forceList:true})):null,canManage?toolbar('📱 Vincular',()=>qrDialog(s),!s.equipo||s.preparado):null,s.nivel==='configurar'?toolbar('⚙ Ajustes',()=>openSettings(s)):null,s.nivel==='gestionar'?toolbar('☰ Herramientas',openTools):null,s.pc_equipo&&canManage?toolbar('Vincular PC',()=>qrDialog({...s,equipo:s.pc_equipo,instancia:s.pc_instancia,pc:true}),s.pc_preparado):null,toolbar('Salir',async()=>{if(!confirm('¿Cerrar sesión de WAI?'))return;cleanup();await sb.auth.signOut();location.reload()}))),
   notice,el('div',{class:'workspace'},el('aside',{class:'inbox'},el('div',{class:'inbox-head'},el('p',{class:'eyebrow'},'Bandeja del local'),el('h2',{class:'inbox-title'},'Conversaciones'),canManage?actionBtn('+ Nuevo chat',()=>newChat(s),!s.activo,true):null,search),list),el('section',{class:'chat','aria-label':'Conversación seleccionada'},head,thread,actions,compose)));
