@@ -27,7 +27,8 @@ begin
  return jsonb_build_object('sucursal',p_sucursal,'linea',h.id,'equipo',p_equipo,'instancia',p_instancia,'number',numero,'registrado',true);
 end$$;
 create or replace function public.gestlok_chat_wai_v2_pc_ticket_local(p_sucursal uuid,p_equipo uuid,p_instancia uuid,p_hash text)
-returns jsonb language plpgsql stable security definer set search_path='' as $$
+-- VOLATILE forces a writable PostgREST transaction for the fail-closed FOR SHARE guard.
+returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare r record;
 begin
  if auth.uid() is null or coalesce(gestlok_chat_private.wai_portal_nivel(p_sucursal),'')<>'configurar' or p_hash is null or p_hash!~'^[a-f0-9]{64}$' then return null;end if;

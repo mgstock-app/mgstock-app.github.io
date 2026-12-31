@@ -13,6 +13,8 @@ test('PC exact local can enroll and pair with no central, all other local and gl
  const {createHash}=await import('node:crypto'),token='c'.repeat(64),digest=createHash('sha256').update(token).digest('hex');
  assert.equal((await enroll(10,id(12),id(13),digest)).registrado,true);
  assert.equal(await enroll(),null);assert.equal(await enroll(10,id(14),id(13),digest),null);assert.equal(await ticket(),null);assert.equal(await ticket(20),null);assert.equal(await ticket(10,id(12),id(99),digest),null);
+ // PostgREST POST selects a read-only transaction for STABLE; the guard locks FOR SHARE.
+ assert.equal(await val("select provolatile::text v from pg_proc where oid='public.gestlok_chat_wai_v2_pc_ticket_local(uuid,uuid,uuid,text)'::regprocedure"),'v');
  assert.deepEqual(await ticket(10,id(12),id(13),digest),{kind:'equipo',sucursal:id(10),equipo:id(12),hash:digest});
  assert.equal(await val(`select count(*)::int v from ${S}.wai_v2_centrales`),0);assert.equal(await val(`select count(*)::int v from ${S}.wai_v2_comercial_locales where activo`),0);
  const request=await val('select public.gestlok_chat_wai_v2_qr_pedir($1,$2,$3,$4,true) v',[id(10),id(12),id(13),JSON.stringify({kty:'RSA',e:'AQAB',n:'a'.repeat(342)})]);assert.equal(request.estado,'pendiente');
