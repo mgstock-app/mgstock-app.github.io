@@ -7,7 +7,7 @@ window.GESTLOK_CHAT_CONFIG = {
   waiComercial: true, // Panel nuevo; sin habilitar WhatsApp.
   waiComercialActivacion: false,
   waiComercialVinculoSimple: true,
-  waiComercialAutoArranque: false, // Encendido luego de QR verificado; se habilita tras QA.
+  waiComercialAutoArranque: true, // Solo con autorización individual de arranque y corte general.
   waiComercialOrganizacion: true, // Sólo panel organizado; no activa WhatsApp.
   waiComercialBotonesNativos: true, // Preferencia por local; no activa WhatsApp ni las respuestas por sí sola.
   waiComercialMenuWhatsapp: true, // Preferencia por local; estado del motor y del menú siguen OFF en base.

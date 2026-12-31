@@ -6,7 +6,7 @@ import{createLocalTools}from'./herramientas-local.mjs?v=20270101-excluidos';
 import{createCommercialDrafts}from'./borradores.mjs';
 import{pcHandoff,pcLocalOffer,pcLocalPair}from'./pc-enlace.mjs?v=20270101-pc-auto';
 import{createCommercialPanel}from'./panel.mjs?v=20261231-clave-canonica';import{createQrViewer}from'./qr-crypto.mjs';
-const WINDOWS_INSTALLER='https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-v2-comercial-polls-10aca6972d62/GESTLOK-WAI-V2-COMERCIAL.exe';
+const WINDOWS_INSTALLER='https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-v2-comercial-polls-204a6a1d3492/GESTLOK-WAI-V2-COMERCIAL.exe';
 const root=document.getElementById('wai-commercial-root'),C=window.GESTLOK_CHAT_CONFIG,flag=C?.waiComercial===true,uid=()=>crypto.randomUUID(),event=()=>uid().replaceAll('-','')+uid().replaceAll('-','');
 const el=(tag,attrs={},...children)=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==='class')x.className=v;else if(k==='click')x.addEventListener('click',v);else if(k==='text')x.textContent=v;else if(k==='disabled')x.disabled=!!v;else if(v!=null)x.setAttribute(k,v);}for(const c of children.flat())if(c!=null)x.append(c instanceof Node?c:document.createTextNode(String(c)));return x;};
 const btn=(t,f,primary=false,disabled=false)=>el('button',{class:'wc-btn'+(primary?' primary':''),type:'button',click:f,disabled},t);
