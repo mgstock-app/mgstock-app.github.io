@@ -17,9 +17,10 @@ function event(id,secret,labels,remote=pn,alt,vid='VOTE1'){
 }
 test('real Baileys protocol poll, single selection, LID/PN scope, repeat/tamper/TTL',async()=>{
  let t=now,id=0;const p=createCommercialPollMenu({decryptVote:lib.decryptPollVote,newMessageId:()=> 'POLL'+(++id),ownJids:()=>[me],now:()=>t});
- const menu={tipo:'texto',texto:'¡Hola! ¿En qué podemos ayudarte?',consulta:'inicio'};
+ const menu={tipo:'texto',texto:'¡Hola! Elegí escribiendo 1, 2, 3 o 4.',consulta:'inicio'};
+ const definition=pollMenuDefinition(menu);assert.equal(definition.name,'¡Hola! ¿En qué podemos ayudarte?');assert.deepEqual(definition.choices,[['Ver carta con fotos','Carta'],['Horarios y ubicación','Horarios y ubicación'],['Hacer un pedido','Pedido'],['Hablar con una persona','Persona']]);
  let x=p.prepare(pn.split('@')[0],menu);assert.ok(x);const wire=await lib.generateWAMessageContent(x.content);
- assert.equal(wire.pollCreationMessageV3.selectableOptionsCount,1);assert.deepEqual(Buffer.from(wire.messageContextInfo.messageSecret),x.content.poll.messageSecret);
+ assert.equal(wire.pollCreationMessageV3.selectableOptionsCount,1);assert.equal(wire.pollCreationMessageV3.name,'¡Hola! ¿En qué podemos ayudarte?');assert.deepEqual(wire.pollCreationMessageV3.options.map(o=>o.optionName),definition.choices.map(o=>o[0]));assert.deepEqual(Buffer.from(wire.messageContextInfo.messageSecret),x.content.poll.messageSecret);
  assert.equal(p.settle(x.id,x.id),true);const secret=x.content.poll.messageSecret;
  assert.equal(p.vote(event(x.id,secret,['Hacer un pedido'],'5491100000003@s.whatsapp.net'),pn.split('@')[0]),null);
  assert.equal(p.vote(event(x.id,secret,['Carta'],lid),pn.split('@')[0]),null);
@@ -27,6 +28,7 @@ test('real Baileys protocol poll, single selection, LID/PN scope, repeat/tamper/
  const tampered=event(x.id,secret,['Hacer un pedido']);tampered.message.pollUpdateMessage.vote.encPayload[0]^=1;assert.equal(p.vote(tampered,pn.split('@')[0]),null);
  assert.deepEqual(p.vote(event(x.id,secret,['Hacer un pedido'],lid,pn),pn.split('@')[0]),{id:x.id,text:'Pedido'});
  assert.equal(p.vote(event(x.id,secret,['Ver carta con fotos'],pn,undefined,'VOTE2'),pn.split('@')[0]),null);
+ x=p.prepare(pn.split('@')[0],menu);p.settle(x.id,x.id);assert.deepEqual(p.vote(event(x.id,x.content.poll.messageSecret,['Horarios y ubicación']),pn.split('@')[0]),{id:x.id,text:'Horarios y ubicación'});
  x=p.prepare(pn.split('@')[0],{...menu,consulta:'carta',categorias:['Empanadas','Pizzas']});p.settle(x.id,x.id);t+=1800001;
  assert.equal(p.vote(event(x.id,x.content.poll.messageSecret,['Pizzas']),pn.split('@')[0]),null);
  assert.equal(pollMenuDefinition({...menu,texto:'Pedido https://example.invalid'}),null);assert.equal(pollMenuDefinition({...menu,consulta:'pedido'}),null);
