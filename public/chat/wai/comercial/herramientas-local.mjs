@@ -7,7 +7,7 @@ export function createLocalTools({sucursal,nivel,rpc,el,btn,input,body,storage,s
  const say=t=>{if(!closed)note.textContent=t;};
  async function action(work){if(closed||busy)return;busy=true;try{await work();}catch{say('No se pudo confirmar. No se reintentará automáticamente.');}finally{busy=false;}}
  const call=(name,args={})=>rpc(name,{p_sucursal:sucursal,...args});
- function mount(...children){if(!closed)slot.replaceChildren(...children);}
+ function mount(...children){if(!closed)slot.replaceChildren(...children.filter(c=>c!=null));}
  const list=(items,render)=>Array.isArray(items)?items.map(render):[];
  function menu(data){
   if(!data||!Array.isArray(data.categorias))throw Error('Respuesta inválida');
@@ -19,13 +19,20 @@ export function createLocalTools({sucursal,nivel,rpc,el,btn,input,body,storage,s
   mount(el('h2',{},'Carta · Disponibilidad'),el('p',{},'El stock se guarda para esta sucursal. No modifica otros locales.'),...groups);
  }
  function excluded(data){
-  if(!data||!Array.isArray(data.numeros))throw Error('Respuesta inválida');
-  const phone=input('+54 9 11…'),name=input('Identificador opcional');
-  mount(el('h2',{},'Números excluidos'),el('p',{},'El bot no responderá automáticamente a estos números de este local.'),phone,name,btn('Agregar número',()=>action(async()=>{
-   if(!phone.value.trim())return;const next=await call('gestlok_chat_panel_whatsapp_excluidos',{p_accion:'agregar',p_numero:phone.value,p_nombre:name.value});excluded(next);say('Número guardado.');
-  }),true),...list(data.numeros,n=>el('div',{class:'wc-tool-item'},el('span',{},n.nombre? n.nombre+' · '+n.numero:n.numero),btn('Quitar',()=>action(async()=>{
-   if(!confirm('¿Quitar esta exclusión solo de este local?'))return;excluded(await call('gestlok_chat_panel_whatsapp_excluidos',{p_accion:'quitar',p_numero:n.numero}));say('Exclusión eliminada.');
-  })))));
+  if(!data||!Array.isArray(data.numeros)||data.numeros.length>500||data.numeros.some(n=>typeof n?.numero!=='string'||(n.nombre!=null&&typeof n.nombre!=='string')))throw Error('Respuesta inválida');
+  const phone=input('+54 9 11…'),name=input('Identificador opcional');phone.type='tel';phone.maxLength=40;name.maxLength=60;
+  const count=data.numeros.length;
+  mount(el('h2',{},'Lista de números excluidos'),el('p',{},'El bot no responderá automáticamente a estos números de este local.'),el('p',{role:'status'},count===1?'1 número excluido':count+' números excluidos'),
+   count===0?el('p',{class:'wc-note'},'Todavía no hay números excluidos en este local.'):null,
+   ...list(data.numeros,n=>el('div',{class:'wc-tool-item'},el('span',{},n.nombre? n.nombre+' · '+n.numero:n.numero),btn('Quitar',()=>action(async()=>{
+    if(!confirm('¿Quitar esta exclusión solo de este local?'))return;const next=await call('gestlok_chat_panel_whatsapp_excluidos',{p_accion:'quitar',p_numero:n.numero});excluded(next);say(next.cambio===false?'La exclusión ya no estaba en la lista.':'Exclusión eliminada.');
+   })))),
+   el('section',{class:'wc-tool-section'},el('h3',{},'Agregar número'),el('label',{},'Número internacional',phone),el('label',{},'Nombre o identificador (opcional)',name),btn('Agregar número',()=>action(async()=>{
+    const numero=phone.value.trim().replace(/[\s()-]/g,''),nombre=name.value.trim();
+    if(phone.value.length>40||!/^\+[1-9][0-9]{7,14}$/.test(numero)||(numero.startsWith('+54')&&!/^\+54(?:9)?[0-9]{10}$/.test(numero))||nombre.length>60){say('Ingresá un número internacional válido, por ejemplo +54 9 11…');return;}
+    if(!confirm('¿Excluir este número solo del bot de este local?'))return;
+    const next=await call('gestlok_chat_panel_whatsapp_excluidos',{p_accion:'agregar',p_numero:numero,p_nombre:nombre});excluded(next);say(next.cambio===false?'El número ya estaba excluido.':'Número guardado.');
+   }),true)));
  }
  function canal(data){
   if(!data||typeof data.url!=='string'||typeof data.plantilla!=='string')throw Error('Respuesta inválida');
