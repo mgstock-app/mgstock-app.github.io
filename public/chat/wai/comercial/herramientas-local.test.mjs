@@ -23,11 +23,12 @@ test('publicidad manager and admin: explicit local read/save/upload, bounded, no
   const opts={sucursal:branch,nivel,rpc,el,btn,input,body,storage,storageOrigin:origin,randomUUID:()=>id,confirm:()=>true};
   assert.equal(createLocalTools({...opts,nivel:'ver'}),null);
   const tools=createLocalTools(opts);assert.equal(calls.length,0);assert.equal(uploads.length,0);await button(body,'Publicidad').click();assert.equal(calls.length,1);
-  const file=find(body,e=>e.tag==='input'&&e.type==='file');file.files=[{type:'image/jpeg',size:2097153}];await button(body,'Subir foto').click();assert.equal(uploads.length,0);
-  file.files=[{type:'image/jpeg',size:1000}];await button(body,'Subir foto').click();assert.deepEqual(uploads,[{p:path,size:1000,o:{contentType:'image/jpeg',upsert:false}}]);assert.equal(calls.length,1);
+  const file=find(body,e=>e.tag==='input'&&e.type==='file');file.files=[{type:'image/jpeg',size:409601}];await button(body,'Subir foto').click();assert.equal(uploads.length,0);
+  file.files=[{type:'image/jpeg',size:409600}];await button(body,'Subir foto').click();assert.deepEqual(uploads,[{p:path,size:409600,o:{contentType:'image/jpeg',upsert:false}}]);assert.equal(calls.length,1);
   assert.equal(find(body,e=>e.tag==='img'),null);await button(body,'Ver foto').click();assert.equal(find(body,e=>e.tag==='img').src,root+path);
   find(body,e=>e.tag==='textarea').value='Nueva';find(body,e=>e.tag==='select').value='publicidad';await button(body,'Guardar publicidad').click();assert.equal(calls.length,2);assert.deepEqual(calls[1].args,{p_sucursal:branch,p_accion:'guardar',p_texto:'Nueva',p_imagen_url:root+path,p_modo:'publicidad'});
-  await button(body,'Quitar foto').click();await button(body,'Guardar publicidad').click();assert.equal(calls[2].args.p_imagen_url,'');
-  state={...state,imagen_url:root+other+'/'+id+'.jpg'};await tools.open('publicidad');await button(body,'Guardar publicidad').click();assert.equal(calls.length,4);tools.close();await tools.open('publicidad');assert.equal(calls.length,4);
+  find(body,e=>e.tag==='input'&&e.type==='file').files=[{type:'image/jpeg',size:409601}];await button(body,'Subir foto').click();assert.equal(uploads.length,1);await button(body,'Guardar publicidad').click();assert.equal(calls[2].args.p_imagen_url,root+path);
+  await button(body,'Quitar foto').click();await button(body,'Guardar publicidad').click();assert.equal(calls[3].args.p_imagen_url,'');
+  state={...state,imagen_url:root+other+'/'+id+'.jpg'};await tools.open('publicidad');await button(body,'Guardar publicidad').click();assert.equal(calls.length,5);tools.close();await tools.open('publicidad');assert.equal(calls.length,5);
  }
 });

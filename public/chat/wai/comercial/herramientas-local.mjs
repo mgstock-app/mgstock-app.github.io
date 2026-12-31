@@ -42,7 +42,7 @@ export function createLocalTools({sucursal,nivel,rpc,el,btn,input,body,storage,s
   const photoLabel=el('p',{},url?'Imagen guardada.':'Sin imagen.'),preview=el('div',{}),file=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp','aria-label':'Foto publicitaria'});
   const sameLocal=value=>{try{const u=new URL(value),root='/storage/v1/object/public/gestlok-chat-cartas/'+sucursal+'/';return u.origin===storageOrigin&&u.pathname.startsWith(root)&&/^(?:ad[0-9a-f]{6}|[0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$/.test(u.pathname.slice(root.length))&&!u.search&&!u.hash&&!u.username&&!u.password;}catch{return false;}};
   const imageTools=el('div',{class:'wc-row'},storage?file:null,storage?btn('Subir foto',()=>action(async()=>{
-   const f=file.files?.[0],ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f?.type];if(!ext||!f.size||f.size>2097152){say('Elegí JPG, PNG o WebP de hasta 2 MB.');return;}
+   const f=file.files?.[0],ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f?.type];if(!ext||!f.size||f.size>409600){say('Elegí JPG, PNG o WebP de hasta 400 KB (409.600 bytes).');return;}
    if(!confirm('¿Subir esta foto publicitaria de este local?'))return;
    const id=randomUUID();if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))throw Error();
    const path=sucursal+'/ad'+id.slice(2)+'.'+ext,bucket=storage.from('gestlok-chat-cartas');const result=await bucket.upload(path,f,{contentType:f.type,upsert:false});if(result?.error||!result?.data)throw Error();
