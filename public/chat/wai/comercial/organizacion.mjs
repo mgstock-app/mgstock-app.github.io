@@ -33,7 +33,7 @@ export function createOrganizedPanel({sucursal,rpc,onUpdate=()=>{},onError=()=>{
     else{rows=next;marca=r.marca;pages=1;}
     more=next.length===25;
    }
-   listBusy=false;emit({sin_cambios:!!r.sin_cambios});return true;
+   listBusy=false;emit({sin_cambios:!!r.sin_cambios,cueFirstPage:!append&&pages===1&&!archived,cueFresh:!r.sin_cambios&&!append});return true;
   }catch{if(epoch===listEpoch&&active){paused=true;signal=false;onError('No se pudo actualizar la bandeja. Actualizá manualmente.',{scope:'bandeja'});}return false;}
   finally{listBusy=false;plan();}
  }
