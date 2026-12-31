@@ -51,14 +51,15 @@ jobs:
           $installer=Resolve-Path windows-v2-commercial-output/GESTLOK-WAI-V2-COMERCIAL.exe
           $p=Start-Process $installer.Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if($p.ExitCode -ne 0){throw 'Falló instalación'}
-          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','v2-commercial-poll-menu.mjs','v2-commercial-media.mjs','v2-commercial-poll-menu.test.mjs','v2-commercial-media-category.test.mjs','unins000.exe')){
+          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-pc-enlace.mjs','v2-pc-asistente.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','v2-commercial-poll-menu.mjs','v2-commercial-media.mjs','v2-commercial-poll-menu.test.mjs','v2-commercial-media-category.test.mjs','unins000.exe')){
             if(-not (Test-Path (Join-Path $app $f))){throw "Falta $f"}
           }
           foreach($f in @('connector.mjs','local-service.mjs','remote-auth.mjs','config.private.json','session.enc')){
             if(Test-Path (Join-Path $app $f)){throw "Archivo antiguo o privado $f"}
           }
           $after=@(Get-ChildItem $startup | Select-Object -ExpandProperty Name | Sort-Object)
-          if(($before -join ',') -ne ($after -join ',')){throw 'Se modificó el arranque'}
+          $expected=@(($before + 'GESTLOK WAI - Asistente de vinculación.lnk') | Sort-Object -Unique)
+          if(($expected -join ',') -ne ($after -join ',')){throw 'Arranque inesperado; solo asistente local permitido'}
           $node=Join-Path $app 'node.exe'
           & $node (Join-Path $app 'v2-commercial-cli.mjs') --estado
           if($LASTEXITCODE -ne 0){throw 'El nuevo runtime no se importa apagado'}

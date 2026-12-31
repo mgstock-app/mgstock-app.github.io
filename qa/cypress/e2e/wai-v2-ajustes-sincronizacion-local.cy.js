@@ -1,8 +1,8 @@
 describe('WAI: ajustes y sincronización de cada local',()=>{
  const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',origin='https://mock.supabase.co';
- function setup(nivel='configurar',multi=false){
+ function setup(nivel='configurar',multi=false,simple=false){
   cy.viewport(390,844);
-  cy.intercept('/chat/config.js*',{headers:{'content-type':'application/javascript'},body:"window.GESTLOK_CHAT_CONFIG={url:'"+origin+"',key:'fake',waiComercial:true,waiComercialActivacion:false,waiComercialMenuWhatsapp:true,waiComercialBotonesNativos:true};"});
+  cy.intercept('/chat/config.js*',{headers:{'content-type':'application/javascript'},body:"window.GESTLOK_CHAT_CONFIG={url:'"+origin+"',key:'fake',waiComercial:true,waiComercialActivacion:false,waiComercialVinculoSimple:"+JSON.stringify(simple)+",waiComercialMenuWhatsapp:true,waiComercialBotonesNativos:true};"});
   cy.intercept('/vendor/supabase.js',{headers:{'content-type':'application/javascript'},body:`
    window.calls=[];window.uploads=[];let branch=${JSON.stringify(id)},excluded=[{numero:'+12025550199',nombre:'Fixture empleado'}],promo={sucursal_id:branch,texto:'',imagen_url:'',modo:'ambos'},pedido={sucursal_id:branch,url:'https://pedido.example/',plantilla:'Entrá {{enlace}}'};
    window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:'fixture'}}}),signOut:async()=>({})},storage:{from:b=>({upload:async(p,f,o)=>{window.uploads.push({b,p,size:f.size,o});return{data:{path:p}}},getPublicUrl:p=>({data:{publicUrl:${JSON.stringify(origin)}+'/storage/v1/object/public/gestlok-chat-cartas/'+p}})})},rpc:async(name,a)=>{
@@ -29,6 +29,9 @@ describe('WAI: ajustes y sincronización de cada local',()=>{
   setup('gestionar');cy.get('.inbox-head').contains('button','Números excluidos').should('be.visible').click();cy.get('dialog[open]').contains('Lista de números excluidos').should('exist');cy.contains('1 número excluido').should('exist');cy.contains('Fixture empleado').should('exist');
   cy.get('dialog[open]').contains('label','Número internacional').find('input').type('+12025550198');cy.get('dialog[open]').contains('label','Nombre o identificador').find('input').type('Ficticio');cy.get('dialog[open]').contains('button','Agregar número').click();cy.contains('2 números excluidos').should('exist');cy.get('dialog[open]').contains('.wc-tool-item','Ficticio').contains('button','Quitar').click();cy.contains('1 número excluido').should('exist');
   cy.window().then(w=>expect(w.calls.map(([n,a])=>[n,a?.p_sucursal,a?.p_accion])).to.deep.equal([['gestlok_chat_wai_v2_locales',undefined,undefined],['gestlok_chat_panel_whatsapp_excluidos',id,'ver'],['gestlok_chat_panel_whatsapp_excluidos',id,'agregar'],['gestlok_chat_panel_whatsapp_excluidos',id,'quitar']]));
+ });
+ it('vinculación simple: un solo clic en Vincular, sin código ni autorización visible',()=>{
+  setup('configurar',false,true);cy.intercept('http://127.0.0.1:17485/status*',{statusCode:503,body:{error:'offline'},headers:{'access-control-allow-origin':'*'}}).as('asistente');cy.contains('button','Vincular').click();cy.get('dialog[open]').contains('Vincular WhatsApp · Munro').should('exist');cy.get('dialog[open]').contains('No pudimos conectar WAI en esta PC.').should('exist');cy.get('dialog[open]').contains('button','Registrar y obtener autorización').should('not.exist');cy.get('dialog[open]').contains('button','Cancelar').click();cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales']));
  });
  it('gestionar only: publicity and canal available; configure-only links hidden without any requests',()=>{
   setup('gestionar');cy.contains('button','Ajustes').click();cy.contains('button','Publicidad').should('exist');cy.contains('button','Canal de WhatsApp').should('exist');cy.contains('button','Enlace y mensaje de pedido').should('not.exist');cy.contains('button','Mensajes automáticos').should('not.exist');cy.contains('button','Configuración administrativa de bot').should('not.exist');cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales']));
