@@ -4,6 +4,8 @@ on:
     paths:
       - 'tools/wai-connector/windows/v2-commercial-*'
       - 'tools/wai-connector/v2-*.mjs'
+      - 'tools/wai-connector/v2-native-package*.json'
+      - 'tools/wai-connector/v2-commercial-release.json'
       - '.github/workflows/wai-v2-commercial-windows.yml'
 permissions:
   contents: read
@@ -18,7 +20,7 @@ jobs:
           node-version: '24'
           architecture: x64
       - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
-      - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload --native
+      - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload --polls
       - name: Mantener artefacto QA cerrado independientemente del manifiesto publicado
         shell: pwsh
         run: |
@@ -49,7 +51,7 @@ jobs:
           $installer=Resolve-Path windows-v2-commercial-output/GESTLOK-WAI-V2-COMERCIAL.exe
           $p=Start-Process $installer.Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if($p.ExitCode -ne 0){throw 'Falló instalación'}
-          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','unins000.exe')){
+          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','v2-commercial-poll-menu.mjs','v2-commercial-media.mjs','v2-commercial-poll-menu.test.mjs','v2-commercial-media-category.test.mjs','unins000.exe')){
             if(-not (Test-Path (Join-Path $app $f))){throw "Falta $f"}
           }
           foreach($f in @('connector.mjs','local-service.mjs','remote-auth.mjs','config.private.json','session.enc')){
@@ -62,11 +64,14 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'El nuevo runtime no se importa apagado'}
           $release=Get-Content (Join-Path $app 'v2-commercial-release.json') -Raw | ConvertFrom-Json
           if($release.ready -ne $false){throw 'Artefacto CI debe permanecer cerrado'}
-          if($release.nativeButtons -ne $true){throw 'Paquete nativo no preparado'}
+          if($release.nativeButtons -ne $true -or $release.pollMenus -ne $true){throw 'Paquete de votaciones no preparado'}
           Push-Location $app
           try {
-            & $node --input-type=module -e 'import{readFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";import{nativeMenuContent}from"./v2-native-menu-candidate.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));const {lib,nativeReply}=await loadCommercialWaLibrary(manifest);if(typeof nativeReply!=="function")throw Error("Sin compatibilidad nativa");const m=await lib.generateWAMessageContent(nativeMenuContent({tipo:"texto",texto:"Menú de prueba",consulta:"inicio",capable:true}),{upload:()=>{throw Error("No media")}});if((m.interactiveMessage??m.viewOnceMessage?.message?.interactiveMessage)?.nativeFlowMessage?.buttons?.length!==4)throw Error("Botones no verifican");'
-            if($LASTEXITCODE -ne 0){throw 'Botones instalados incompatibles'}
+            & $node --input-type=module -e 'import{readFileSync}from"node:fs";import{loadCommercialWaLibrary}from"./v2-commercial-cli.mjs";const manifest=JSON.parse(readFileSync("v2-commercial-release.json","utf8"));const {pollCapability,nativeReply}=await loadCommercialWaLibrary(manifest);if(typeof pollCapability?.decryptVote!=="function"||typeof pollCapability?.newMessageId!=="function"||nativeReply!==null)throw Error("Votaciones no verifican");'
+            if($LASTEXITCODE -ne 0){throw 'Votaciones instaladas incompatibles'}
+            $env:WAI_POLL_BAILEYS='baileys'
+            & $node --test v2-commercial-poll-menu.test.mjs v2-commercial-media-category.test.mjs
+            if($LASTEXITCODE -ne 0){throw 'Votos cifrados o medios de carta no verifican'}
           } finally { Pop-Location }
           & $node (Join-Path $app 'v2-commercial-cli.mjs') --preparar-pc
           if($LASTEXITCODE -ne 0){throw 'No se preparó PC local'}
