@@ -10,6 +10,7 @@ test('native WhatsApp text menu uses scoped cached live catalog, no links, dedup
  await db.exec(`alter table ${S}.wai_v2_comercial_trabajos drop constraint wai_v2_comercial_trabajos_tipo_check;alter table ${S}.wai_v2_comercial_trabajos add constraint wai_v2_comercial_trabajos_tipo_check check(tipo in ('enlace_web','pedido','aviso_retira','publicidad','texto','nuevo_chat'));`);
  await db.exec(await file('./wai-v2-whatsapp-menu.sql'));
  await db.exec(await file('./wai-v2-native-buttons-candidate.sql'));
+ await db.exec(await file('./wai-v2-greeting-response.sql'));
  const q=async(s,p=[]) =>(await db.query(s,p)).rows,val=async(s,p=[]) => (await q(s,p))[0].v;
  await q(`select ${S}.wai_v2_comercial_config_global(true,clock_timestamp()+interval '1 hour')`);
  const scopes={};for(const n of [10,20]){const num='12025550'+String(n).padStart(3,'0');await q(`insert into ${S}.sucursales values($1,$2,true,$3)`,[id(n),'local-'+n,id(1)]);await q(`insert into ${S}.wai_v2_relevo_lineas values($1,$2,true)`,[id(n),id(n+1)]);await q(`insert into ${S}.wai_v2_relevo_equipos values($1,$2,'central',encode(sha256(convert_to($3,'UTF8')),'hex'),true,true)`,[id(n),id(n+2),token]);await q(`select ${S}.wai_v2_comercial_config_local($1,$2,$3,true,clock_timestamp()+interval '1 hour')`,[id(n),id(n+1),num]);const req={sucursal:id(n),linea:id(n+1),equipo:id(n+2),instancia:id(n+3),token,accion:'solicitar',generacion:null};const control=x=>val(`select ${S}.wai_v2_comercial_control_lote($1::jsonb) v`,[JSON.stringify([x])]);const r=await control(req),g=r[id(n)].generacion;await control({...req,accion:'renovar',generacion:g,ping_ok:true,numero:num});scopes[n]=[id(n),id(n+1),id(n+2),id(n+3),g,token]}
@@ -61,5 +62,18 @@ test('native WhatsApp text menu uses scoped cached live catalog, no links, dedup
  assert((await get(10,'categoria grande')).texto.length<=2048);
  await q(`insert into ${S}.fixture_carta select $1,'Grande',1,g,'Extra '||g,100,true,null,false,true from generate_series(1,20) g`,[id(10)]);
  await q(`delete from ${S}.wai_v2_menu_whatsapp_cache where sucursal_id=$1`,[id(10)]);assert.equal(await get(10,'carta'),null);
+ // New messages from the same customer always receive the greeting menu, even after an earlier reply.
+ const greet='12025559013';
+ for(const [event,message] of [['d','Hola'],['e','Hola, ¿cómo estás?'],['f','Holaaaa'],['0','¿Cómo estás?']]){
+  assert.deepEqual(await rec(10,event,greet,message),{estado:'admitido',tipo:'texto'});
+  assert.equal((await rec(10,event,greet,message)).estado,'duplicado');
+ }
+ assert.equal(await val(`select count(*)::int v from ${S}.wai_v2_comercial_trabajos where sucursal_id=$1 and destino=$2 and menu_consulta='inicio'`,[id(10),greet]),4);
+ for(const t of ['Hola buenas noches','Buenos días','¿Qué tal?','Hola cómo va','Hola todo bien','Holiii','Hola, buenas tardes']){
+  const actual=await val(`select ${S}.wai_v2_business_intent($1) v`,[t]);
+  assert.equal(actual,'enlace_web',t);
+ }
+ for(const t of ['Hola, quiero hacer un pedido','Hola, 6 empanadas'])assert.equal(await val(`select ${S}.wai_v2_business_intent($1) v`,[t]),'pedido');
+ for(const t of ['Hola, necesito ayuda','Hola, mi pedido'])assert.equal(await val(`select ${S}.wai_v2_business_intent($1) v`,[t]),'humano');
  await q(`select ${S}.wai_v2_comercial_config_global(false,null)`);assert.equal(await get(10,'carta'),null);
  }finally{await db.close()}});
