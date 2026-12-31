@@ -16,7 +16,7 @@ describe('WAI: ajustes y sincronización de cada local',()=>{
  }
  it('configurar (gerente/dueño local): lazy links, publicity photo and status scoped; zero motor calls',()=>{
   setup('configurar',true);cy.contains('button','Sincronización').click();cy.contains('Sin registro').should('not.exist');cy.contains('PC: Sin registrar').should('exist');
-  cy.contains('a','Descargar instalador Windows').should('have.attr','href').and('include','wai-v2-comercial-polls-d9ab7b464121');
+  cy.contains('a','Descargar instalador Windows').should('have.attr','href').and('include','wai-v2-comercial-polls-89c4690eb197');
   cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales']));
   cy.contains('button','Actualizar estado').click();cy.window().then(w=>expect(w.calls.at(-1)).to.deep.equal(['gestlok_chat_wai_v2_locales',{p_slug:'munro'}]));
   cy.get('dialog[open]').contains('button','Cerrar').click();cy.contains('button','Ajustes').click();cy.contains('button','Configuración administrativa de bot').should('not.exist');
