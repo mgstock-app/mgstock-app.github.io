@@ -36,7 +36,7 @@ describe('WAI comercial · fixture visual real sin datos de clientes',()=>{
   cy.window().then(w=>geometry(w,true));cy.get('.thread').scrollTo('bottom');cy.screenshot('wai-desktop-sintetico',{capture:'viewport'});cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales','gestlok_chat_wai_v2_bandeja_organizada','gestlok_chat_wai_v2_hilo_organizado']));
  });
  it('mobile one pane, back, scrollable thread, visible composer and all actions',()=>{
-  fixture(375,667);cy.get('.inbox').should('be.visible');cy.get('.chat').should('not.be.visible');cy.screenshot('wai-mobile-bandeja-sintetica',{capture:'viewport'});cy.contains('.chat-row','Cliente de ensayo').click();cy.contains('.bubble.out','tienda online').should('exist');
+  fixture(375,667);cy.get('.inbox').should('be.visible');cy.get('.chat').should('not.be.visible');cy.get('.inbox-head').contains('button','Números excluidos').should('be.visible');cy.get('.chat-list').should($list=>expect($list[0].clientHeight).to.be.greaterThan(100));cy.screenshot('wai-mobile-bandeja-sintetica',{capture:'viewport'});cy.contains('.chat-row','Cliente de ensayo').click();cy.contains('.bubble.out','tienda online').should('exist');
   cy.window().then(w=>geometry(w,false));cy.get('.thread').scrollTo('bottom');cy.screenshot('wai-mobile-chat-sintetico',{capture:'viewport'});
   cy.get('.wai-operator-panel').should('not.be.visible');
   cy.get('[aria-label="Acciones del chat"]').click();cy.get('.wai-operator-panel').should('be.visible');cy.window().then(w=>geometry(w,false));cy.get('.wai-operator-panel').contains('button','Finalizar chat').scrollIntoView().should('be.visible');cy.screenshot('wai-mobile-acciones-sinteticas',{capture:'viewport'});
