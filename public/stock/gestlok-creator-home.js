@@ -324,7 +324,7 @@
     finally{if(epoch===waiCommercialEpoch){waiCommercialBusy=false;if(premiumAdmin()&&tab==='wai')api?.render?.();}}
   }
   function waiCommercialView(){
-    if(serviciosPausados())return premiumAdmin()?'<p>GESTLOK WAI en pausa. Datos conservados.</p>':'';
+    if(serviciosPausados())return premiumAdmin()?'<section class="gl-admin-card" aria-label="Administración de GESTLOK WAI"><header><h2>GESTLOK WAI · Administración</h2></header><p>WhatsApp permanece apagado. Tus datos y vinculaciones se conservan.</p><p>Entrá al panel para administrar Munro, Don Torcuato y los demás locales autorizados.</p><div class="gl-ch-chat-actions"><a class="btn primary" href="/chat/wai/comercial/">Abrir panel WAI</a></div><p><small>Abrir el panel no activa WhatsApp ni el respaldo. Los datos se consultan al ingresar.</small></p></section>':'';
     if(!premiumAdmin())return '';
     if(!waiCommercialRows&&!waiCommercialBusy&&!waiCommercialError)queueMicrotask(()=>waiCommercialRequest());
     const rows=waiCommercialRows||[],disable=waiCommercialBusy?' disabled':'';
