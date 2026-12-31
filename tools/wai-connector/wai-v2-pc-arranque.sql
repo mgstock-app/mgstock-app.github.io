@@ -67,7 +67,7 @@ begin
  if g.activo is not true or g.hasta<=ahora then
   update gestlok_chat_private.wai_v2_comercial_locales set activo=false,desde=null,hasta=null,epoca=gen_random_uuid() where activo and sucursal_id<>p_sucursal;
   update gestlok_chat_private.wai_v2_comercial_central_locales set habilitada=false where habilitada;
-  update gestlok_chat_private.wai_v2_centrales set activa=false,version=version+1 where activa;
+  -- Leave explicitly prepared central setup alone; no central assignment is enabled.
   fin:=ahora+interval '24 hours';if not gestlok_chat_private.wai_v2_comercial_config_global(true,fin) then raise exception 'Servicio no habilitado';end if;
  else fin:=g.hasta;end if;
  if fin<=ahora+interval '1 minute' then return null;end if;
