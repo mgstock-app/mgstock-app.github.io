@@ -1,4 +1,4 @@
-import test from'node:test';import assert from'node:assert/strict';import{createActualCommercialRuntime}from'./v2-actual-commercial-runtime.mjs';
+import test from'node:test';import assert from'node:assert/strict';import{createActualCommercialRoom,createActualCommercialRuntime}from'./v2-actual-commercial-runtime.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 test('actual commercial runtime: off is zero, multiple direct contacts, exact reservation and early receipt, no legacy calls',async()=>{let m=0,w=1700000000000,calls=[],closed=false,sends=0,room;
  const a={sucursal:id(1),linea:id(2),equipo:id(3),instancia:id(4),number:'12025550111'};const dest='12025550199';const off=createActualCommercialRuntime({enabled:false});assert.equal(off.start(),false);assert.equal(off.stats().calls,0);
@@ -34,4 +34,45 @@ test('actual runtime transmits media job tipo even without interaction; publicit
    openTransport:async({scope,canSend})=>({registered:true,probe:async()=>({ok:true,numero:a.number}),activateReceiver:()=>true,deactivateReceiver:()=>{},isClosed:()=>closed,close:async()=>{closed=true;return true;},send:async j=>{assert(canSend({scope,...j}));assert.equal(j.tipo,tipo);assert.deepEqual(j.media,media);assert.equal(j.interaccion,undefined);sends++;return{accepted:true}}})});
   await room.tick();m+=25000;w+=25000;await room.tick();assert.equal(sends,1);await room.stop();
  }
+});
+
+const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
+async function fastRoom(n=1,{cost=250,sendHook,claimHook,admitHook}={}){
+ let clock=0,closed=false,live=true,lease=45000,seq=1000;const a={sucursal:id(n),linea:id(n+1),equipo:id(n+2),instancia:id(n+3),number:'12025550111'},scope={sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia,generacion:id(n+4)};
+ const calls=[],sent=[],queue=[],events=new Set();
+ const room=createActualCommercialRoom({assignment:a,scope,fence:{check:()=>live&&clock<lease,canSend:ms=>live&&clock+ms<lease},allowed:()=>live,authReady:async()=>true,timeoutMs:1000,
+ business:async(s,name,x)=>{assert.deepEqual(s,scope);calls.push(name);clock+=cost;
+  if(name==='recibir'){await admitHook?.(x);if(events.has(x.evento))return {estado:'duplicado'};events.add(x.evento);if(x.texto==='humano')return {estado:'humano'};queue.push({estado:'reservado',trabajo_id:id(seq++),reserva:id(seq++),tipo:'pedido',destino:x.contacto,texto:'Enlace local '+n});return {estado:'admitido'};}
+  if(name==='tomar'){await claimHook?.();const item=queue.shift();return item?{...item,mas:queue.length>0}:{estado:'sin_trabajo'};}return {estado:'registrado'};
+ },openTransport:async({canSend})=>({registered:true,isClosed:()=>closed,probe:async()=>{calls.push('probe');return {ok:true,numero:a.number};},activateReceiver:()=>true,deactivateReceiver:()=>{},close:async()=>{closed=true;return true;},send:async j=>{assert(canSend({scope,...j}));calls.push('send');clock+=cost;await sendHook?.(j);sent.push({dest:j.destino,text:j.texto,at:clock});return {accepted:true};}})});
+ async function control(pendiente=false){room.setControl({...scope,estado:'titular',senal:true,pendiente});await room.tick();}
+ await room.tick();await control();
+ const receive=(i,texto='Hola')=>room.receive({evento:String(i).padStart(64,'0'),contacto:'12025550'+String(200+i),texto,fecha:1700000000000});
+ return {room,receive,control,calls,sent,queue,time:()=>clock,expire:()=>{live=false;},short:()=>{lease=clock+8000;}};
+}
+test('admitted inbound immediately sends five different contacts, no control wait, idle/duplicate/handoff no extra claim; isolated room',async()=>{
+ const a=await fastRoom(10),b=await fastRoom(20);
+ await Promise.all([1,2,3,4,5].map(i=>a.receive(i)));
+ assert.deepEqual(a.sent.map(x=>x.at),[750,1750,2750,3750,4750]);assert.equal(a.time(),5000);
+ assert.equal(a.calls.filter(x=>x==='tomar').length,5);assert.equal(a.calls.length,20);
+ assert.equal(new Set(a.sent.map(x=>x.dest)).size,5);
+ assert.equal((await a.receive(1)).estado,'duplicado');assert.equal((await a.receive(6,'humano')).estado,'humano');
+ await a.control();assert.equal(a.calls.filter(x=>x==='tomar').length,5);
+ await b.receive(1);assert.equal(b.sent.length,1);assert.equal(b.sent[0].text,'Enlace local 20');assert(a.sent.every(x=>x.text==='Enlace local 10'));
+ await a.room.stop();await b.room.stop();
+});
+test('renewal waits exact in-flight reservation, then blocks new admission until fresh control; no overlapping sends',async()=>{
+ const entered=deferred(),release=deferred();
+ const a=await fastRoom(10,{sendHook:async()=>{entered.resolve();await release.promise;}});
+ const p=a.receive(1);await entered.promise;const probe=a.room.probe(),next=a.receive(2);
+ assert.equal(a.calls.includes('probe'),false);release.resolve();
+ assert.equal((await p).estado,'admitido');assert.equal((await probe).ping_ok,true);assert.equal(await next,null);
+ assert(a.calls.indexOf('resultado')<a.calls.indexOf('probe'));await a.control();
+ assert.equal((await a.receive(2)).estado,'admitido');assert.equal(a.sent.length,2);await a.room.stop();
+});
+test('short lease, lost claim and stop do not send or blindly replay',async()=>{
+ const a=await fastRoom(10);a.short();assert.equal((await a.receive(1)).estado,'admitido');assert.equal(a.calls.filter(x=>x==='tomar').length,0);await a.room.stop();
+ const entering=deferred(),release=deferred();const b=await fastRoom(20,{claimHook:async()=>{entering.resolve();await release.promise;}});
+ const p=b.receive(1);await entering.promise;b.expire();release.resolve();await p;assert.equal(b.sent.length,0);assert.equal(b.calls.filter(x=>x==='tomar').length,1);await b.room.stop();
+ const c=await fastRoom(30,{claimHook:async()=>{throw Error('claim uncertain');}});await c.receive(1);assert.equal(c.sent.length,0);assert.equal(c.room.stopped(),true);assert.equal(await c.receive(2),null);assert.equal(c.calls.filter(x=>x==='tomar').length,1);await c.room.stop();
 });
