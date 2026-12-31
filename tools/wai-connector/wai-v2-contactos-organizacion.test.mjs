@@ -12,12 +12,13 @@ test('organizar v2: roles, AR/E164, archivo, nueva entrada, paginación y sin mo
  const a='5491100000001',same='541100000001',e164='12025550199',ak='AR:1100000001',ek='+'+e164;
  const uid=n=>q("select set_config('test.uid',$1,false)",[id(n)]);
  const act=(n,k,action,alias=null)=>val('select public.gestlok_chat_wai_v2_contacto_organizar($1,$2,$3,$4) v',[id(n),k,action,alias]);
+ const thread=(n,k,before=null)=>val('select public.gestlok_chat_wai_v2_hilo_organizado($1,$2,$3) v',[id(n),k,before]);
  const list=(n,archive=false,after=null,key=null,marker=null)=>val('select public.gestlok_chat_wai_v2_bandeja_organizada($1,$2,$3,$4,$5) v',[id(n),after,key,marker,archive]);
  const snapshot=(n,k)=>q(`select alias,manual,pendiente,ultimo_contacto_at,actualizado_at,archivado_at,leido_at,publicidad_consentimiento_at from ${S}.wai_v2_contactos where sucursal_id=$1 and clave=$2`,[id(n),k]).then(r=>r[0]);
  await rec(10,'1',a,'Necesito ayuda');await rec(10,'2',e164,'Hola');await rec(20,'1',same,'Hola');await rec(30,'1',a,'Hola');
  assert.equal(await act(10,ak,'alias','No autenticado'),null);assert.equal(await list(10),null);
  assert.equal((await val("select has_function_privilege('anon','public.gestlok_chat_wai_v2_contacto_organizar(uuid,text,text,text)','EXECUTE') v")),false);
- await uid(49);assert.equal((await list(10)).chats.length,2);assert.equal(await act(10,ak,'alias','Lector'),null);assert.equal(await list(20),null);
+ await uid(49);assert.equal((await list(10)).chats.length,2);assert.equal(await act(10,ak,'alias','Lector'),null);assert.equal(await list(20),null);const vthread=await thread(10,ak);assert.equal(vthread.mensajes.length,1);assert.equal(vthread.manual,true);assert.equal(await thread(20,ak),null);
  await uid(19);await db.exec('set role authenticated');try{assert.equal((await list(10)).chats.length,2);assert.equal(await list(20),null);assert.equal((await act(10,ak,'leer')).ok,true);}finally{await db.exec('reset role');}
  await rec(10,'4',a,'Necesito ayuda');const before=await snapshot(10,ak),other=await snapshot(20,ak),jobs=await val(`select count(*) v from ${S}.wai_v2_comercial_trabajos`);
  assert.equal(before.manual,true);assert.equal(before.pendiente,true);assert.equal(await act(20,ak,'alias','Intruso'),null);assert.equal(await act(10,'+'+a,'alias','No canónico'),null);
@@ -42,14 +43,29 @@ test('organizar v2: roles, AR/E164, archivo, nueva entrada, paginación y sin mo
  await uid(39);assert.equal((await act(30,ak,'alias','Futura prueba')).alias,'Futura prueba');
  await uid(19);assert.equal((await act(10,ek,'alias','Internacional')).alias,'Internacional');
  await q(`insert into ${S}.wai_v2_contactos(sucursal_id,clave,telefono) select $1,'+1202555'||lpad(g::text,4,'0'),'1202555'||lpad(g::text,4,'0') from generate_series(200,228) g`,[id(10)]);
+ const ar2='AR:1100000002';await rec(10,'5','5491100000002','Hola');await rec(10,'6','541100000002','pedido');
+ const outgoing=await thread(10,ar2);assert.equal(outgoing.mensajes.filter(x=>x.direccion==='salida').length,2);
+ assert.equal(outgoing.mensajes.filter(x=>x.direccion==='entrada').length,2);assert.equal(outgoing.pausado,false);
+ assert.equal(await thread(10,'+5491100000002'),null);assert.equal(await thread(20,ar2),null);
+ await q(`insert into ${S}.wai_v2_entradas(sucursal_id,clave,evento,texto,creado_at) select $1,$2,lpad(to_hex(g),64,'0'),'Ficticio '||g,clock_timestamp()-((g+100)::text||' minutes')::interval from generate_series(1,54)g`,[id(10),ar2]);
+ const beforeOffJobs=await val(`select count(*) v from ${S}.wai_v2_comercial_trabajos`);
  await q(`select ${S}.wai_v2_comercial_config_global(false,null)`);
+
  await db.exec('begin read only');let p1,p2;try{
   p1=await list(10);assert.equal(p1.pausado,true);assert.equal(p1.senal,false);assert.equal(p1.chats.length,25);
-  const last=p1.chats.at(-1);p2=await list(10,false,last.actualizado_at,last.clave);assert.equal(p2.chats.length,6);assert.equal(new Set([...p1.chats,...p2.chats].map(x=>x.clave)).size,31);
+  const last=p1.chats.at(-1);p2=await list(10,false,last.actualizado_at,last.clave);assert.equal(p2.chats.length,7);assert.equal(new Set([...p1.chats,...p2.chats].map(x=>x.clave)).size,32);
   assert.equal((await list(10,false,null,null,p1.marca)).sin_cambios,true);
   assert.equal(await list(20),null);
+  const h1=await thread(10,ar2);assert.equal(h1.pausado,true);assert.equal(h1.senal,false);assert.equal(h1.mensajes.length,50);
+  assert.equal(h1.mensajes.filter(x=>x.direccion==='salida').length,2);
+  const h2=await thread(10,ar2,h1.mensajes[0].creado_at);assert.equal(h2.mensajes.length,8);
+  assert.equal(new Set([...h1.mensajes,...h2.mensajes].map(x=>x.id)).size,58);
+  assert.deepEqual(h1.mensajes.map(x=>x.creado_at),h1.mensajes.map(x=>x.creado_at).sort());
+  assert.equal(await thread(20,ak),null);
  }finally{await db.exec('rollback');}
- assert.equal((await act(10,ak,'archivar')).archivado,true);assert.equal((await list(10,true)).chats[0].clave,ak);
+ assert.equal(await val(`select count(*) v from ${S}.wai_v2_comercial_trabajos`),beforeOffJobs);
+
+ assert.equal((await act(10,ak,'archivar')).archivado,true);assert.equal((await list(10,true)).chats[0].clave,ak);assert.equal((await thread(10,ak)).archivado,true);await uid(49);assert.equal((await thread(10,ak)).archivado,true);assert.equal(await thread(20,ak),null);await uid(19);
  assert.equal(await act(10,ak,'leer','no válido'),null);assert.equal(await act(10,ak,null),null);
  assert.equal((await q(`select count(*)::int n from ${S}.wai_v2_entradas where sucursal_id=$1 and clave=$2`,[id(10),ak]))[0].n,3);
  }finally{await db.close()}});
