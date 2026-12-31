@@ -56,7 +56,7 @@ export function createWaiHttpCommercialClient({base,role,central,centralToken,ce
   return post('/operacion',t,{scope:Object.fromEntries([...scoped,'generacion'].map(k=>[k,scope[k]])),name,data},signal,scopeTicket(scope));
  }
  async function pair(scope,accion,{orden,numero=null,sobre=null,signal}={}){
-  if(!scope||!scoped.every(k=>validId(scope[k]))||!validId(orden)||!['solicitar','publicar','confirmar','cancelar'].includes(accion))return null;
+  if(!scope||!scoped.every(k=>validId(scope[k]))||!validId(orden)||!['solicitar','publicar','confirmar','cancelar','activar'].includes(accion))return null;
   let t;try{t=token(scope);}catch{return null;}
   return post('/parear',t,{scope:Object.fromEntries(scoped.map(k=>[k,scope[k]])),accion,orden,numero,sobre},signal,scopeTicket(scope));
  }

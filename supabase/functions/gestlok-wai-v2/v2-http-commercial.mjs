@@ -48,7 +48,7 @@ export function createCommercialHttpRateGate({now=Date.now,maxKeys=5000}={}){
  const buckets=new Map();
  return (identity,kind)=>{
   const t=now(),key=createHash('sha256').update(kind+'|'+identity).digest('hex');
-  const old=buckets.get(key),min=kind==='control'?3000:0,max=kind==='control'?6:kind==='operacion'?30:4;
+  const old=buckets.get(key),min=kind==='control'?3000:0,max=kind==='control'?6:kind==='operacion'?30:kind==='arrancar'?2:4;
   if(old&&t-old.start<60000&&(old.count>=max||t-old.last<min))return false;
   if(!old&&buckets.size>=maxKeys){for(const [k,v] of buckets)if(t-v.start>=60000)buckets.delete(k);if(buckets.size>=maxKeys)return false;}
   buckets.set(key,{start:old&&t-old.start<60000?old.start:t,count:old&&t-old.start<60000?old.count+1:1,last:t});return true;
@@ -176,14 +176,14 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     return out?json(200,out):json(403,{error:'cerrado'});
    }
    if(path==='/parear'){
-    if(typeof db.pair!=='function'||!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||!['solicitar','publicar','confirmar','cancelar'].includes(body.accion)||!validId(body.orden))return json(400,{error:'solicitud_inválida'});
+    if(typeof db.pair!=='function'||!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||!['solicitar','publicar','confirmar','cancelar','activar'].includes(body.accion)||!validId(body.orden))return json(400,{error:'solicitud_inválida'});
     if(body.accion==='publicar'?(typeof body.sobre!=='object'||!body.sobre||Object.keys(body.sobre).length!==3||!/^[A-Za-z0-9_-]{342,344}$/.test(body.sobre.clave||'')||!/^[A-Za-z0-9_-]{16}$/.test(body.sobre.iv||'')||!/^[A-Za-z0-9_-]{24,3500}$/.test(body.sobre.cifrado||'')):body.sobre!=null)return json(400,{error:'solicitud_inválida'});
     if(body.accion==='confirmar'?!/^[1-9][0-9]{7,14}$/.test(body.numero||''):body.numero!=null)return json(400,{error:'solicitud_inválida'});
     if(await preauthorizeMachine(secret,'equipo',body.scope)!==true)return json(403,{error:'cerrado'});
-    if(!rateGate(secret,'parear'))return json(429,{error:'límite'});
+    if(!rateGate(secret,body.accion==='activar'?'arrancar':'parear'))return json(429,{error:'límite'});
     const x=await db.pair(body.scope,secret,body.accion,body.orden,body.numero??null,body.sobre??null);
     if(x?.estado==='autorizado'&&validId(x.orden)&&x.orden===body.orden&&Number.isSafeInteger(x.vence_ms)&&/^[1-9][0-9]{7,14}$/.test(x.numero||'')&&x.clave_publica?.kty==='RSA'&&x.clave_publica.e==='AQAB'&&/^[A-Za-z0-9_-]{342,344}$/.test(x.clave_publica.n||''))return json(200,{estado:x.estado,orden:x.orden,vence_ms:x.vence_ms,numero:x.numero,clave_publica:{kty:'RSA',e:'AQAB',n:x.clave_publica.n}});
-    if(['qr','confirmado','cancelado'].includes(x?.estado))return json(200,{estado:x.estado});
+    if(['qr','confirmado','cancelado','activado'].includes(x?.estado))return json(200,{estado:x.estado});
     return json(403,{error:'cerrado'});
    }
    if(path==='/retiro/confirmar'){

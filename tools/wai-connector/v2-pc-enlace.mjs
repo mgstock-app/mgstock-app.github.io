@@ -45,7 +45,7 @@ export async function consumePcLink({root,payload,identity,now=Date.now()}){
  const aes=await webcrypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
  const value=JSON.parse(Buffer.from(await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(payload.sobre.iv,'base64url'),additionalData:new TextEncoder().encode(JSON.stringify([payload.sucursal,payload.equipo,payload.orden]))},aes,Buffer.from(payload.sobre.cifrado,'base64url'))).toString('utf8'));
  new Uint8Array(raw).fill(0);
- if(value?.nonce!==payload.nonce||value?.orden!==payload.orden||value?.vence!==payload.vence||value?.authorization?.sucursal!==payload.sucursal||value.authorization.equipo!==payload.equipo||value.authorization.instancia!==payload.instancia||(offer.local&&value.local!==offer.local))throw Error('Vinculación inválida');
+ if((value?.modo!=null&&!['qr-auto','manual'].includes(value.modo))||value?.nonce!==payload.nonce||value?.orden!==payload.orden||value?.vence!==payload.vence||value?.authorization?.sucursal!==payload.sucursal||value.authorization.equipo!==payload.equipo||value.authorization.instancia!==payload.instancia||(offer.local&&value.local!==offer.local))throw Error('Vinculación inválida');
  // Atomic one-time consumption; unrelated offers and saved authorizations untouched.
  const used=path+'.'+randomUUID()+'.consumido';await rename(path,used);await unlink(used);return value;
 }
