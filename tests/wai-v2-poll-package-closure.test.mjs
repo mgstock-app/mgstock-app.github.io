@@ -14,3 +14,17 @@ assert(t.includes('COMERCIAL_PREPARADO_NO_ACTIVO'));assert(t.includes('nativeBut
 assert(w.includes('NO ACTIVO'));assert(w.includes('pollMenus:true'));
 assert(!t.includes('node "$TMP/v2-commercial-cli.mjs" --ejecutar'));
 console.log('Termux and Windows package closure / no auto-run passed');
+const qa=await readFile(new URL('../.github/workflows/wai-v2-commercial-windows.yml',import.meta.url),'utf8');
+const release=await readFile(new URL('../.github/workflows/wai-v2-windows-release.yml',import.meta.url),'utf8');
+assert(w.includes("if(polls)allow.push('v2-commercial-poll-menu.test.mjs','v2-commercial-media-category.test.mjs')"));
+for(const workflow of [qa,release]){
+ assert(workflow.includes('windows-v2-commercial-payload --polls'));
+ assert(workflow.includes("$release.pollMenus -ne $true"));
+ assert(workflow.includes("$env:WAI_POLL_BAILEYS='baileys'"));
+ assert(workflow.includes('& $node --test v2-commercial-poll-menu.test.mjs v2-commercial-media-category.test.mjs'));
+ assert(workflow.includes("throw 'Afectó instalación anterior'"));
+ assert(workflow.includes("throw 'Motor activo'"));
+}
+assert(qa.includes('$r.ready=$false'));assert(qa.includes('NO-DISTRIBUIR'));assert(!qa.includes('gh release create'));
+assert(release.includes('branches: [main]'));assert(!release.includes('pull_request:'));
+assert(release.includes('wai-v2-comercial-polls-${GITHUB_SHA:0:12}'));assert(release.includes('sha256sum -c SHA256SUMS.txt'));assert(release.includes('No se reemplaza.'));
