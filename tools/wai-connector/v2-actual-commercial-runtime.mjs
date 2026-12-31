@@ -20,6 +20,10 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
  !Number.isSafeInteger(timeoutMs)||timeoutMs<20||timeoutMs>7000||!['sucursal','linea','equipo','instancia'].every(k=>uuid.test(scope[k]||'')))throw Error('Sala comercial inválida');
  let wa=null,opening=null,physicalStarted=false,openingUncertain=false,closed=false,fatal=false,verified=false,snapshot=null,closing=null,busy=null;
  const pending=new Set(),aborters=new Set(),attempted=new Map();let reserved=null;
+ // Per-room serialized work: never overlap a reserved send and a health probe.
+ // No new periodic driver. Only an admitted inbound or existing control may claim.
+ let lane=Promise.resolve(),probeRequested=false,queuedReceives=0;
+ function serial(task){const run=lane.then(task);lane=run.catch(()=>{});return run;}
  const active=()=>!closed&&allowed()&&fence.check();
  const ready=()=>active()&&verified&&wa?.isClosed()===false;
  const safeNote=stage=>report({sucursal:scope.sucursal,stage});
@@ -59,7 +63,11 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
  }
  // Read local WhatsApp health, not Supabase. Called just before the combined batch.
  // During a probe we pause dispatch until the new authority response is applied.
- async function probe(){
+ function probe(){
+  probeRequested=true;
+  return serial(probeTransport);
+ }
+ async function probeTransport(){
   verified=false;snapshot=null;wa?.deactivateReceiver?.();
   if(!active()||!wa||wa.registered!==true||wa.isClosed()||!fence.canSend(7000))return {ping_ok:false};
   try{
@@ -81,13 +89,29 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
   if(!active()||!wa||wa.registered!==true)return;
   const ctl=snapshot;snapshot=null;
   if(!ctl||ctl.senal!==true||!same(scope,ctl))return;
-  verified=true;
+  verified=true;probeRequested=false;
   if(wa.activateReceiver&&wa.activateReceiver()!==true){verified=false;closed=true;return;}
   if(ctl.pendiente!==true)return; // no empty-queue polling
-  // Burst of up to 5 pending messages in this verified control window, no extra empty poll.
-  for(let attempt=0;attempt<5&&ready()&&fence.canSend(10000);attempt++){
+  await dispatchBurst();
+ }
+ // A bounded burst is justified by a successful admission or pending control.
+ // A renewal requested meanwhile cuts the burst at the next job boundary.
+ async function dispatchBurst(){
+  for(let attempt=0;attempt<5&&!probeRequested&&ready()&&fence.canSend(10000);attempt++){
    if(!await dispatchOne())break;
   }
+ }
+ function receive({evento,contacto,texto,fecha}={}){
+  if(!digest.test(evento||'')||!validPhone(contacto)||phone(contacto)===phone(assignment.number)||typeof texto!=='string'||!texto.length||Buffer.byteLength(texto)>4096||!Number.isSafeInteger(fecha)||closed||queuedReceives>=200)return Promise.resolve(null);
+  queuedReceives++;
+  return serial(async()=>{
+   if(probeRequested||!ready())return null; // transport retains unadmitted message for later verified control
+   const result=await operation('recibir',{evento,contacto:phone(contacto),texto,fecha});
+   // Only the exact server admission creates a reason to claim. Duplicates,
+   // excluded, handoff and silent paths do not wake dispatch.
+   if(result?.estado==='admitido')await dispatchBurst();
+   return result;
+  }).finally(()=>{queuedReceives--;});
  }
  async function dispatchOne(){
   const peticion=randomId();
@@ -117,7 +141,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
  function tick(){
   if(closed)return Promise.resolve();
   if(busy)return busy;
-  busy=consume().finally(()=>{busy=null;});return busy;
+  busy=serial(consume).finally(()=>{busy=null;});return busy;
  }
  function stop(){
   if(closing)return closing;
@@ -140,7 +164,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
  }
  return {scope,tick,probe,setControl,stop,stopped:()=>closed,permanentFailure:()=>fatal,
   admit:()=>Promise.resolve(null),
-  receive:({evento,contacto,texto,fecha}={})=>digest.test(evento||'')&&validPhone(contacto)&&phone(contacto)!==phone(assignment.number)&&typeof texto==='string'&&texto.length>0&&Buffer.byteLength(texto)<=4096&&Number.isSafeInteger(fecha)?operation('recibir',{evento,contacto:phone(contacto),texto,fecha}):Promise.resolve(null),
+  receive,
   alert:()=>Promise.resolve(null),
   receipt:async({trabajo_id,reserva}={})=>{const r=attempted.get(reserva);if(!r||r.trabajo_id!==trabajo_id||r.delivered)return null;if(!r.registered){r.pending=true;return null;}r.delivered=true;return operation('entrega',{trabajo_id,reserva});}
  };
