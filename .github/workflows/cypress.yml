@@ -77,3 +77,11 @@ jobs:
           name: mgstock-cypress-failures-${{ matrix.shard }}
           path: qa/cypress/screenshots
           if-no-files-found: ignore
+
+      - name: Capturas fixture WAI sin datos personales (QA)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wai-fixture-visual-${{ matrix.shard }}
+          path: qa/cypress/screenshots/wai-v2-visual-fixture.cy.js/*.png
+          if-no-files-found: ignore
