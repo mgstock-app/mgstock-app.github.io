@@ -1,13 +1,15 @@
 describe('WAI: ajustes y sincronización de cada local',()=>{
  const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',origin='https://mock.supabase.co';
- function setup(nivel='configurar',multi=false,simple=false){
+ function setup(nivel='configurar',multi=false,simple=false,central=false){
   cy.viewport(390,844);
-  cy.intercept('/chat/config.js*',{headers:{'content-type':'application/javascript'},body:"window.GESTLOK_CHAT_CONFIG={url:'"+origin+"',key:'fake',waiComercial:true,waiComercialActivacion:false,waiComercialVinculoSimple:"+JSON.stringify(simple)+",waiComercialMenuWhatsapp:true,waiComercialBotonesNativos:true};"});
+  cy.intercept('/chat/config.js*',{headers:{'content-type':'application/javascript'},body:"window.GESTLOK_CHAT_CONFIG={url:'"+origin+"',key:'fake',waiComercial:true,waiComercialActivacion:false,waiComercialVinculoSimple:"+JSON.stringify(simple)+",waiComercialAutoArranque:"+JSON.stringify(central)+",waiComercialMenuWhatsapp:true,waiComercialBotonesNativos:true};"});
   cy.intercept('/vendor/supabase.js',{headers:{'content-type':'application/javascript'},body:`
    window.calls=[];window.uploads=[];let branch=${JSON.stringify(id)},excluded=[{numero:'+12025550199',nombre:'Fixture empleado'}],promo={sucursal_id:branch,texto:'',imagen_url:'',modo:'ambos'},pedido={sucursal_id:branch,url:'https://pedido.example/',plantilla:'Entrá {{enlace}}'};
    window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:'fixture'}}}),signOut:async()=>({})},storage:{from:b=>({upload:async(p,f,o)=>{window.uploads.push({b,p,size:f.size,o});return{data:{path:p}}},getPublicUrl:p=>({data:{publicUrl:${JSON.stringify(origin)}+'/storage/v1/object/public/gestlok-chat-cartas/'+p}})})},rpc:async(name,a)=>{
-   window.calls.push([name,a]);if(name==='gestlok_chat_wai_v2_locales')return{data:{administradora:false,locales:[{id:branch,slug:'munro',nombre:'Munro',nivel:${JSON.stringify(nivel)},activo:false,preparado:true},...(${JSON.stringify(multi)}?[{id:${JSON.stringify(other)},slug:'otro',nombre:'Otro local',nivel:'configurar',activo:false,preparado:false}]:[])]}};
+   window.calls.push([name,a]);if(name==='gestlok_chat_wai_v2_locales')return{data:{administradora:false,autogestion:${JSON.stringify(central)},locales:[{id:branch,slug:'munro',nombre:'Munro',nivel:${JSON.stringify(nivel)},activo:false,preparado:!${JSON.stringify(central)},central_disponible:${JSON.stringify(central)},central_preparado:false},...(${JSON.stringify(multi)}?[{id:${JSON.stringify(other)},slug:'otro',nombre:'Otro local',nivel:'configurar',activo:false,preparado:false}]:[])]}};
    if(a.p_sucursal!==branch)throw Error('Wrong scope');
+   if(name==='gestlok_chat_wai_v2_central_qr_pedir')return{data:{sucursal:branch,equipo:'44444444-4444-4444-8444-444444444444',instancia:'55555555-5555-4555-8555-555555555555',orden:'66666666-6666-4666-8666-666666666666',vence_ms:Date.now()+240000}};
+   if(name==='gestlok_chat_wai_v2_qr_estado')return{data:{estado:a.p_cancelar?'cancelado':'pendiente'}};
    if(name==='gestlok_chat_panel_whatsapp_excluidos'){if(a.p_accion==='agregar')excluded.push({numero:a.p_numero,nombre:a.p_nombre});if(a.p_accion==='quitar')excluded=excluded.filter(n=>n.numero!==a.p_numero);return{data:{numeros:excluded,cambio:a.p_accion!=='ver'}};}
    if(name==='gestlok_chat_wai_pedidos_ajustes_local'){if(a.p_accion==='guardar_url')pedido.url=a.p_valor;return{data:pedido};}
    if(name==='gestlok_chat_wai_publicidad_config'){if(a.p_accion==='guardar')promo={...promo,texto:a.p_texto,imagen_url:a.p_imagen_url,modo:a.p_modo};return{data:promo};}
@@ -36,4 +38,17 @@ describe('WAI: ajustes y sincronización de cada local',()=>{
  it('gestionar only: publicity and canal available; configure-only links hidden without any requests',()=>{
   setup('gestionar');cy.contains('button','Ajustes').click();cy.contains('button','Publicidad').should('exist');cy.contains('button','Canal de WhatsApp').should('exist');cy.contains('button','Enlace y mensaje de pedido').should('not.exist');cy.contains('button','Mensajes automáticos').should('not.exist');cy.contains('button','Configuración administrativa de bot').should('not.exist');cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales']));
  });
+ it('central disponible: QR desde WAI sin instalador, Sincronización no ofrece códigos antiguos',()=>{
+  setup('configurar',false,true,true);
+  cy.contains('button','Sincronización').click();
+  cy.get('dialog[open]').contains('button','Vincular WhatsApp').should('be.visible');
+  cy.get('dialog[open]').contains('button','Registrar y autorizar PC').should('not.exist');
+  cy.get('dialog[open]').contains('button','Vincular WhatsApp desde esta PC').should('not.exist');
+  cy.get('dialog[open]').contains('button','Vincular WhatsApp').click();
+  cy.get('dialog[open]').contains('Esperando a la central para generar el QR de WhatsApp').should('exist');
+  cy.get('dialog[open]').contains('Pegá este identificador').should('not.exist');
+  cy.window().should(w=>{expect(w.calls.map(([n])=>n)).to.include('gestlok_chat_wai_v2_central_qr_pedir');expect(w.calls.map(([n])=>n)).not.to.include('gestlok_chat_wai_v2_pc_registrar_local');});
+  cy.get('dialog[open]').contains('button','Cancelar').click();
+ });
+
 });
