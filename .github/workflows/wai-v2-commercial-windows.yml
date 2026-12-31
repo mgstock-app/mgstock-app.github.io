@@ -51,7 +51,12 @@ jobs:
           $installer=Resolve-Path windows-v2-commercial-output/GESTLOK-WAI-V2-COMERCIAL.exe
           $p=Start-Process $installer.Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if($p.ExitCode -ne 0){throw 'Falló instalación'}
-          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','v2-commercial-poll-menu.mjs','v2-commercial-media.mjs','v2-commercial-poll-menu.test.mjs','v2-commercial-media-category.test.mjs','unins000.exe')){
+          $protocol='HKCU:\Software\Classes\gestlok-wai\shell\open\command'
+          if(-not (Test-Path $protocol)){throw 'Falta enlace seguro de WAI'}
+          $protocolValue=(Get-Item $protocol).GetValue('')
+          if($protocolValue -notlike '*v2-commercial-cli.mjs*--enlace-pc*%1*'){throw 'Enlace WAI no corresponde al ejecutable fijo'}
+
+          foreach($f in @('node.exe','v2-commercial-cli.mjs','v2-pc-enlace.mjs','v2-actual-central-registry.mjs','v2-device-lifecycle.mjs','v2-commercial-poll-menu.mjs','v2-commercial-media.mjs','v2-commercial-poll-menu.test.mjs','v2-commercial-media-category.test.mjs','unins000.exe')){
             if(-not (Test-Path (Join-Path $app $f))){throw "Falta $f"}
           }
           foreach($f in @('connector.mjs','local-service.mjs','remote-auth.mjs','config.private.json','session.enc')){
@@ -85,6 +90,7 @@ jobs:
           $worker=Start-Process $node -ArgumentList ('"'+$dummy+'"') -PassThru
           & (Join-Path $state 'v2-commercial-retire.ps1') -Sucursal '00000000-0000-4000-8000-000000000001' -Equipo '00000000-0000-4000-8000-000000000002' -ParentPid $worker.Id
           if(Test-Path $node){throw 'Binario aún instalado'}
+          if(Test-Path $protocol){throw 'Enlace WAI aún registrado'}
           $record=Get-Content (Join-Path $state 'wai-v2-00000000-0000-4000-8000-000000000001-00000000-0000-4000-8000-000000000002.json') -Raw | ConvertFrom-Json
           if($record.estado -ne 'retirado'){throw 'No se confirmó retiro'}
           if((Get-Content (Join-Path $old 'qa-preservar.txt')) -ne 'no modificar'){throw 'Afectó instalación anterior'}

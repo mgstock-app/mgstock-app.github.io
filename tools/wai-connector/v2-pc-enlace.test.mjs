@@ -1,0 +1,14 @@
+import test from 'node:test';import assert from 'node:assert/strict';import{mkdtemp,rm,readdir}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';import{randomUUID,createHash,generateKeyPairSync}from'node:crypto';import{preparePcLink,parsePcProtocol,consumePcLink}from'./v2-pc-enlace.mjs';import{pcOffer,pcHandoff,pcStartLink}from'../../public/chat/wai/comercial/pc-enlace.mjs';
+test('PC open -> exact local authorize -> encrypted handoff; no raw token, no replay or cross-local',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wai-enlace-fixture-')),now=Date.now(),raw='a'.repeat(64),identity={equipo:randomUUID(),instancia:randomUUID(),hash:createHash('sha256').update(raw).digest('hex'),token:raw},slug='local-demo';
+ try{
+  assert.equal(parsePcProtocol(pcStartLink(slug)).local,slug);assert.throws(()=>parsePcProtocol('gestlok-wai://preparar?local=../../bad'));assert.throws(()=>parsePcProtocol('gestlok-wai://vincular?d=%22%20--ejecutar-pc'));assert.throws(()=>parsePcProtocol('https://other.test/'));
+  const link=await preparePcLink({root,identity,local:slug,now});assert.equal(new URL(link).origin,'https://gestlok.com.ar');assert(!link.includes(raw));const offer=pcOffer(link,now);assert.equal(offer.local,slug);assert(!('token'in offer));assert.equal(await preparePcLink({root,identity,local:slug,now}),link);
+  const scope={sucursal:randomUUID(),orden:randomUUID()},kp=generateKeyPairSync('ed25519'),authorization={...scope,number:'12025550100',linea:randomUUID(),equipo:identity.equipo,instancia:identity.instancia,ticket:'ticket-fixture-not-secret',expires:now+86400000,publicKey:kp.publicKey.export({type:'spki',format:'pem'}),unused:'never-transfer'};
+  const params={offer,sucursal:scope.sucursal,slug,authorization,orden:scope.orden,vence:now+250000};
+  await assert.rejects(pcHandoff({...params,slug:'other'},now));await assert.rejects(pcHandoff({...params,authorization:{...authorization,equipo:randomUUID()}},now));
+  const uri=await pcHandoff(params,now);assert(!uri.includes('ticket-fixture'));assert(!uri.includes(raw));assert(!uri.includes('never-transfer'));const payload=parsePcProtocol(uri).payload;assert.equal(payload.orden,scope.orden);
+  await assert.rejects(consumePcLink({root,payload:{...payload,sucursal:randomUUID()},identity,now}));await assert.rejects(consumePcLink({root,payload,identity:{...identity,hash:'b'.repeat(64)},now}));await assert.rejects(consumePcLink({root,payload,identity,now:now+300001}));
+  const value=await consumePcLink({root,payload,identity,now});assert.equal(value.authorization.ticket,authorization.ticket);assert.equal(value.authorization.sucursal,scope.sucursal);assert(!('unused'in value.authorization));assert.equal(value.orden,scope.orden);await assert.rejects(consumePcLink({root,payload,identity,now}));assert.equal((await readdir(root)).length,0);
+ }finally{await rm(root,{recursive:true,force:true})}
+});

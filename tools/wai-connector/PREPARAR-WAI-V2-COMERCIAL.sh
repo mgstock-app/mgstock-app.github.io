@@ -31,7 +31,7 @@ FILES=(
  v2-actual-commercial-runtime.mjs v2-device-lifecycle.mjs v2-device-state.mjs
  v2-http-client-commercial.mjs v2-wa-commercial.mjs v2-native-menu-candidate.mjs v2-commercial-poll-menu.mjs v2-derived-device-token.mjs v2-commercial-media.mjs
  v2-runtime-commercial.mjs v2-pairing-commercial.mjs v2-commercial-qr-crypto.mjs
- v2-private-root.mjs v2-auth-standalone.mjs v2-windows-commercial-retire.mjs v2-commercial-cli.mjs v2-commercial-release.json
+ v2-private-root.mjs v2-auth-standalone.mjs v2-windows-commercial-retire.mjs v2-commercial-cli.mjs v2-pc-enlace.mjs v2-commercial-release.json
  v2-qa-package.json v2-qa-package-lock.json
 )
 if [[ "$MODE" == "--native" || "$MODE" == "--polls" ]]; then FILES+=(v2-native-package.json v2-native-package-lock.json); fi
