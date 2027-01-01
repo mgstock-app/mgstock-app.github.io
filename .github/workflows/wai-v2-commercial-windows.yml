@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '24'
           architecture: x64
-      - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
+      - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs tools/wai-connector/v2-auth-standalone.test.mjs
       - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload --polls
       - name: Mantener artefacto QA cerrado independientemente del manifiesto publicado
         shell: pwsh
@@ -81,10 +81,29 @@ jobs:
           (Get-FileHash (Join-Path $app 'unins000.exe') -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content (Join-Path $state 'uninstaller.sha256')
           & $node tools/wai-connector/windows/v2-commercial-provision-test.mjs
           if($LASTEXITCODE -ne 0){throw 'No se preparó orden ficticia firmada'}
-          $dummy=Join-Path $env:TEMP 'wai-v2-qa-dummy.js'
-          Set-Content $dummy 'setTimeout(()=>{},2000)'
-          $worker=Start-Process $node -ArgumentList ('"'+$dummy+'"') -PassThru
-          & (Join-Path $state 'v2-commercial-retire.ps1') -Sucursal '00000000-0000-4000-8000-000000000001' -Equipo '00000000-0000-4000-8000-000000000002' -ParentPid $worker.Id
+          # Real local assistant in idle mode, no WhatsApp socket, manifest activation or Supabase.
+          $assistantFixture=Join-Path $env:TEMP 'wai-v2-qa-assistant.mjs'
+          @'
+          import {pathToFileURL} from 'node:url';
+          const {startPcAssistant}=await import(pathToFileURL(process.argv[2]).href);
+          await startPcAssistant({root:process.argv[3],identity:()=>{throw Error('QA: no identity or pairing');},launch:()=>{throw Error('QA: no motor');}});
+          '@ | Set-Content $assistantFixture
+          $assistantModule=Join-Path $app 'v2-pc-asistente.mjs'
+          $assistant=Start-Process $node -ArgumentList ('"'+$assistantFixture+'" "'+$assistantModule+'" "'+$state+'"') -PassThru
+          $assistantLock=Join-Path $state 'asistente-pc.private.json'
+          try {
+            $assistantDeadline=(Get-Date).AddSeconds(10)
+            while((-not (Test-Path $assistantLock)) -and (Get-Date) -lt $assistantDeadline){Start-Sleep -Milliseconds 100}
+            if(-not (Test-Path $assistantLock) -or $assistant.HasExited){throw 'El asistente inactivo no arrancó'}
+            $dummy=Join-Path $env:TEMP 'wai-v2-qa-dummy.js'
+            Set-Content $dummy 'setTimeout(()=>{},2000)'
+            $worker=Start-Process $node -ArgumentList ('"'+$dummy+'"') -PassThru
+            & (Join-Path $state 'v2-commercial-retire.ps1') -Sucursal '00000000-0000-4000-8000-000000000001' -Equipo '00000000-0000-4000-8000-000000000002' -ParentPid $worker.Id
+            if(-not $assistant.WaitForExit(5000) -or (Test-Path $assistantLock)){throw 'El retiro no cerró el asistente'}
+          } finally {
+            if(-not $assistant.HasExited){$assistant.Kill()}
+            Remove-Item -LiteralPath $assistantFixture -ErrorAction SilentlyContinue
+          }
           if(Test-Path $node){throw 'Binario aún instalado'}
           $record=Get-Content (Join-Path $state 'wai-v2-00000000-0000-4000-8000-000000000001-00000000-0000-4000-8000-000000000002.json') -Raw | ConvertFrom-Json
           if($record.estado -ne 'retirado'){throw 'No se confirmó retiro'}
