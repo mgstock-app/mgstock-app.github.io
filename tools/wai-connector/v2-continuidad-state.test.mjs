@@ -1,12 +1,12 @@
 import test from'node:test';import assert from'node:assert/strict';
-import{mkdtemp,writeFile,readFile,rm,stat}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';import{createHash,generateKeyPairSync}from'node:crypto';
+import{mkdtemp,writeFile,readFile,rm,stat,realpath}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';import{createHash,generateKeyPairSync}from'node:crypto';
 import{createDailyBudget}from'./v2-continuidad-budget.mjs';
 import{openContinuityState}from'./v2-continuidad-state.mjs';
 import{continuityAdmin}from'../../supabase/functions/gestlok-wai-v2-admin/v2-continuidad-admin.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),hash=x=>createHash('sha256').update(x).digest('hex');
 const now=1700000000000,token='a'.repeat(64),ticket='fixture.ticket';
 test('private state: stable public proof hash, exact signed import, kernel exclusion, atomic stale-write rejection',async()=>{
- const root=await mkdtemp(join(tmpdir(),'wai-cont-state-'));let state;
+ const root=await mkdtemp(join(await realpath(tmpdir()),'wai-cont-state-'));let state;
  try{
   const {privateKey,publicKey}=generateKeyPairSync('ed25519'),pub=publicKey.export({type:'spki',format:'pem'}).toString(),authPath=join(root,'autorizacion.private.json');
   const config={version:2,role:'central',central:id(1),centralToken:token,centralTicket:ticket,deadline:now+600000,publicKey:pub,authorized:true,base:'https://fixture.invalid/'};

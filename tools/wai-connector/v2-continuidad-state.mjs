@@ -12,6 +12,7 @@ const HASH=/^[a-f0-9]{64}$/;
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const equal=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+const publicScope=p=>p.kind==='central'?{kind:p.kind,central:p.central}:{kind:p.kind,sucursal:p.sucursal,equipo:p.equipo};
 const principal=c=>c?.role==='central'?{kind:'central',central:c.central,token:c.centralToken}:c?.role==='pc'?{kind:'equipo',sucursal:c.device?.sucursal,equipo:c.device?.equipo,token:c.device?.token}:null;
 async function privateRead(file){const s=await lstat(file);if(!s.isFile()||s.isSymbolicLink()||s.size>24000||(process.platform!=='win32'&&(s.mode&0o077)))throw Error('Estado privado inválido');return JSON.parse(await readFile(file,'utf8'));}
 async function atomic(file,value){
@@ -42,7 +43,7 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   check();const c=await privateRead(authPath),p=principal(c);if(c.role!==role||!p||!HASH.test(p.token||'')||c.deadline<=now())throw Error('Autorización actual necesaria');
   let stored;try{stored=await privateRead(proofPath);}catch(e){if(e.code!=='ENOENT')throw e;stored={version:1,tokenHash:digest(p.token),proof:randomBytes(32).toString('hex')};await atomic(proofPath,stored);}
   if(stored.version!==1||stored.tokenHash!==digest(p.token)||!HASH.test(stored.proof||''))throw Error('Prueba privada inválida');
-  const {token,...scope}=p;if(stored.scope&&!equal(stored.scope,scope))throw Error('Alcance de presupuesto distinto');return {...scope,prueba_hash:digest(stored.proof)};
+  const scope=publicScope(p);if(stored.scope&&!equal(stored.scope,scope))throw Error('Alcance de presupuesto distinto');return {...scope,prueba_hash:digest(stored.proof)};
  }
  async function importBaseline(raw){
   check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath),t=now();
@@ -55,7 +56,7 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   try{await lstat(budgetPath);throw Error('Presupuesto ya existe');}catch(e){if(e.code!=='ENOENT')throw e;}
   // Write marker FIRST; if installation dies before budget commit, recovery
   // fails closed rather than resetting. An administrator must investigate.
-  const {token,...scope}=p;await atomic(proofPath,{...stored,scope,budgetInitialized:true});
+  const scope=publicScope(p);await atomic(proofPath,{...stored,scope,budgetInitialized:true});
   await atomic(budgetPath,initialDailyBudget(x.day));return true;
  }
  async function importPermit(raw){
@@ -79,7 +80,7 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
  }
  function track(fn){return (...args)=>{check();const p=fn(...args);active.add(p);void p.then(()=>active.delete(p),()=>active.delete(p));return p;};}
  function close(){if(closing)return closing;closed=true;closing=(async()=>{while(active.size)await Promise.allSettled([...active]);await release();})();return closing;}
- async function loadBudget(){check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath);if(!p||c.role!==role||stored.version!==1||stored.budgetInitialized!==true||stored.tokenHash!==digest(p.token))throw Error('Presupuesto inicial no autorizado');const {token,...scope}=p;if(!equal(stored.scope,scope))throw Error('Alcance de presupuesto distinto');return validateDailyBudget(await privateRead(budgetPath));}
+ async function loadBudget(){check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath);if(!p||c.role!==role||stored.version!==1||stored.budgetInitialized!==true||stored.tokenHash!==digest(p.token))throw Error('Presupuesto inicial no autorizado');const scope=publicScope(p);if(!equal(stored.scope,scope))throw Error('Alcance de presupuesto distinto');return validateDailyBudget(await privateRead(budgetPath));}
  async function saveBudget(next){check();await atomic(budgetPath,validateDailyBudget(next));return true;}
  return {prepare:track(prepare),importBaseline:track(importBaseline),importPermit:track(importPermit),persist:track(persist),loadBudget:track(loadBudget),saveBudget:track(saveBudget),close};
 }

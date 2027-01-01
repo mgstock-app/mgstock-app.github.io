@@ -72,3 +72,7 @@ Este contrato es una base aislada y no prueba que la renovación diaria esté re
 - Cierre espera el control completo, incluyendo validación de firma, persistencia del ticket y calendario. Si el control ya estaba aceptando una firma, drenaje espera la escritura; no se devuelven controles durante el cierre. Si respuesta llega después de abortar, no inicia aceptación/persistencia. El estado privado espera toda operación registrada antes de liberar bloqueo de kernel. Pruebas con PC, central, respuesta vencida/abortada y persistencia retenida.
 
 - Pruebas stage6 seleccionadas: 73/73 aprobadas. Sigue siendo borrador no habilitable.
+
+## Alineación y CI etapa 6
+
+Se integran cambios de main `68f5a0be2bd74ccdb6cdb8791926af017781203e` (#929/#930/#932), conservando manifiestos y el instalador vigente; no se publica uno nuevo. CI Cypress anterior no ejecutó navegador por cuatro variables ESLint sin uso; CI Windows central-local falló porque la ruta temporal del fixture no estaba canonicalizada en Windows. Se corrige fixture con realpath como el resto de tests, sin relajar validación de ruta del producto. La aprobación se verifica en un nuevo run de CI aislado.

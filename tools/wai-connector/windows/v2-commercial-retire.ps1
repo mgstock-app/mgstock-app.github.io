@@ -23,13 +23,29 @@ if ($record.version -ne 1 -or $record.sucursal -ne $Sucursal -or $record.equipo 
 $expected = (Get-Content -LiteralPath $manifest -Raw).Trim().ToLowerInvariant()
 if ($expected -notmatch '^[a-f0-9]{64}$') { throw 'Huella local inválida' }
 if ((Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Desinstalador distinto al instalado' }
-# The motor has already been stopped by its signed lifecycle controller.
-# Never kill a process; wait only for the exact installed executable to finish.
-$parent = Get-CimInstance Win32_Process -Filter "ProcessId = $ParentPid"
-if ($parent -and $parent.ExecutablePath -and -not $parent.ExecutablePath.Equals((Join-Path $app 'node.exe'),[StringComparison]::OrdinalIgnoreCase)) {
-  throw 'El PID no pertenece a este instalador'
-}
+# The signed lifecycle controller has stopped the motor. Wait for only the
+# exact motor PID first, then stop the installed assistant using its existing
+# authenticated loopback helper. Waiting for every WAI Node process before
+# stopping the idle assistant would deadlock remote uninstall.
+$nodePath=Join-Path $app 'node.exe'
+$cliPath=Join-Path $app 'v2-commercial-cli.mjs'
+foreach ($p in @($nodePath,$cliPath)) { AssertNotReparse $p }
 $until=(Get-Date).AddSeconds(60)
+do {
+  $parent=Get-CimInstance Win32_Process -Filter "ProcessId = $ParentPid"
+  if (-not $parent) { break }
+  if (-not $parent.ExecutablePath -or -not $parent.ExecutablePath.Equals($nodePath,[StringComparison]::OrdinalIgnoreCase)) {
+    throw 'El PID no pertenece a este instalador'
+  }
+  Start-Sleep -Milliseconds 500
+} while ((Get-Date) -lt $until)
+if ($parent) { throw 'Motor aún activo, no se desinstaló' }
+# No process-kill and no arbitrary arguments. The assistant helper only
+# accepts its private local token; absence of the helper is harmless.
+& $nodePath $cliPath --detener-asistente-pc
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo detener el asistente local' }
+# Independently prove the whole exact installation is stopped before Inno.
+$until=(Get-Date).AddSeconds(15)
 do {
   $active=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(($app+'\'),[StringComparison]::OrdinalIgnoreCase) })
   if ($active.Count -eq 0) { break }

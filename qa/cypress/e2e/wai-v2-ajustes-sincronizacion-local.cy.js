@@ -18,8 +18,8 @@ describe('WAI: ajustes y sincronización de cada local',()=>{
   cy.visit('/chat/wai/comercial/?local=munro');
  }
  it('configurar (gerente/dueño local): lazy links, publicity photo and status scoped; zero motor calls',()=>{
-  setup('configurar',true);cy.contains('a','Instalar WAI en PC').should('have.attr','href','https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-v2-comercial-polls-204a6a1d3492/GESTLOK-WAI-V2-COMERCIAL.exe');cy.contains('button','Sincronización').click();cy.contains('Sin registro').should('not.exist');cy.contains('PC del local: Sin registrar').should('exist');cy.contains('button','Registrar y autorizar PC').should('be.visible');cy.contains('button','Vincular respaldo central (opcional)').should('not.exist');
-  cy.contains('a','Descargar instalador Windows').should('have.attr','href').and('include','wai-v2-comercial-polls-204a6a1d3492');
+  setup('configurar',true);cy.contains('a','Instalar WAI en PC').should('have.attr','href','https://github.com/mgstock-app/mgstock-app.github.io/releases/download/wai-v2-comercial-polls-2f033c9672c7/GESTLOK-WAI-V2-COMERCIAL.exe');cy.contains('button','Sincronización').click();cy.contains('Sin registro').should('not.exist');cy.contains('PC del local: Sin registrar').should('exist');cy.contains('button','Registrar y autorizar PC').should('be.visible');cy.contains('button','Vincular respaldo central (opcional)').should('not.exist');
+  cy.contains('a','Descargar instalador Windows').should('have.attr','href').and('include','wai-v2-comercial-polls-2f033c9672c7');
   cy.window().then(w=>expect(w.calls.map(([n])=>n)).to.deep.equal(['gestlok_chat_wai_v2_locales']));
   cy.contains('button','Actualizar estado').click();cy.window().then(w=>expect(w.calls.at(-1)).to.deep.equal(['gestlok_chat_wai_v2_locales',{p_slug:'munro'}]));
   cy.get('dialog[open]').contains('button','Cerrar').click();cy.contains('button','Ajustes').click();cy.contains('button','Configuración administrativa de bot').should('not.exist');

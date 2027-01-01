@@ -96,7 +96,7 @@ test('draft continuity never grants public execution, renews exact current scope
  const retry=await centralControl();assert.deepEqual(retry?.renovacion,a);const capped=await windows();assert.equal(await centralControl(),null);assert.equal((await budget())[0].n_dia,2);assert.deepEqual(await windows(),capped);
  // Only the existing UTC day/minute transition resets the budget.
  await q(`update ${S}.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='central'`);assert((await centralControl())?.renovacion?.reservado);assert.equal((await budget())[0].n_dia,1);
- const currentBudget=await budget();await q(`update ${S}.wai_v2_gateway_comercial_presupuesto set dia=dia+1,minuto=minuto+interval '1 day',n_dia=2,n_min=2 where clase='central'`);
+ await q(`update ${S}.wai_v2_gateway_comercial_presupuesto set dia=dia+1,minuto=minuto+interval '1 day',n_dia=2,n_min=2 where clase='central'`);
  assert.deepEqual(await renew(),{reservado:false,estado:'presupuesto_denegado'});assert.equal((await budget())[0].n_dia,2);
  const pc=await renew(92,null,50,52,pt,pcProof);assert(pc?.reservado);assert.deepEqual(pc.locales.map(i=>i.sucursal),[id(50)]);
  await q(`update ${S}.wai_v2_continuidad_permiso set revocado=true where permiso=$1`,[id(92)]);assert.equal(await renew(92,null,50,52,pt,pcProof),null);
