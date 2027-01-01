@@ -170,7 +170,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
  };
 }
 export function createActualCommercialRuntime({enabled=false,authorized=false,role,assignments,authority,authReady,openTransport,deadline,
- mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=6000,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null,dynamicRegistry=null,registryViaControl=false,registryIdleMs=120000}={}){
+ mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=6000,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null,dynamicRegistry=null,registryViaControl=false,registryIdleMs=120000,authorizationWindow=null}={}){
  const counts={calls:0,control:0,business:0};
  const off={start:()=>false,tick:async()=>{},stop:async()=>{},state:()=>[],stopped:()=>true,
   stats:()=>({...counts}),admit:async()=>null,receive:async()=>null,alert:async()=>null,receipt:async()=>null};
@@ -207,7 +207,8 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
  const isAllowed=s=>deviceLifecycleFactory===null||lifecycles.get(s)?.canStart()===true;
  const endMono=mono()+deadline-wall();
  let halted=false,supervisor;
- const within=()=>!halted&&wall()<deadline&&mono()<endMono;
+ if(authorizationWindow!==null&&(typeof authorizationWindow.within!=='function'||typeof authorizationWindow.deadline!=='function'||authorizationWindow.deadline()!==deadline||!authorizationWindow.within()))throw Error('Ventana de autorización inválida');
+ const within=()=>!halted&&(authorizationWindow?authorizationWindow.within():wall()<deadline&&mono()<endMono);
  async function call(kind,invoke,externalSignal){
   if(!within()||counts.calls>=maxCalls){
    halted=true;void supervisor?.stop({release:false});return null;
@@ -308,7 +309,7 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
   for(const [k,v] of response)if(!selected.some(r=>r.sucursal===k))result.set(k,v);
   return result;
  }
- supervisor=createCommercialSupervisor({role,assignments,deadline,mono,wall,setIntervalFn,clearIntervalFn,report,dynamic:dynamicRegistry!==null,
+ supervisor=createCommercialSupervisor({role,assignments,deadline,authorizationWindow,mono,wall,setIntervalFn,clearIntervalFn,report,dynamic:dynamicRegistry!==null,
   coordinate,renewMarginMs:Math.max(12000,timeoutMs*2+2000),createMotor:async args=>{
    const room=createActualCommercialRoom({...args,allowed:()=>within()&&args.allowed()&&isAllowed(args.assignment.sucursal),authReady,openTransport,report,randomId,timeoutMs,
     business:(scope,name,data,options)=>call('business',signal=>authority.operation(scope,name,data,{signal}),options?.signal)});

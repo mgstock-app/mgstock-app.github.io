@@ -3,7 +3,7 @@
 import {createLeaseFence} from './v2-lease-fence.mjs';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const scopeOf=a=>({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia});
-export function createCommercialSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000,fenceMarginMs=12000,dynamic=false}){
+export function createCommercialSupervisor({role,assignments,coordinate,createMotor,deadline,mono=()=>performance.now(),wall=Date.now,report=()=>{},setIntervalFn=setInterval,clearIntervalFn=clearInterval,renewMarginMs=12000,fenceMarginMs=12000,dynamic=false,authorizationWindow=null}){
  if(!['central','pc'].includes(role)||(dynamic===true&&role!=='central')||!Array.isArray(assignments)||assignments.length<(dynamic===true?0:1)||assignments.length>30||
  (role==='pc'&&assignments.length!==1)||typeof coordinate!=='function'||typeof createMotor!=='function'||
  !Number.isFinite(deadline)||deadline<=wall()||deadline-wall()>86400000||!Number.isSafeInteger(renewMarginMs)||renewMarginMs<12000||renewMarginMs>20000||!Number.isSafeInteger(fenceMarginMs)||fenceMarginMs<12000||fenceMarginMs>15000)throw Error('Supervisor comercial inválido');
@@ -11,8 +11,9 @@ export function createCommercialSupervisor({role,assignments,coordinate,createMo
  assignments.some(a=>!Object.values(scopeOf(a)).every(v=>uuid.test(v||''))||!/^[1-9][0-9]{7,14}$/.test(a.number||'')))throw Error('Asignación comercial inválida');
  const makeSlot=a=>({a:Object.freeze({...a}),fence:null,motor:null,starting:null,closing:null,generacion:null,due:mono(),blocked:false,removing:false,errors:0});
  const slots=new Map(assignments.map(a=>[a.sucursal,makeSlot(a)]));
+ if(authorizationWindow!==null&&(typeof authorizationWindow.within!=='function'||typeof authorizationWindow.deadline!=='function'||authorizationWindow.deadline()!==deadline||!authorizationWindow.within()))throw Error('Ventana de autorización inválida');
  const deadlineMono=mono()+Math.max(0,deadline-wall());
- const withinWindow=()=>wall()<deadline&&mono()<deadlineMono;
+ const withinWindow=()=>authorizationWindow?authorizationWindow.within():wall()<deadline&&mono()<deadlineMono;
  let stopped=false,busy=null,stopping=null,driver=null,reconfiguring=null;
  const note=(s,stage)=>report({sucursal:s.a.sucursal,stage});
  function fenceFor(s){
@@ -113,7 +114,7 @@ export function createCommercialSupervisor({role,assignments,coordinate,createMo
    if(!s.fence.canSend(10000)){retry(s,5000);continue;}
    if(!s.motor){
     const scope={...scopeOf(s.a),generacion:s.generacion};
-    s.starting=Promise.resolve().then(()=>createMotor({assignment:s.a,scope,fence:s.fence,deadline,allowed:()=>!stopped&&!s.removing&&!s.blocked&&withinWindow()}));
+    s.starting=Promise.resolve().then(()=>createMotor({assignment:s.a,scope,fence:s.fence,deadline:authorizationWindow?.deadline()??deadline,allowed:()=>!stopped&&!s.removing&&!s.blocked&&withinWindow()}));
     try{
      const motor=await s.starting;
      if(!motor||typeof motor.tick!=='function'||typeof motor.stop!=='function'||typeof motor.stopped!=='function')throw Error('Motor inválido');

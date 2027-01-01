@@ -6,7 +6,7 @@ test('draft continuity never grants public execution, renews exact current scope
  await db.exec(`create table ${S}.wai_piloto_ambito_v2(id boolean primary key,hasta timestamptz);insert into ${S}.wai_piloto_ambito_v2 values(true,null);create table ${S}.sucursales(id uuid primary key,tenant_id uuid not null,local_id uuid not null,activa boolean not null);create table ${S}.whatsapp_premium_habilitaciones(id uuid primary key,tenant_id uuid not null,local_id uuid not null,habilitada boolean not null);`);
  for(const f of ['wai-v2-relevo-contract.sql','wai-v2-comercial-contract.sql','wai-v2-device-lifecycle-contract.sql','wai-v2-central-registry-contract.sql','wai-v2-gateway-commercial.sql'])await db.exec(await file('./'+f));
  await db.exec(`create table ${S}.wai_v2_comercial_pc(sucursal_id uuid primary key,equipo_id uuid not null,instancia uuid not null);`);
- await db.exec(await file('./wai-v2-continuidad-contract.sql'));
+ await db.exec(await file('./wai-v2-continuidad-contract.sql'));await db.exec(await file('./wai-v2-continuidad-gateway-contract.sql'));
  const q=async(s,p=[]) =>(await db.query(s,p)).rows,val=async(s,p=[]) => (await q(s,p))[0].v;
  const hash=x=>`encode(sha256(convert_to('${x}','UTF8')),'hex')`;
  await q(`insert into ${S}.wai_v2_centrales values($1,${hash(ct)},true,0)`,[id(90)]);
@@ -32,18 +32,24 @@ test('draft continuity never grants public execution, renews exact current scope
  assert.equal(await renew(92,90,null,null,ct,pcProof),null);
  assert.deepEqual(await budget(),[]);
  assert.deepEqual(await windows(),before);
- const a=await renew();assert(a?.reservado);assert.deepEqual(a.locales.map(i=>i.sucursal),[id(10)]);
+ const centralRpc='public.gestlok_chat_wai_v2_gateway_central_continuidad(uuid,text,bigint,jsonb,uuid,uuid,text,timestamptz,timestamptz)';
+ for(const role of ['anon','authenticated'])assert.equal(await val('select has_function_privilege($1,$2,\'EXECUTE\') v',[role,centralRpc]),false);
+ assert.equal(await val('select has_function_privilege($1,$2,\'EXECUTE\') v',['service_role',centralRpc]),true);
+ const ticketUntil=await val(`select clock_timestamp()+interval '10 min' v`);
+ const grantUntil=await val(`select hasta v from ${S}.wai_v2_continuidad_permiso where permiso=$1`,[id(91)]);
+ const centralControl=()=>val(`select public.gestlok_chat_wai_v2_gateway_central_continuidad($1,$2,-1,'[]'::jsonb,$3,$4,$5,$6,$7) v`,[id(90),ct,id(91),epoch,proof,ticketUntil,grantUntil]);
+ const reply=await centralControl(),a=reply?.renovacion;assert(a?.reservado);assert.deepEqual(a.locales.map(i=>i.sucursal),[id(10)]);assert.equal(reply.registro.locales.length,5);
  const after=await windows();assert.equal(after[0].epoca,before[0].epoca);assert(after[0].deadline>before[0].deadline);
  assert.deepEqual(after.slice(1),before.slice(1));assert.equal((await budget())[0].n_dia,1);
  // Existing day and minute cap, no reset. Valid duplicate check consumes one
  // original control; the subsequent overbudget renewal cannot extend anything.
- assert((await renew())?.reservado);const capped=await windows();assert.equal(await renew(),null);assert.equal((await budget())[0].n_dia,2);assert.deepEqual(await windows(),capped);
+ const retry=await centralControl();assert.deepEqual(retry?.renovacion,a);const capped=await windows();assert.equal(await centralControl(),null);assert.equal((await budget())[0].n_dia,2);assert.deepEqual(await windows(),capped);
  // Only the existing UTC day/minute transition resets the budget.
- await q(`update ${S}.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='central'`);assert((await renew())?.reservado);assert.equal((await budget())[0].n_dia,1);
+ await q(`update ${S}.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='central'`);assert((await centralControl())?.renovacion?.reservado);assert.equal((await budget())[0].n_dia,1);
  const pc=await renew(92,null,50,52,pt,pcProof);assert(pc?.reservado);assert.deepEqual(pc.locales.map(i=>i.sucursal),[id(50)]);
  await q(`update ${S}.wai_v2_continuidad_permiso set revocado=true where permiso=$1`,[id(92)]);assert.equal(await renew(92,null,50,52,pt,pcProof),null);
  await q(`update ${S}.wai_v2_continuidad_permiso set revocado=false where permiso=$1`,[id(92)]);await q(`update ${S}.wai_v2_relevo_equipos set autorizado=false where sucursal_id=$1`,[id(50)]);assert.equal(await renew(92,null,50,52,pt,pcProof),null);
- await q(`update ${S}.wai_v2_relevo_equipos set autorizado=true where sucursal_id=$1`,[id(50)]);await q(`update ${S}.wai_v2_continuidad_permiso set desde=clock_timestamp()-interval '2 days',hasta=clock_timestamp()-interval '1 min' where permiso=$1`,[id(92)]);assert.equal(await renew(92,null,50,52,pt,pcProof),null);
+ await q(`update ${S}.wai_v2_relevo_equipos set autorizado=true where sucursal_id=$1`,[id(50)]);await q(`update ${S}.wai_v2_continuidad_permiso set desde=clock_timestamp()-interval '2 days',hasta=clock_timestamp()-interval '1 min',ultimo_ticket_hasta=null,ultimo_fin=null where permiso=$1`,[id(92)]);assert.equal(await renew(92,null,50,52,pt,pcProof),null);
  await q(`update ${S}.wai_v2_comercial_global set desde=clock_timestamp()-interval '1 hour',hasta=clock_timestamp()-interval '1 min' where id`);assert.equal(await renew(),null);
  await q(`select ${S}.wai_v2_comercial_config_global(false,null)`);assert.equal(await renew(),null);assert.equal(await val(`select activo v from ${S}.wai_v2_comercial_global where id`),false);
  await q(`select ${S}.wai_v2_comercial_config_global(true,clock_timestamp()+interval '10 min')`);assert.equal(await renew(),null);

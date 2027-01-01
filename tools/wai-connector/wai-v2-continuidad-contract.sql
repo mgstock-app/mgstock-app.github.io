@@ -7,6 +7,9 @@ create table gestlok_chat_private.wai_v2_continuidad_permiso(
  renovacion_hash text not null check(renovacion_hash~'^[a-f0-9]{64}$'), actor uuid not null,
  epoca_global uuid not null, desde timestamptz not null, hasta timestamptz not null,
  revocado boolean not null default false,
+ ultimo_ticket_hasta timestamptz,ultimo_fin timestamptz,
+ check((ultimo_ticket_hasta is null)=(ultimo_fin is null)),
+ check(ultimo_fin is null or (ultimo_fin>ultimo_ticket_hasta and ultimo_fin<=hasta)),
  check((clase='central' and sucursal is null) or (clase='equipo' and sucursal is not null)),
  check(hasta>desde and hasta-desde<=interval '30 days')
 );
@@ -54,7 +57,8 @@ begin
  and ((p_central is not null and clase='central' and identidad=p_central) or (p_central is null and clase='equipo' and identidad=p_equipo and sucursal=p_sucursal))
  for update;
  if not found then return null;end if;
- fin:=least(ahora+interval '24 hours',p.hasta,p_cred_hasta);
+ if p.ultimo_ticket_hasta is not null and p_ticket_hasta<p.ultimo_ticket_hasta then return null;end if;
+ fin:=least(ahora+interval '24 hours',p.hasta,p_cred_hasta,coalesce(case when p_ticket_hasta=p.ultimo_ticket_hasta then p.ultimo_fin end,'infinity'::timestamptz));
  if fin<=p_ticket_hasta then return null;end if;
  -- Only in last 30 min of a current ticket/window, no refresh on every heartbeat.
 
@@ -88,7 +92,7 @@ begin
  if cardinality(candidatas)=0 then return null;end if;
  -- Re-read time after acquiring locks, so waiting on a concurrent admin
  -- action cannot extend an already expired grant/window/ticket.
- ahora:=clock_timestamp();fin:=least(ahora+interval '24 hours',p.hasta,p_cred_hasta);
+ ahora:=clock_timestamp();fin:=least(ahora+interval '24 hours',p.hasta,p_cred_hasta,coalesce(case when p_ticket_hasta=p.ultimo_ticket_hasta then p.ultimo_fin end,'infinity'::timestamptz));
  if g.hasta<=ahora or p.hasta<=ahora or p_cred_hasta<=ahora or p_ticket_hasta<=ahora or fin<=p_ticket_hasta
  or exists(select 1 from gestlok_chat_private.wai_v2_comercial_locales where sucursal_id=any(candidatas) and hasta<=ahora) then return null;end if;
  if p_central is not null then
@@ -97,7 +101,7 @@ begin
  end if;
  -- Existing persistent budget also verifies principal token and enabled gateway.
  -- No renewal may reset or bypass the minute/day counters.
- if not gestlok_chat_private.wai_v2_gateway_comercial_reservar(p_central,p_sucursal,p_equipo,p_token,true) then return null;end if;
+ if not gestlok_chat_private.wai_v2_gateway_comercial_reservar(p_central,p_sucursal,p_equipo,p_token,true) then return jsonb_build_object('reservado',false,'estado','presupuesto_denegado');end if;
  -- No change of active flags or epochs; current authority leases unaffected.
  -- Never shorten a window because a shorter grant has a closer expiry.
  if g.hasta<fin then
@@ -107,6 +111,7 @@ begin
  where sucursal_id=any(candidatas) and hasta<fin;
  select coalesce(jsonb_agg(jsonb_build_object('sucursal',sucursal_id,'hasta',floor(extract(epoch from hasta)*1000)::bigint) order by sucursal_id),'[]') into resultados
  from gestlok_chat_private.wai_v2_comercial_locales where sucursal_id=any(candidatas);
+ update gestlok_chat_private.wai_v2_continuidad_permiso set ultimo_ticket_hasta=p_ticket_hasta,ultimo_fin=fin where permiso=p.permiso;
  return jsonb_build_object('reservado',true,'vence_ms',floor(extract(epoch from fin)*1000)::bigint,'locales',resultados);
 end$$;
 revoke all on function gestlok_chat_private.wai_v2_continuidad_renovar(uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,timestamptz) from public,anon,authenticated,service_role;

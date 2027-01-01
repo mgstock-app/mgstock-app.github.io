@@ -1,13 +1,13 @@
 # WAI V2: contrato aislado de renovación continua
 
-**Borrador QA; NO es migración, no está conectado a Edge, no cambia el instalador y no habilita ningún local.**
+**Borrador QA; NO es migración, adaptador Edge/runtime integrado en QA con opt-in OFF, no desplegado; no cambia el instalador y no habilita ningún local.**
 
 El objetivo es que una central o PC ya autorizada pueda renovar su ticket sin que Cami copie otro código cada día, mientras está conectada, manteniendo todos los límites del motor. Una caída de más de 24 horas puede requerir una nueva autorización: este contrato nunca acepta un ticket de máquina vencido ni resucita un local vencido.
 
 ## Qué contiene
 
 - `wai-v2-continuidad-contract.sql` crea únicamente dos tablas privadas RLS, sin privilegios públicos ni de servicio, y una función privada. Permiso de continuidad hasta 30 días, exactamente uno no revocado por principal, actor de aprobación, huella del token y de una prueba separada, época global y sucursales individualmente enumeradas con época/identidades propias. Por ahora no hay emisión automática de permisos ni endpoint de administración.
-- `v2-continuidad-credential.mjs` es un módulo QA no incluido en ninguna ruta o artefacto. HMAC con dominio de firma distinto del ticket operativo. Exige prueba/token, alcance y época; la expiración anterior se obtiene del ticket operativo verificado, nunca de un valor suelto aportado por el cliente. Firma un reemplazo de hasta 24 h sólo si la DB confirma la reserva y una renovación acotada.
+- `v2-continuidad-credential.mjs` es un módulo QA integrado en una ruta condicional de Edge, desactivada por defecto y sin despliegue. HMAC con dominio de firma distinto del ticket operativo. Exige prueba/token, alcance y época; la expiración anterior se obtiene del ticket operativo verificado, nunca de un valor suelto aportado por el cliente. Firma un reemplazo de hasta 24 h sólo si la DB confirma la reserva y una renovación acotada.
 - SQL sólo acepta global/local actualmente activos, equipo autorizado y preparado, línea habilitada y premium/tienda vigentes, asignación exacta e identidades concurrentemente bloqueadas. Ninguna ventana vencida, pausada, no seleccionada o de otra época es extendida. Ventana de renovación últimos 30 minutos de ticket/global/local. Se vuelve a comprobar reloj después de esperar bloqueos; se conserva época y flags; los leases conservan sus propias reglas.
 - La reserva existente de presupuesto se invoca exactamente una vez cuando la renovación se acepta. No modifica límites ni resetea contadores ni crea un sondeo; día/minuto sólo cambian con el comportamiento original. Revocar el permiso impide emitir tickets futuros; el ticket previo conserva su fecha original. Para corte inmediato de atención usar también pausa/revocación de equipo ya existente.
 
@@ -17,7 +17,7 @@ El objetivo es que una central o PC ya autorizada pueda renovar su ticket sin qu
 
 - Prueba integral SQL: central con varias sucursales, PC independiente, reserva persistente, límite agotado sin cambios, día UTC nuevo, local no concedido, local pausado, expirado, premium retirado, credencial/token inválidos, época ajena, permiso revocado/vencido, equipo revocado, global vencido/apagado/cambiado. Sin permisos anon/auth/service_role.
 - 2 pruebas Node: firma, ámbito, prueba separada, ticket anterior válido y expiración, firma operativa sólo tras confirmación SQL con duración/límite autorizado. 
-- **No** prueba concurrencia entre conexiones PostgreSQL reales (PGlite usa un proceso), no prueba HTTP integrado, Android ni Windows reales.
+- **No** prueba concurrencia entre conexiones PostgreSQL reales (PGlite usa un proceso) ni Android/Windows reales. La integración HTTP y el cliente fueron probados con gateway real y transporte ficticio.
 
 ## Integración aún pendiente antes de eventual publicación
 
@@ -28,3 +28,12 @@ El objetivo es que una central o PC ya autorizada pueda renovar su ticket sin qu
 5. Sólo tras pruebas y publicación autorizada, activar continuidad individual desde panel y comprobar pantalla bloqueada, corte, presupuesto real y recuperación sin QR. Hasta entonces mantener el permiso 24 h actual.
 
 Este contrato es una base aislada y no prueba que la renovación diaria esté resuelta en el producto.
+
+## Avance etapa 2: integración QA en draft, no publicación
+
+- `wai-v2-continuidad-gateway-contract.sql` agrega sólo RPC de control de continuidad con acceso exclusivo a service_role. No cambia los RPC actuales: una renovación aceptada reserva exactamente una vez y continúa el control normal dentro de la misma transacción; rechazo de continuidad sin reserva previa utiliza el control regular una vez con el ticket anterior. Presupuesto rechazado no intenta otra reserva. El vencimiento del ticket previo queda registrado para idempotencia: reintento del mismo ticket no alarga el plazo.
+- Edge y su espejo de pruebas usan `continuityEnabled=false` por defecto. Firma Ed25519 incluye nonce, huella, identidad, plazo previo, plazo nuevo y ticket, sólo después de confirmación SQL. Solicitudes inválidas no consultan DB; revocación no firma reemplazo.
+- Cliente `v2-continuidad-client.mjs`: solicita renovación sólo en control ya programado en los últimos 30 min, valida firma con clave que el instalador fija, comprueba nonce/identidad/plazos, espera persistencia confirmada y aplica límite de reloj monotónico conservador. Si firma/persistencia falla, no acepta ticket ni continúa fuera del plazo original.
+- Runtime y supervisor admiten ventana dinámica **sólo** en driver opt-in y con callback de persistencia explícito. Se conservan leases, límites de llamadas/bytes/media y separación de salas. No hay reinicio artificial de presupuestos: el contador local por ejecución permanece, por lo que los límites pueden detener el servicio antes de 30 días. El futuro rollover diario debe usar fecha UTC firmada por servidor y preservar consumo acumulado por día a través de reinicio/pérdida de energía; no usar hora del equipo para recargar saldo.
+- 26/26 pruebas locales aprobadas (SQL PGlite, gateway HTTP firmado, cliente central/PC, persistencia simulada, continuidad de sala/supervisor, contratos anteriores y CLI estable). Ninguna llamada a producción.
+- Aún falta emisión/admin portal y persistencia real segura CLI, rollover diario, empaquetado de nuevo módulo con flags OFF, fecha/consentimiento firmado inicial, pruebas concurrentes y físicas. No hay permiso emitido ni ruta activa; no fusionar como solución final.

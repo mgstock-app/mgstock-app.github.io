@@ -1,7 +1,7 @@
-// DRAFT, NOT imported by production Edge or runtime. Separate server-key
+// DRAFT, only connected to opt-in gateway; not deployed. Separate server-key
 // domain, identity/proof/epoch-bound renewal capability, not a machine ticket.
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
-import {issueCommercialTicketFromHash,verifyCommercialTicket} from '../../supabase/functions/gestlok-wai-v2/v2-http-commercial.mjs';
+
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const HEX=/^[a-f0-9]{64}$/;
 const DAY=86400000;
@@ -28,16 +28,16 @@ export function verifyContinuityCredential(credential,{key,kind,scope,token,proo
 }
 // Future trusted control route: derive the previous ticket expiry from its
 // verified signature; never trust a claimed expiry sent separately by device.
-export function authorizeRenewal({credential,ticket,key,kind,scope,token,proof,now=Date.now()}){
- if(!verifyCommercialTicket(ticket,{key,raw:token,kind,scope,now}))return null;
+export function authorizeRenewal({credential,ticket,key,kind,scope,token,proof,now=Date.now(),verifyCommercialTicket}){
+ if(typeof verifyCommercialTicket!=='function'||!verifyCommercialTicket(ticket,{key,raw:token,kind,scope,now}))return null;
  const grant=verifyContinuityCredential(credential,{key,kind,scope,token,proof,now});if(!grant)return null;
  const oldExpires=JSON.parse(Buffer.from(ticket.split('.')[0],'base64url').toString('utf8')).expires;
  return {...grant,kind,tokenHash:digest(token),oldExpires};
 }
 // Only after SQL has accepted exact global and local epochs and spent one
 // existing control reservation. No issuance if SQL response is absent.
-export function signRenewedMachineTicket({key,kind,scope,token,authorization,renewalResult,now=Date.now()}){
+export function signRenewedMachineTicket({key,kind,scope,token,authorization,renewalResult,now=Date.now(),issueCommercialTicketFromHash}){
  const expiry=renewalResult?.vence_ms;
- if(!authorization||authorization.kind!==kind||authorization.tokenHash!==digest(token)||!scopeFor(kind,scope)||Object.entries(scopeFor(kind,scope)).some(([k,v])=>authorization[k]!==v)||renewalResult?.reservado!==true||!Array.isArray(renewalResult.locales)||renewalResult.locales.length<1||renewalResult.locales.length>30||!Number.isSafeInteger(expiry)||expiry<=authorization.oldExpires||expiry>authorization.expires||expiry-now>DAY||expiry<=now)throw Error('Renovación no confirmada');
+ if(typeof issueCommercialTicketFromHash!=='function'||!authorization||authorization.kind!==kind||authorization.tokenHash!==digest(token)||!scopeFor(kind,scope)||Object.entries(scopeFor(kind,scope)).some(([k,v])=>authorization[k]!==v)||renewalResult?.reservado!==true||!Array.isArray(renewalResult.locales)||renewalResult.locales.length<1||renewalResult.locales.length>30||!Number.isSafeInteger(expiry)||expiry<=authorization.oldExpires||expiry>authorization.expires||expiry-now>DAY||expiry<=now)throw Error('Renovación no confirmada');
  return {ticket:issueCommercialTicketFromHash({key,kind,scope,hash:digest(token),expires:expiry,now}),expires:expiry};
 }

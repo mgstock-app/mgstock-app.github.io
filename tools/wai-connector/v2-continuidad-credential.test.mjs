@@ -1,7 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {issueCommercialTicket,verifyCommercialTicket} from '../../supabase/functions/gestlok-wai-v2/v2-http-commercial.mjs';
-import {issueContinuityCredential,verifyContinuityCredential,authorizeRenewal,signRenewedMachineTicket} from './v2-continuidad-credential.mjs';
+import {issueCommercialTicket,issueCommercialTicketFromHash,verifyCommercialTicket} from '../../supabase/functions/gestlok-wai-v2/v2-http-commercial.mjs';
+import {issueContinuityCredential,verifyContinuityCredential,authorizeRenewal as authorize,signRenewedMachineTicket as signRenewed} from './v2-continuidad-credential.mjs';
+const authorizeRenewal=args=>authorize({...args,verifyCommercialTicket});const signRenewedMachineTicket=args=>signRenewed({...args,issueCommercialTicketFromHash});
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),hash=x=>createHash('sha256').update(x).digest('hex');
 const key='a'.repeat(64),token='b'.repeat(64),proof='c'.repeat(64),now=1700000000000,kind='central',scope={central:id(1)};
 const creds={key,kind,scope,permiso:id(2),epoca:id(3),tokenHash:hash(token),proofHash:hash(proof),expires:now+86400000*2,now};
