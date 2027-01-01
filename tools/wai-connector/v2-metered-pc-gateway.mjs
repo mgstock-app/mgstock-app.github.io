@@ -25,8 +25,7 @@ function controlData(x){
 function operationData(name,d){
  if(!d||typeof d!=='object'||Array.isArray(d))return false;
  const n=Object.keys(d).length;
- if(name==='recibir')return n===4&&HEX.test(d.evento||'')&&/^[1-9][0-9]{7,14}$/.test(d.contacto||'')&&typeof d.texto==='string'&&Buffer.byteLength(d.texto)<=4096&&Number.isSafeInteger(d.fecha);
- if(name==='tomar')return n===1&&UUID.test(d.peticion||'');
+ // Claims and intake stay closed until media/poll parity; no RPC side effect.
  if(name==='resultado')return n===3&&UUID.test(d.trabajo_id||'')&&UUID.test(d.reserva||'')&&['enviado','incierto','cancelado'].includes(d.estado);
  if(name==='entrega')return n===2&&UUID.test(d.trabajo_id||'')&&UUID.test(d.reserva||'');
  return false;
@@ -40,14 +39,8 @@ function controlReply(raw,scope){
  if(Number.isSafeInteger(r.retry_ms)&&r.retry_ms>=5000&&r.retry_ms<=120000)x.retry_ms=r.retry_ms;
  return {[scope.sucursal]:x};
 }
-function safeResult(name,x){
+function safeResult(x){
  if(typeof x?.estado!=='string'||x.estado.length>40)return null;
- if(name==='tomar'&&x.estado==='reservado'){
-  // This slice deliberately refuses native polls and media, not silently
-  // transform a real order/menu. It is not a full product-release adapter.
-  if(x.media!=null||x.interaccion!=null||!UUID.test(x.trabajo_id||'')||!UUID.test(x.reserva||'')||!['enlace_web','pedido','aviso_retira','texto','nuevo_chat'].includes(x.tipo)||!(/^[1-9][0-9]{7,14}$/.test(x.destino||''))||typeof x.texto!=='string'||x.texto.length>2048)return null;
-  return {estado:x.estado,trabajo_id:x.trabajo_id,reserva:x.reserva,tipo:x.tipo,destino:x.destino,texto:x.texto,mas:x.mas===true};
- }
  return {estado:x.estado,...(typeof x.mas==='boolean'?{mas:x.mas}:{})};
 }
 export function createMeteredPcGateway({enabled=false,serviceClient,ticketKey,privateKey,publicKey,now=Date.now,rateGate=createCommercialHttpRateGate({now})}={}){
@@ -82,7 +75,7 @@ export function createMeteredPcGateway({enabled=false,serviceClient,ticketKey,pr
    if(!UUID.test(b.generacion||'')||!operationData(b.name,b.data))return json(400,{error:'inválido'});
    if(!rateGate(token,'operacion'))return json(429,{error:'límite'});
    const raw=await rpc('gestlok_chat_wai_v2_metered_pc_operacion',{...scopedArgs(s,token),p_generacion:b.generacion,p_operacion:b.name,p_datos:b.data});
-   const out=safeResult(b.name,raw);return out?json(200,out):json(403,{error:'cerrado'});
+   const out=safeResult(raw);return out?json(200,out):json(403,{error:'cerrado'});
   }catch{return json(403,{error:'cerrado'});}
  };
 }

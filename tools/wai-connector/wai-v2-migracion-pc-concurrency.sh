@@ -295,6 +295,20 @@ expect "$admin select $auth5" f
 expect "select activo from $S.wai_v2_comercial_locales where sucursal_id='$s5'" f
 q "select $S.wai_v2_comercial_config_local('$s5','$l5','12025550105',true,(select hasta from $S.wai_v2_comercial_global where id))" >/dev/null
 expect "$admin select $auth5" t
+expect "select $ack" f
+# Pausing then reopening cannot revive the previously authorized epochs.
+q "select $S.wai_v2_comercial_config_local('$s5','$l5','12025550105',false,null);select $S.wai_v2_comercial_config_local('$s5','$l5','12025550105',true,(select hasta from $S.wai_v2_comercial_global where id))" >/dev/null
+expect "select $reserve5" f
+expect "$admin select $auth5" t
+q "select $S.wai_v2_comercial_config_global(false,null);select $S.wai_v2_comercial_config_global(true,clock_timestamp()+interval '10 minutes')" >/dev/null
+expect "select $reserve5" f
+expect "$admin select $auth5" t
+# A historical legacy retirement blocks even restored e.autorizado/preparado.
+q "insert into $S.wai_v2_dispositivo_retiro(sucursal_id,equipo_id,orden,secuencia,accion,actor,estado,confirmada_at) values('$s5','$p5','$(id 888)',1,'apagar','$actor','apagado_confirmado',clock_timestamp())" >/dev/null
+expect "select $reserve5" f
+expect "$admin select $auth5" f
+q "delete from $S.wai_v2_dispositivo_retiro where sucursal_id='$s5' and equipo_id='$p5'" >/dev/null
+expect "select count(*) from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$p5'" 0
 expect "select $S.wai_v2_metered_pc_reservar('$s5','$l5','$p5','$i5','$(id 999)',2,'$pc5New')" f
 expect "select $S.wai_v2_metered_pc_reservar('$s5','$l5','$p5','$i5','$ep5',1,'$pc5New')" f
 expect "select $S.wai_v2_metered_pc_reservar('$s5','$l5','$p5','$i5','$ep5',2,'$pc5Old')" f
@@ -302,20 +316,47 @@ ctl5="public.gestlok_chat_wai_v2_metered_pc_control('$s5','$l5','$p5','$i5','$ep
 reply5=$(q "select $ctl5");[[ "$reply5" == *titular* && "$reply5" == *calendario* ]] || { echo "metered control did not obtain lease: $reply5";exit 1; }
 g5=$(q "select generacion from $S.wai_v2_relevo_turnos where sucursal_id='$s5' and equipo_id='$p5'")
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$p5'" 1
+# Real existing business queue/ACK contract (no WhatsApp). Fixture-dependent
+# supporting tables only, not the business functions. Denied claim/intake
+# must leave real queued photo and greeting jobs pending without reservations.
 "${p[@]}" <<SQL
-create table $S.fixture_metered_ops(id boolean primary key default true, n int not null);
-insert into $S.fixture_metered_ops values(true,0);
-create or replace function $S.wai_v2_business_operacion(uuid,uuid,uuid,uuid,uuid,text,text,jsonb) returns jsonb language plpgsql as \$\$begin update $S.fixture_metered_ops set n=n+1;return jsonb_build_object('estado','fixture');end\$\$;
+create table $S.whatsapp_excluidos(tenant_id uuid,sucursal_id uuid,clave text);
+create table $S.wai_publicidad_config(sucursal_id uuid primary key,version uuid,texto text,modo text,imagen_url text);
+create function $S.whatsapp_exclusion_key(text) returns text language sql immutable as \$\$select regexp_replace(\$1,'[^0-9]','','g')\$\$;
+create function $S.wai_publicidad_imagen_valida(uuid,text) returns boolean language sql stable as \$\$select false\$\$;
+create function $S.wai_portal_nivel(uuid) returns text language sql stable as \$\$select null::text\$\$;
+create function $S.wai_v2_config_real(uuid,text) returns jsonb language sql stable as \$\$select jsonb_build_object('texto','Fixture')\$\$;
 SQL
-op5="public.gestlok_chat_wai_v2_metered_pc_operacion('$s5','$l5','$p5','$i5','$ep5',2,'$g5','$pc5New','tomar',jsonb_build_object('peticion','$(id 198)'))"
-expect "select ($op5)->>'estado'" fixture
-expect "select n from $S.fixture_metered_ops" 1
+"${p[@]}" -f wai-v2-business-contract.sql
+photo=$(id 810);greeting=$(id 811);sentJob=$(id 812);sentRes=$(id 813)
+"${p[@]}" <<SQL
+insert into $S.wai_v2_comercial_trabajos(sucursal_id,trabajo_id,evento,tipo,destino,texto,epoca_global,epoca_local,vence_at,media)
+select '$s5','$photo',repeat('a',64),'publicidad','12025559100','Foto fixture',g.epoca,b.epoca,clock_timestamp()+interval '5 minutes','{"kind":"foto","url":"https://fixture.invalid/photo.jpg"}'::jsonb from $S.wai_v2_comercial_global g cross join $S.wai_v2_comercial_locales b where g.id and b.sucursal_id='$s5';
+insert into $S.wai_v2_comercial_trabajos(sucursal_id,trabajo_id,evento,tipo,destino,texto,epoca_global,epoca_local,vence_at)
+select '$s5','$greeting',repeat('b',64),'enlace_web','12025559101','Greeting fixture',g.epoca,b.epoca,clock_timestamp()+interval '5 minutes' from $S.wai_v2_comercial_global g cross join $S.wai_v2_comercial_locales b where g.id and b.sucursal_id='$s5';
+insert into $S.wai_v2_comercial_senales select '$s5','$p5','$i5','$g5',g.epoca,b.epoca,clock_timestamp(),clock_timestamp()+interval '40 seconds' from $S.wai_v2_comercial_global g cross join $S.wai_v2_comercial_locales b where g.id and b.sucursal_id='$s5'
+on conflict(sucursal_id) do update set verificada_at=excluded.verificada_at,verificada_hasta=excluded.verificada_hasta;
+insert into $S.wai_v2_comercial_trabajos(sucursal_id,trabajo_id,evento,tipo,destino,texto,estado,epoca_global,epoca_local,vence_at,equipo_id,instancia,generacion,reserva,peticion)
+select '$s5','$sentJob',repeat('c',64),'pedido','12025559102','Reserved fixture','reservado',g.epoca,b.epoca,clock_timestamp()+interval '5 minutes','$p5','$i5','$g5','$sentRes','$(id 814)' from $S.wai_v2_comercial_global g cross join $S.wai_v2_comercial_locales b where g.id and b.sucursal_id='$s5';
+SQL
+op5base="public.gestlok_chat_wai_v2_metered_pc_operacion('$s5','$l5','$p5','$i5','$ep5',2,'$g5','$pc5New'"
+expect "select coalesce(($op5base,'tomar',jsonb_build_object('peticion','$(id 198)')))->>'estado','null')" null
+expect "select coalesce(($op5base,'recibir',jsonb_build_object('evento',repeat('d',64),'contacto','12025559103','texto','Hola','fecha',floor(extract(epoch from clock_timestamp())*1000)::bigint)))->>'estado','null')" null
+expect "select count(*) from $S.wai_v2_comercial_trabajos where trabajo_id in ('$photo','$greeting') and estado='pendiente' and reserva is null and peticion is null" 2
+expect "select count(*) from $S.wai_v2_entradas where sucursal_id='$s5'" 0
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$p5'" 1
+resultado="$op5base,'resultado',jsonb_build_object('trabajo_id','$sentJob','reserva','$sentRes','estado','enviado'))"
+entrega="$op5base,'entrega',jsonb_build_object('trabajo_id','$sentJob','reserva','$sentRes'))"
+expect "select ($resultado)->>'estado'" registrado
+expect "select estado from $S.wai_v2_comercial_trabajos where trabajo_id='$sentJob'" enviado
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$p5'" 2
-expect "select ($op5)->>'estado'" fixture
-expect "select coalesce(($op5)->>'estado','null')" null
+expect "select ($entrega)->>'estado'" registrado
+expect "select estado from $S.wai_v2_comercial_trabajos where trabajo_id='$sentJob'" entregado
+expect "select coalesce(($entrega)->>'estado','null')" null
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$p5'" 3
-expect "select n from $S.fixture_metered_ops" 2
+expect "select count(*) from $S.wai_v2_comercial_trabajos where trabajo_id in ('$photo','$greeting') and estado='pendiente' and reserva is null and peticion is null" 2
 expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s5','$p5','$pc5New',true)" f
+echo 'QA real business queue: no claim/intake, photos/greetings unchanged, exact ACKs real and one reservation each'
 # Paused local can't be switched on via metered route; no cap reset.
 q "select $S.wai_v2_comercial_config_local('$s5','$l5','12025550105',false,null)" >/dev/null
 expect "select coalesce($ctl5::text,'null')" null

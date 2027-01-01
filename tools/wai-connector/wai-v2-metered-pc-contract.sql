@@ -6,10 +6,10 @@ insert into gestlok_chat_private.wai_v2_metered_pc_control(id) values(true);
 create table gestlok_chat_private.wai_v2_metered_pc(
  sucursal uuid not null,equipo uuid not null,migracion uuid not null unique,epoca uuid not null unique,nonce uuid not null unique,
  ledger_hash text not null check(ledger_hash~'^[a-f0-9]{64}$'),preparado_at timestamptz not null,
- autorizado boolean not null default false,revocado boolean not null default false,actor uuid,revocado_at timestamptz,
+ autorizado boolean not null default false,revocado boolean not null default false,actor uuid,revocado_at timestamptz,epoca_global uuid,epoca_local uuid,
  primary key(sucursal,equipo),foreign key(sucursal,equipo) references gestlok_chat_private.wai_v2_migracion_pc(sucursal,equipo),
  check(not revocado or not autorizado),check((not revocado and revocado_at is null) or(revocado and revocado_at is not null)),
- check(not autorizado or actor is not null)
+ check(not autorizado or (actor is not null and epoca_global is not null and epoca_local is not null))
 );
 alter table gestlok_chat_private.wai_v2_metered_pc_control enable row level security;
 alter table gestlok_chat_private.wai_v2_metered_pc enable row level security;
@@ -37,8 +37,10 @@ begin
  and token_nuevo=encode(sha256(convert_to(p_token,'UTF8')),'hex') and prueba_hash=encode(sha256(convert_to(p_prueba,'UTF8')),'hex') for update;
  if not found or p_ledger<>gestlok_chat_private.wai_v2_metered_pc_ledger_hash(m.dia) then return false;end if;
  select * into r from gestlok_chat_private.wai_v2_metered_pc where sucursal=p_sucursal and equipo=p_equipo for update;
- if found then return not r.revocado and r.epoca=p_epoca and r.nonce=p_nonce and r.ledger_hash=p_ledger and m.estado='baseline_confirmado'
- and exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and token_hash=m.token_nuevo);end if;
+ if found then return not r.revocado and not r.autorizado and r.actor is null and r.epoca=p_epoca and r.nonce=p_nonce and r.ledger_hash=p_ledger and m.estado='baseline_confirmado'
+ and m.dia=(clock_timestamp() at time zone 'UTC')::date and m.vence>clock_timestamp()
+ and not exists(select 1 from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=p_equipo and(dia>m.dia or dia=m.dia and n_dia>0))
+ and exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and not autorizado and token_hash=m.token_nuevo);end if;
  if not gestlok_chat_private.wai_v2_migracion_pc_scope(p_sucursal,p_equipo,p_linea,p_instancia) then return false;end if;
  t:=clock_timestamp();d:=(t at time zone 'UTC')::date;
  if m.dia<>d or m.vence<=t or exists(select 1 from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=p_equipo and(dia>d or dia=d and n_dia>0)) then return false;end if;
@@ -53,19 +55,20 @@ end$$;
 -- central/another PC. Irreversible revocation for this draft version.
 create or replace function gestlok_chat_private.wai_v2_metered_pc_autorizar(p_sucursal uuid,p_equipo uuid,p_epoca uuid,p_confirma boolean)
 returns boolean language plpgsql volatile set search_path='' as $$
-declare a uuid:=auth.uid();m gestlok_chat_private.wai_v2_migracion_pc%rowtype;r gestlok_chat_private.wai_v2_metered_pc%rowtype;
+declare a uuid:=auth.uid();m gestlok_chat_private.wai_v2_migracion_pc%rowtype;r gestlok_chat_private.wai_v2_metered_pc%rowtype;eg uuid;el uuid;
 begin
  if a is null or gestlok_chat_private.wai_v2_admin_ok() is distinct from true or p_confirma is distinct from true then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_comercial_global where id for update;if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_gateway_comercial_control where id and habilitado for update;if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_metered_pc_control where id and habilitada for share;if not found then return false;end if;
- if gestlok_chat_private.wai_v2_comercial_epoca() is null then return false;end if;
+ eg:=gestlok_chat_private.wai_v2_comercial_epoca();if eg is null then return false;end if;
  select * into m from gestlok_chat_private.wai_v2_migracion_pc where sucursal=p_sucursal and equipo=p_equipo and epoca=p_epoca and estado='baseline_confirmado' for update;if not found then return false;end if;
  select * into r from gestlok_chat_private.wai_v2_metered_pc where sucursal=p_sucursal and equipo=p_equipo and epoca=p_epoca and not revocado for update;if not found then return false;end if;
  if not gestlok_chat_private.wai_v2_migracion_pc_scope(p_sucursal,p_equipo,m.linea,m.instancia)
- or not exists(select 1 from gestlok_chat_private.wai_v2_comercial_locales where sucursal_id=p_sucursal and linea_id=m.linea and activo and desde<=clock_timestamp() and hasta>clock_timestamp())
+ or exists(select 1 from gestlok_chat_private.wai_v2_dispositivo_retiro where sucursal_id=p_sucursal and equipo_id=p_equipo)
  or not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and token_hash=m.token_nuevo and preparado) then return false;end if;
- update gestlok_chat_private.wai_v2_metered_pc set autorizado=true,actor=a where sucursal=p_sucursal and equipo=p_equipo;
+ select epoca into el from gestlok_chat_private.wai_v2_comercial_locales where sucursal_id=p_sucursal and linea_id=m.linea and activo and desde<=clock_timestamp() and hasta>clock_timestamp() for share;if not found then return false;end if;
+ update gestlok_chat_private.wai_v2_metered_pc set autorizado=true,actor=a,epoca_global=eg,epoca_local=el where sucursal=p_sucursal and equipo=p_equipo;
  update gestlok_chat_private.wai_v2_relevo_equipos set autorizado=true where sucursal_id=p_sucursal and equipo_id=p_equipo;
  return true;
 end$$;
@@ -89,21 +92,23 @@ end$$;
 -- bypass or duplicate legacy reservation. Same per-equipment budget row/limits.
 create or replace function gestlok_chat_private.wai_v2_metered_pc_reservar(p_sucursal uuid,p_linea uuid,p_equipo uuid,p_instancia uuid,p_epoca uuid,p_protocol integer,p_token text)
 returns boolean language plpgsql volatile set search_path='' as $$
-declare ctl gestlok_chat_private.wai_v2_gateway_comercial_control%rowtype;m gestlok_chat_private.wai_v2_migracion_pc%rowtype;saldo gestlok_chat_private.wai_v2_gateway_comercial_presupuesto%rowtype;t timestamptz;d date;mi timestamptz;
+declare ctl gestlok_chat_private.wai_v2_gateway_comercial_control%rowtype;m gestlok_chat_private.wai_v2_migracion_pc%rowtype;saldo gestlok_chat_private.wai_v2_gateway_comercial_presupuesto%rowtype;r gestlok_chat_private.wai_v2_metered_pc%rowtype;eg uuid;t timestamptz;d date;mi timestamptz;
 begin
- if p_protocol is distinct from 2 or p_token is null or p_token!~'^[a-f0-9]{64}$' or gestlok_chat_private.wai_v2_comercial_epoca() is null then return false;end if;
+ if p_protocol is distinct from 2 or p_token is null or p_token!~'^[a-f0-9]{64}$' then return false;end if;
+ eg:=gestlok_chat_private.wai_v2_comercial_epoca();if eg is null then return false;end if;
  select * into ctl from gestlok_chat_private.wai_v2_gateway_comercial_control where id and habilitado for share;if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_metered_pc_control where id and habilitada for share;if not found then return false;end if;
  select * into m from gestlok_chat_private.wai_v2_migracion_pc where sucursal=p_sucursal and linea=p_linea and equipo=p_equipo and instancia=p_instancia and epoca=p_epoca and estado='baseline_confirmado' and token_nuevo=encode(sha256(convert_to(p_token,'UTF8')),'hex') for share;if not found then return false;end if;
- perform 1 from gestlok_chat_private.wai_v2_metered_pc where sucursal=p_sucursal and equipo=p_equipo and epoca=p_epoca and migracion=m.migracion and nonce=m.nonce and ledger_hash=m.ledger_hash and autorizado and not revocado for share;if not found then return false;end if;
+ select * into r from gestlok_chat_private.wai_v2_metered_pc where sucursal=p_sucursal and equipo=p_equipo and epoca=p_epoca and migracion=m.migracion and nonce=m.nonce and ledger_hash=m.ledger_hash and autorizado and not revocado and epoca_global=eg for share;if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_comercial_locales b join gestlok_chat_private.sucursales s on s.id=b.sucursal_id and s.activa
  join gestlok_chat_private.whatsapp_premium_habilitaciones h on h.id=b.linea_id and h.tenant_id=s.tenant_id and h.local_id=s.local_id and h.habilitada
- where b.sucursal_id=p_sucursal and b.linea_id=p_linea and b.activo and b.desde<=clock_timestamp() and b.hasta>clock_timestamp() and regexp_replace(h.numero,'[^0-9]','','g')=b.numero_clave
+ where b.sucursal_id=p_sucursal and b.linea_id=p_linea and b.epoca=r.epoca_local and b.activo and b.desde<=clock_timestamp() and b.hasta>clock_timestamp() and regexp_replace(h.numero,'[^0-9]','','g')=b.numero_clave
  and(select count(*) from gestlok_chat_private.whatsapp_premium_habilitaciones h2 where h2.tenant_id=s.tenant_id and h2.local_id=s.local_id and h2.habilitada)=1 for share of b,s,h;
  if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_relevo_lineas where sucursal_id=p_sucursal and habilitacion_id=p_linea and activa for update;if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_comercial_pc where sucursal_id=p_sucursal and equipo_id=p_equipo and instancia=p_instancia for share;if not found then return false;end if;
  perform 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and tipo='pc' and autorizado and preparado and token_hash=m.token_nuevo for share;if not found then return false;end if;
+ if exists(select 1 from gestlok_chat_private.wai_v2_dispositivo_retiro where sucursal_id=p_sucursal and equipo_id=p_equipo) then return false;end if;
  t:=clock_timestamp();d:=(t at time zone 'UTC')::date;mi:=date_trunc('minute',t);
  insert into gestlok_chat_private.wai_v2_gateway_comercial_presupuesto values('equipo',p_equipo,d,mi,0,0) on conflict(clase,identidad) do nothing;
  select * into saldo from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=p_equipo for update;if not found then return false;end if;
@@ -129,14 +134,11 @@ end$$;
 create or replace function public.gestlok_chat_wai_v2_metered_pc_operacion(p_sucursal uuid,p_linea uuid,p_equipo uuid,p_instancia uuid,p_epoca uuid,p_protocol integer,p_generacion uuid,p_token text,p_operacion text,p_datos jsonb)
 returns jsonb language plpgsql security definer volatile set search_path='' as $$
 begin
- if p_operacion not in ('recibir','tomar','resultado','entrega') or p_generacion is null or p_datos is null or jsonb_typeof(p_datos) is distinct from 'object' or octet_length(p_datos::text)>6000 then return null;end if;
+ -- No intake or claim until media/poll dispatch parity. Reject BEFORE reserve.
+ if p_operacion not in ('resultado','entrega') or p_generacion is null or p_datos is null or jsonb_typeof(p_datos) is distinct from 'object' or octet_length(p_datos::text)>6000 then return null;end if;
  -- Exact renewed lease fence, also checked by real business function.
  if not gestlok_chat_private.wai_v2_metered_pc_reservar(p_sucursal,p_linea,p_equipo,p_instancia,p_epoca,p_protocol,p_token) then return null;end if;
  if not gestlok_chat_private.wai_v2_relevo_vigente(p_sucursal,p_linea,p_equipo,p_instancia,p_generacion) then return null;end if;
- if p_operacion='recibir' then
-  if coalesce(p_datos->>'fecha','')!~'^[0-9]{13}$' or p_datos<>jsonb_build_object('evento',p_datos->>'evento','contacto',p_datos->>'contacto','texto',p_datos->>'texto','fecha',p_datos->'fecha') then return null;end if;
-  return gestlok_chat_private.wai_v2_business_recibir(p_sucursal,p_linea,p_equipo,p_instancia,p_generacion,p_token,p_datos->>'evento',p_datos->>'contacto',p_datos->>'texto',to_timestamp((p_datos->>'fecha')::double precision/1000));
- end if;
  return gestlok_chat_private.wai_v2_business_operacion(p_sucursal,p_linea,p_equipo,p_instancia,p_generacion,p_token,p_operacion,p_datos);
 end$$;
 revoke all on function gestlok_chat_private.wai_v2_metered_pc_ledger_hash(date),gestlok_chat_private.wai_v2_metered_pc_autorizar(uuid,uuid,uuid,boolean),gestlok_chat_private.wai_v2_metered_pc_revocar(uuid,uuid,uuid,boolean),gestlok_chat_private.wai_v2_metered_pc_reservar(uuid,uuid,uuid,uuid,uuid,integer,text) from public,anon,authenticated,service_role;

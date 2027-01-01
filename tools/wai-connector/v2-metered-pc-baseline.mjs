@@ -29,15 +29,20 @@ async function writeNew(path,content){const f=await open(path,'wx',0o600);try{aw
 async function readPrivate(path){const st=await lstat(path);if(!st.isFile()||st.isSymbolicLink()||st.size>24000||(process.platform!=='win32'&&(st.mode&0o077)))throw Error('Estado inválido');return readFile(path,'utf8');}
 export async function importMeteredPcBaseline({root,envelope,scope,token,proof,publicKey,now=Date.now()}){
  const x=verifyMeteredPcBaseline({envelope,scope,token,proof,publicKey,now});if(!x)throw Error('Baseline no autorizado');
- // Distinct from legacy root/auth names. Never read or rewrite old authorization.
- const folder=await protectQaDirectory(join(root,'metered-'+x.equipo+'-'+x.epoca)),marker=join(folder,'baseline.marker.json'),ledger=join(folder,'budget.metered.json'),creds=join(folder,'autorizacion.metered.private.json');
+ // Anchor in existing protected parent; deleting the entire per-epoch child
+ // cannot recreate a zero ledger. Never rewrite legacy authorization.
+ const parent=await protectQaDirectory(root),name='metered-'+x.equipo+'-'+x.epoca,anchor=join(parent,name+'.anchor.json');
  const markerText=JSON.stringify({v:2,epoch:x.epoca,migration:x.migracion,nonce:x.nonce,baselineHash:hash(bytes(x)),ledgerHash:x.ledgerHash});
  const ledgerText=JSON.stringify(initialDailyBudget(x.day)),credsText=JSON.stringify({v:2,...Object.fromEntries(fields.map(k=>[k,x[k]])),token,proof,protocol:2});
+ async function syncDir(path){if(process.platform!=='win32'){const d=await open(path,'r');try{await d.sync();}finally{await d.close();}}}
  let newImport=false;
- try{await writeNew(marker,markerText);newImport=true;}catch(e){if(e.code!=='EEXIST')throw e;}
- // Marker first: interruption/concurrent duplicate never creates a new allowance.
- // A partially written marker/ledger is a hard failure, not a retryable reset.
- if(newImport){await writeNew(ledger,ledgerText);await writeNew(creds,credsText);if(process.platform!=='win32'){const d=await open(folder,'r');try{await d.sync();}finally{await d.close();}}}
+ try{await writeNew(anchor,markerText);newImport=true;await syncDir(parent);}catch(e){if(e.code!=='EEXIST')throw e;}
+ if(await readPrivate(anchor)!==markerText)throw Error('Ancla de baseline inválida');
+ if(!newImport)await lstat(join(parent,name)); // never recreate a missing child
+ const folder=await protectQaDirectory(join(parent,name)),marker=join(folder,'baseline.marker.json'),ledger=join(folder,'budget.metered.json'),creds=join(folder,'autorizacion.metered.private.json');
+ // Anchor first, marker second: interruption or concurrent duplicate fails
+ // closed instead of giving a second initial allowance.
+ if(newImport){await writeNew(marker,markerText);await writeNew(ledger,ledgerText);await writeNew(creds,credsText);await syncDir(folder);await syncDir(parent);}
  if(await readPrivate(marker)!==markerText||await readPrivate(ledger)!==ledgerText||await readPrivate(creds)!==credsText)throw Error('Baseline incompleto o ya utilizado');
  return {v:2,...Object.fromEntries(fields.map(k=>[k,x[k]])),ledgerHash:x.ledgerHash};
 }
