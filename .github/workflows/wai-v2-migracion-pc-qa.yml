@@ -5,6 +5,8 @@ on:
       - 'tools/wai-connector/wai-v2-migracion-pc-contract.sql'
       - 'tools/wai-connector/wai-v2-migracion-pc-concurrency.sh'
       - 'tools/wai-connector/v2-migracion-ticket*.mjs'
+      - 'tools/wai-connector/v2-metered-pc-*.mjs'
+      - 'tools/wai-connector/wai-v2-metered-pc-contract.sql'
       - '.github/workflows/wai-v2-migracion-pc-qa.yml'
 permissions:
   contents: read
@@ -42,4 +44,4 @@ jobs:
       - name: Fence PC, presupuesto y baseline
         run: bash tools/wai-connector/wai-v2-migracion-pc-concurrency.sh
       - name: Contrato ticket v2 no integrado
-        run: node --test tools/wai-connector/v2-migracion-ticket.test.mjs
+        run: node --test tools/wai-connector/v2-migracion-ticket.test.mjs tools/wai-connector/v2-metered-pc.test.mjs
