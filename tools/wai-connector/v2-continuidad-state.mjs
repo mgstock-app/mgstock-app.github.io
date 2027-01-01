@@ -36,13 +36,13 @@ async function kernelLock(root,role){
 export async function openContinuityState({root,role,publicKey,now=Date.now,lock=kernelLock}={}){
  if(!['central','pc'].includes(role))throw Error('Equipo inválido');
  const key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey);if(key.asymmetricKeyType!=='ed25519')throw Error('Controlador inválido');
- const folder=await protectQaDirectory(root),release=await lock(folder,role),authPath=join(folder,role==='pc'?'autorizacion.pc.private.json':'autorizacion.private.json'),proofPath=join(folder,'continuidad-'+role+'.private.json'),budgetPath=join(folder,'continuidad-'+role+'.budget.json');let closed=false;
+ const folder=await protectQaDirectory(root),release=await lock(folder,role),authPath=join(folder,role==='pc'?'autorizacion.pc.private.json':'autorizacion.private.json'),proofPath=join(folder,'continuidad-'+role+'.private.json'),budgetPath=join(folder,'continuidad-'+role+'.budget.json');let closed=false,closing=null;const active=new Set();
  const check=()=>{if(closed)throw Error('Estado cerrado');};
  async function prepare(){
   check();const c=await privateRead(authPath),p=principal(c);if(c.role!==role||!p||!HASH.test(p.token||'')||c.deadline<=now())throw Error('Autorización actual necesaria');
   let stored;try{stored=await privateRead(proofPath);}catch(e){if(e.code!=='ENOENT')throw e;stored={version:1,tokenHash:digest(p.token),proof:randomBytes(32).toString('hex')};await atomic(proofPath,stored);}
   if(stored.version!==1||stored.tokenHash!==digest(p.token)||!HASH.test(stored.proof||''))throw Error('Prueba privada inválida');
-  const {token,...scope}=p;return {...scope,prueba_hash:digest(stored.proof)};
+  const {token,...scope}=p;if(stored.scope&&!equal(stored.scope,scope))throw Error('Alcance de presupuesto distinto');return {...scope,prueba_hash:digest(stored.proof)};
  }
  async function importBaseline(raw){
   check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath),t=now();
@@ -55,7 +55,7 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   try{await lstat(budgetPath);throw Error('Presupuesto ya existe');}catch(e){if(e.code!=='ENOENT')throw e;}
   // Write marker FIRST; if installation dies before budget commit, recovery
   // fails closed rather than resetting. An administrator must investigate.
-  await atomic(proofPath,{...stored,budgetInitialized:true});
+  const {token,...scope}=p;await atomic(proofPath,{...stored,scope,budgetInitialized:true});
   await atomic(budgetPath,initialDailyBudget(x.day));return true;
  }
  async function importPermit(raw){
@@ -65,7 +65,7 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   if(!verify(null,Buffer.from('WAI_V2_CONTINUIDAD_PERMISO\0'+JSON.stringify(x)),key,Buffer.from(raw.firma,'base64url')))throw Error('Firma de continuidad inválida');
   // The ordinary authorization and its current deadline stay exactly intact.
   if(stored.budgetInitialized!==true)throw Error('Presupuesto inicial firmado necesario');
-  validateDailyBudget(await privateRead(budgetPath));
+  await loadBudget();
   await atomic(authPath,{...c,continuidad:{credential:x.credential,proof:stored.proof,until:x.expires}});
   return {permiso:x.permiso,expires:x.expires};
  }
@@ -77,8 +77,9 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   const ticket=role==='central'?next.centralTicket:next.device?.ticket;if(typeof ticket!=='string'||ticket.length>800)return false;
   await atomic(authPath,next);return true;
  }
- async function close(){if(closed)return;closed=true;await release();}
- async function loadBudget(){check();return validateDailyBudget(await privateRead(budgetPath));}
+ function track(fn){return (...args)=>{check();const p=fn(...args);active.add(p);void p.then(()=>active.delete(p),()=>active.delete(p));return p;};}
+ function close(){if(closing)return closing;closed=true;closing=(async()=>{while(active.size)await Promise.allSettled([...active]);await release();})();return closing;}
+ async function loadBudget(){check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath);if(!p||c.role!==role||stored.version!==1||stored.budgetInitialized!==true||stored.tokenHash!==digest(p.token))throw Error('Presupuesto inicial no autorizado');const {token,...scope}=p;if(!equal(stored.scope,scope))throw Error('Alcance de presupuesto distinto');return validateDailyBudget(await privateRead(budgetPath));}
  async function saveBudget(next){check();await atomic(budgetPath,validateDailyBudget(next));return true;}
- return {prepare,importBaseline,importPermit,persist,loadBudget,saveBudget,close};
+ return {prepare:track(prepare),importBaseline:track(importBaseline),importPermit:track(importPermit),persist:track(persist),loadBudget:track(loadBudget),saveBudget:track(saveBudget),close};
 }

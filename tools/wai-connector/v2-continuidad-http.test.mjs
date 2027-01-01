@@ -86,3 +86,28 @@ test('rejected renewal is backed off five minutes with no new control calls',()=
  const x=fixture(true);let mono=0,n=0;const session=createContinuitySession({kind:'central',scope:x.scope,token,ticket:x.ticket,deadline:x.now+600000,credential:x.credential,proof,until:x.now+2*86400000,publicKey:x.publicKey,wall:x.clock,mono:()=>mono,persist:async()=>true,nonceFactory:()=>id(++n)});
  assert(session.request());session.cancel();x.advance(30000);mono+=30000;assert.equal(session.request(),null);x.advance(270000);mono+=270000;assert(session.request());assert.equal(x.calls.length,0);
 });
+test('ordinary machine ticket obtains signed day in the existing control, no renewal or additional RPC',async()=>{
+ for(const kind of ['central','equipo']){
+  const x=fixture(true,'calendar',kind,86400000),today=new Date(x.now).toISOString().slice(0,10),yesterday=new Date(x.now-86400000).toISOString().slice(0,10);
+  let disk={...initialDailyBudget(yesterday),calls:2,bytes:200,confirmed:{calls:2,bytes:200,media:0}};
+  const dailyBudget=await createDailyBudget({load:async()=>disk,save:async v=>{disk=v;return true;},maxCalls:4});
+  const session=createContinuitySession({calendarOnly:true,kind,scope:x.scope,token,ticket:x.ticket,deadline:x.now+86400000,publicKey:x.publicKey,wall:x.clock,mono:()=>0,dailyBudget,nonceFactory:()=>id(6)});
+  const client=createWaiHttpCommercialClient({base:'https://fixture.invalid/functions/v1/gestlok-wai-v2/',role:kind==='central'?'central':'pc',central:id(1),centralToken:token,centralTicket:x.ticket,tokenFor:()=>token,ticketFor:()=>x.ticket,continuitySession:session,dailyBudget,maxCalls:4,fetchFn:async(url,init)=>{const b=JSON.parse(init.body);assert.equal(b.continuidad,undefined);assert.deepEqual(b.calendario,{nonce:id(6)});return x.handler(new Request(url,init));}});
+  assert(await client.control(kind==='central'?[]:[x.body.solicitudes[0]]));assert.equal(dailyBudget.day(),today);assert.equal(dailyBudget.stats().calls,1);assert.equal(session.ticket(),x.ticket);assert.equal(session.deadline(),x.now+86400000);
+  assert.equal(x.calls.length,1);assert.equal(x.calls[0].args.p_permiso,null);assert.equal(x.calls[0].args.p_ticket_hasta,null);assert.equal(x.calls[0].args.p_prueba,null);
+ }
+});
+test('PC and central drain waits for complete signed control persistence, drops controls after stop',async()=>{
+ for(const kind of ['central','equipo']){
+  const x=fixture(true,'renew',kind);let entered,release,finished=false,drained=false;const ready=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+  const session=createContinuitySession({kind,scope:x.scope,token,ticket:x.ticket,deadline:x.now+600000,credential:x.credential,proof,until:x.now+2*86400000,publicKey:x.publicKey,wall:x.clock,mono:()=>0,persist:async()=>{entered();await hold;finished=true;return true;},nonceFactory:()=>id(4)});
+  const client=createWaiHttpCommercialClient({base:'https://fixture.invalid/functions/v1/gestlok-wai-v2/',role:kind==='central'?'central':'pc',central:id(1),centralToken:token,centralTicket:x.ticket,tokenFor:()=>token,ticketFor:()=>x.ticket,continuitySession:session,fetchFn:async(url,init)=>x.handler(new Request(url,init))});
+  const control=client.control(kind==='central'?[]:[x.body.solicitudes[0]]);await ready;client.stop();const drain=client.drain().then(()=>{drained=true;});await new Promise(r=>setImmediate(r));assert.equal(drained,false);assert.equal(finished,false);release();assert.equal(await control,null);await drain;assert(finished&&drained);
+ }
+});
+test('aborted control with late successful HTTP response never accepts or persists ticket',async()=>{
+ const x=fixture(true,'renew','equipo');let release,entered,persisted=0;const ready=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+ const session=createContinuitySession({kind:'equipo',scope:x.scope,token,ticket:x.ticket,deadline:x.now+600000,credential:x.credential,proof,until:x.now+2*86400000,publicKey:x.publicKey,wall:x.clock,mono:()=>0,persist:async()=>{persisted++;return true;},nonceFactory:()=>id(4)});
+ const client=createWaiHttpCommercialClient({base:'https://fixture.invalid/functions/v1/gestlok-wai-v2/',role:'pc',tokenFor:()=>token,ticketFor:()=>x.ticket,continuitySession:session,fetchFn:async(url,init)=>{const response=await x.handler(new Request(url,{...init,signal:undefined}));entered();await hold;return response;}});
+ const abort=new AbortController(),control=client.control([x.body.solicitudes[0]],{signal:abort.signal});await ready;abort.abort();client.stop();release();assert.equal(await control,null);await client.drain();assert.equal(persisted,0);assert.equal(session.ticket(),x.ticket);
+});

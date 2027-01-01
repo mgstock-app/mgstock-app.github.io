@@ -80,6 +80,11 @@ test('draft continuity never grants public execution, renews exact current scope
  const centralRpc='public.gestlok_chat_wai_v2_gateway_central_continuidad(uuid,text,bigint,jsonb,uuid,uuid,text,timestamptz,timestamptz)';
  for(const role of ['anon','authenticated'])assert.equal(await val('select has_function_privilege($1,$2,\'EXECUTE\') v',[role,centralRpc]),false);
  assert.equal(await val('select has_function_privilege($1,$2,\'EXECUTE\') v',['service_role',centralRpc]),true);
+ const ordinaryBefore=await windows();
+ await q(`update ${S}.wai_v2_continuidad_control set habilitada=false where id`);
+ const ordinary=await val(`select public.gestlok_chat_wai_v2_gateway_central_continuidad($1,$2,-1,'[]'::jsonb,null,null,null,null,null) v`,[id(90),ct]);
+ assert(ordinary?.calendario?.dia);assert.equal(ordinary.renovacion,null);assert.deepEqual(await windows(),ordinaryBefore);assert.equal((await budget())[0].n_dia,1);
+ await q(`delete from ${S}.wai_v2_gateway_comercial_presupuesto`);await q(`update ${S}.wai_v2_continuidad_control set habilitada=true where id`);
  const ticketUntil=await val(`select clock_timestamp()+interval '10 min' v`);
  const grantUntil=await val(`select hasta v from ${S}.wai_v2_continuidad_permiso where permiso=$1`,[id(91)]);
  const centralControl=()=>val(`select public.gestlok_chat_wai_v2_gateway_central_continuidad($1,$2,-1,'[]'::jsonb,$3,$4,$5,$6,$7) v`,[id(90),ct,id(91),epoch,proof,ticketUntil,grantUntil]);

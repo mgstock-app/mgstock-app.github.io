@@ -37,10 +37,11 @@ export function createWaiHttpCommercialClient({base,role,central,centralToken,ce
    const parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));actual=n;return parsed;
   }catch{stopped=true;return null;}finally{if(reservation&&!await dailyBudget.settle(reservation,actual??reservation.amount)){stopped=true;return null;}}
  }
- function post(...args){const promise=performPost(...args);active.add(promise);void promise.then(()=>active.delete(promise),()=>active.delete(promise));return promise;}
+ function tracked(promise){active.add(promise);void promise.then(()=>active.delete(promise),()=>active.delete(promise));return promise;}
+ function post(...args){return tracked(performPost(...args));}
  async function drain(){while(active.size)await Promise.allSettled([...active]);}
- async function control(requests,{signal,registryVersion=-1}={}){
-  if(!Array.isArray(requests)||requests.length>30||(role==='pc'&&requests.length!==1)||
+ async function performControl(requests,{signal,registryVersion=-1}={}){
+  if(stopped||signal?.aborted||!Array.isArray(requests)||requests.length>30||(role==='pc'&&requests.length!==1)||
    requests.some(r=>!scoped.every(k=>validId(r?.[k]))))return null;
   // Missing per-device token: do not send a bogus request or inherit another local's token.
   const accepted=[],denied={};
@@ -50,17 +51,20 @@ export function createWaiHttpCommercialClient({base,role,central,centralToken,ce
   }
   if(role==='pc'&&accepted.length===0)return new Map(Object.entries(denied));
   const renewal=continuitySession?.request(),body=role==='central'?{central,version:registryVersion,solicitudes:accepted}:{solicitudes:accepted};
-  if(renewal)body.continuidad=renewal;
+  if(renewal){if(Object.hasOwn(renewal,"credencial"))body.continuidad=renewal;else body.calendario=renewal;}
   let out;try{
    out=await post(role==='central'?'/control/central':'/control/equipo',role==='central'?centralToken:accepted[0].token,
    body,signal,role==='central'?continuitySession?.ticket()??centralTicket:scopeTicket(accepted[0]));
+   if(stopped||signal?.aborted)return null;
    if(out?.calendario&&(!renewal||typeof continuitySession.acceptCalendar!=='function'||!await continuitySession.acceptCalendar(out.calendario))){stopped=true;return null;}
-   if(out?.continuidad&&(!renewal||!await continuitySession.accept(out.continuidad))){stopped=true;return null;}
+   if(stopped||signal?.aborted)return null;
+   if(out?.continuidad&&(!renewal?.credencial||!await continuitySession.accept(out.continuidad))){stopped=true;return null;}
   }finally{continuitySession?.cancel();}
-  if(!out||!out.controles||typeof out.controles!=='object')return null;
+  if(stopped||signal?.aborted||!out||!out.controles||typeof out.controles!=='object')return null;
   ingest(out.registro);const controles=new Map(Object.entries({...out.controles,...denied}));
   return role==='central'?{registro:out.registro,controles}:controles;
  }
+ function control(...args){return tracked(performControl(...args));}
  async function operation(scope,name,data,{signal}={}){
   if(!scope||!scoped.every(k=>validId(scope[k]))||!validId(scope.generacion))return null;
   let t;try{t=token(scope);}catch{return null;}

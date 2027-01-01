@@ -5,17 +5,17 @@ const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;const HEX=/^[a-f0-9]{
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const scopeFor=(kind,s)=>kind==='central'&&UUID.test(s?.central||'')?{central:s.central}:kind==='equipo'&&UUID.test(s?.equipo||'')&&UUID.test(s?.sucursal||'')?{sucursal:s.sucursal,equipo:s.equipo}:null;
 function validTicket(t){return typeof t==='string'&&t.length>0&&t.length<=800&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t);}
-export function createContinuitySession({kind,scope,token,ticket,deadline,credential,proof,until,publicKey,persist,wall=Date.now,mono=()=>performance.now(),nonceFactory=randomUUID,dailyBudget=null}){
+export function createContinuitySession({kind,scope,token,ticket,deadline,credential,proof,until,publicKey,persist,wall=Date.now,mono=()=>performance.now(),nonceFactory=randomUUID,dailyBudget=null,calendarOnly=false}){
  const exact=scopeFor(kind,scope),start=wall(),key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey);
- if(!exact||!HEX.test(token||'')||!validTicket(ticket)||!Number.isSafeInteger(deadline)||deadline<=start||deadline-start>DAY||typeof credential!=='string'||credential.length>1400||!HEX.test(proof||'')||!Number.isSafeInteger(until)||until<=start||until-start>30*DAY||key.asymmetricKeyType!=='ed25519'||typeof persist!=='function')throw Error('Continuidad no autorizada');
+ if(!exact||!HEX.test(token||'')||!validTicket(ticket)||!Number.isSafeInteger(deadline)||deadline<=start||deadline-start>DAY||(!calendarOnly&&(typeof credential!=='string'||credential.length>1400||!HEX.test(proof||'')||!Number.isSafeInteger(until)||until<=start||until-start>30*DAY||typeof persist!=='function'))||(calendarOnly&&!dailyBudget)||key.asymmetricKeyType!=='ed25519')throw Error('Continuidad no autorizada');
  if(dailyBudget!==null&&!['day','checkpoint','rolloverVerifiedDay'].every(k=>typeof dailyBudget?.[k]==='function'))throw Error('Presupuesto no autorizado');
  let expires=deadline,endMono=mono()+deadline-start,currentTicket=ticket,pending=null,lastCalendarAttempt=-Infinity,lastRenewAttempt=-Infinity;
  const within=()=>wall()<expires&&mono()<endMono;
  function request(){
-  const near=expires-wall()<=30*60000&&until>expires&&mono()-lastRenewAttempt>=5*60000,calendarDue=dailyBudget&&mono()-lastCalendarAttempt>=15*60000;
+  const near=!calendarOnly&&expires-wall()<=30*60000&&until>expires&&mono()-lastRenewAttempt>=5*60000,calendarDue=dailyBudget&&mono()-lastCalendarAttempt>=15*60000;
   if(pending||!within()||!near&&!calendarDue)return null;
   const nonce=nonceFactory();if(!UUID.test(nonce||''))return null;pending={nonce,started:mono(),oldExpires:expires,checkpoint:dailyBudget?.checkpoint()};if(dailyBudget)lastCalendarAttempt=mono();if(near)lastRenewAttempt=mono();
-  return {credencial:credential,prueba:proof,nonce};
+  return near?{credencial:credential,prueba:proof,nonce}:{nonce};
  }
  function cancel(){pending=null;}
  async function acceptCalendar(response){
@@ -29,7 +29,7 @@ export function createContinuitySession({kind,scope,token,ticket,deadline,creden
   await dailyBudget.rolloverVerifiedDay(x.day,p.checkpoint);return true;
  }
  async function accept(response){
-  const p=pending;if(!p||!within()||!response||typeof response!=='object')return false;
+  const p=pending;if(calendarOnly||!p||!within()||!response||typeof response!=='object')return false;
   // Reconstruct signed fields in exact server order; reject unexpected keys.
   const x={v:response.v,kind:response.kind,...Object.fromEntries(Object.keys(exact).map(k=>[k,response[k]])),tokenHash:response.tokenHash,nonce:response.nonce,oldExpires:response.oldExpires,expires:response.expires,issued:response.issued,ticket:response.ticket};
   const t=wall(),m=mono(),elapsed=Math.max(0,m-p.started);

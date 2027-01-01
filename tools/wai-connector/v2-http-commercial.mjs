@@ -84,8 +84,12 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
   const a=authorizeRenewal({credential:x.credencial,ticket,key:ticketKey,kind,scope,token:secret,proof:x.prueba,now:now(),verifyCommercialTicket});
   if(!a)throw Error('Continuidad inválida');return {authorization:a,proof:x.prueba,nonce:x.nonce};
  }
+ function calendarOnly(body){
+  if(!continuity||body.calendario==null)return null;const x=body.calendario;
+  if(body.continuidad!=null||!x||typeof x!=="object"||Object.keys(x).length!==1||!validId(x.nonce))throw Error("Calendario inválido");return {nonce:x.nonce};
+ }
  function renewalResponse(raw,r,kind,scope,secret){
-  if(!r||raw?.renovacion==null)return {};
+  if(!r?.authorization||raw?.renovacion==null)return {};
   const t=now(),result=signRenewedMachineTicket({key:ticketKey,kind,scope,token:secret,authorization:r.authorization,renewalResult:raw.renovacion,now:t,issueCommercialTicketFromHash});
   const x={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),tokenHash:createHash('sha256').update(secret).digest('hex'),nonce:r.nonce,oldExpires:r.authorization.oldExpires,expires:result.expires,issued:t,ticket:result.ticket};
   const data=Buffer.from('WAI_V2_CONTINUIDAD_RESPUESTA\0'+JSON.stringify(x));return {continuidad:{...x,firma:sign(null,data,key).toString('base64url')}};
@@ -129,7 +133,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     !/^[1-9][0-9]{7,14}$/.test(a.number||'')||!Number.isSafeInteger(a.revision))return null;
    let deviceTicket=null;
    if(!a.revocada&&TOKEN.test(a.token_hash||'')){const derived=deriveDeviceToken(secret,a),hash=deviceDigest(derived);
-    if(a.bootstrap_pendiente===true&&typeof db.bootstrap==='function'){const ok=await db.bootstrap(central,secret,a,hash);if(ok===true)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});}
+    if(a.bootstrap_pendiente===true&&!continuity&&typeof db.bootstrap==='function'){const ok=await db.bootstrap(central,secret,a,hash);if(ok===true)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});}
     else if(a.token_hash===hash)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});
    }
    rows.push({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia,number:a.number,
@@ -175,7 +179,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     if(!validId(body.central)||!TOKEN.test(secret)||!Number.isSafeInteger(body.version)||body.version< -1||!validBatch(body.solicitudes))return json(400,{error:'solicitud_inválida'});
     if(await preauthorizeMachine(secret,'central',body)!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
-    const renewal=renewable(body,secret,'central',body,ticket);
+    const renewal=renewable(body,secret,'central',body,ticket)??calendarOnly(body);
     const raw=renewal?await db.centralContinuity(body.central,secret,body.version,body.solicitudes,renewal):await db.centralControl(body.central,secret,body.version,body.solicitudes);
     if(!raw)return json(403,{error:'cerrado'});
     const registro=await sanitizeRegistry(raw.registro,body.central,secret),controles=sanitizeControls(raw.controles,body.solicitudes);
@@ -186,7 +190,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     if(!validBatch(body.solicitudes,1)||body.solicitudes.length!==1||body.solicitudes[0].token!==secret||!TOKEN.test(secret))return json(400,{error:'solicitud_inválida'});
     if(await preauthorizeMachine(secret,'equipo',body.solicitudes[0])!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
-    const renewal=renewable(body,secret,'equipo',body.solicitudes[0],ticket);
+    const renewal=renewable(body,secret,'equipo',body.solicitudes[0],ticket)??calendarOnly(body);
     const raw=renewal?await db.deviceContinuity(body.solicitudes,renewal):await db.deviceControl(body.solicitudes);const controles=sanitizeControls(renewal?raw?.controles:raw,body.solicitudes);
     return controles?json(200,{controles,...renewalResponse(raw,renewal,'equipo',body.solicitudes[0],secret),...calendarResponse(raw,renewal,'equipo',body.solicitudes[0],secret)}):json(403,{error:'cerrado'});
    }
