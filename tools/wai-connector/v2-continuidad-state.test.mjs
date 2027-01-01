@@ -1,5 +1,6 @@
 import test from'node:test';import assert from'node:assert/strict';
 import{mkdtemp,writeFile,readFile,rm,stat}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';import{createHash,generateKeyPairSync}from'node:crypto';
+import{createDailyBudget}from'./v2-continuidad-budget.mjs';
 import{openContinuityState}from'./v2-continuidad-state.mjs';
 import{continuityAdmin}from'../../supabase/functions/gestlok-wai-v2-admin/v2-continuidad-admin.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),hash=x=>createHash('sha256').update(x).digest('hex');
@@ -20,9 +21,9 @@ test('private state: stable public proof hash, exact signed import, kernel exclu
   await state.importPermit(r.body);const authorized=JSON.parse(await readFile(authPath,'utf8'));assert.equal(authorized.deadline,config.deadline);assert.equal(authorized.centralTicket,ticket);assert.equal(authorized.continuidad.proof,proof);
   const next={...authorized,deadline:now+86400000,centralTicket:'replacement.ticket'};
   assert.equal(await state.persist(next,authorized.deadline+1),false);assert.equal(await state.persist({...next,central:id(9)},authorized.deadline),false);
-  assert.equal(await state.persist(next,authorized.deadline),true);assert.deepEqual(JSON.parse(await readFile(authPath,'utf8')),next);assert.equal((await stat(authPath)).mode&0o077,0);
+  assert.equal(await state.persist(next,authorized.deadline),true);assert.deepEqual(JSON.parse(await readFile(authPath,'utf8')),next);if(process.platform!=='win32')assert.equal((await stat(authPath)).mode&0o077,0);
   assert.equal(await state.persist(next,authorized.deadline),false); // old compare cannot overwrite newer ticket
-  await state.close();state=null;
-  const reopened=await openContinuityState({root,role:'central',publicKey,now:()=>now});assert.deepEqual(await reopened.prepare(),code);await reopened.close();
+  const ledger=await createDailyBudget({load:state.loadBudget,save:state.saveBudget});assert(await ledger.begin('bytes',123));await state.close();state=null;
+  const reopened=await openContinuityState({root,role:'central',publicKey,now:()=>now});assert.deepEqual(await reopened.prepare(),code);const afterCrash=await createDailyBudget({load:reopened.loadBudget,save:reopened.saveBudget});assert.equal(afterCrash.stats().calls,1);assert.equal(afterCrash.stats().bytes,123);assert.deepEqual(afterCrash.stats().pending,[]);await rm(join(root,'continuidad-central.budget.json'));await assert.rejects(()=>reopened.importPermit(r.body));await assert.rejects(()=>reopened.loadBudget());await reopened.close();
  }finally{await state?.close();await rm(root,{recursive:true,force:true});}
 });

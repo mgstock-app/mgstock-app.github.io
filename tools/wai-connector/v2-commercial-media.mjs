@@ -35,25 +35,26 @@ export async function resolveCommercialMediaContent({media,sucursal,texto,mediaB
 function magic(b,type){return type==='image/jpeg'?b[0]===0xff&&b[1]===0xd8&&b[2]===0xff:type==='image/png'?b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):type==='image/webp'&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP'}
 // Bounded in-memory LRU: never prefetch, only reuse a successful, validated
 // image within its branch and TTL. No disk, no cross-store sharing, no Supabase poll.
-export function createCommercialMediaBudget({maxBytes=10*1024*1024,cacheBytes=2*1024*1024,ttlMs=15*60000,fetchFn=fetch,now=Date.now}={}){
+export function createCommercialMediaBudget({maxBytes=10*1024*1024,cacheBytes=2*1024*1024,ttlMs=15*60000,fetchFn=fetch,now=Date.now,dailyBudget=null}={}){
  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>16*1024*1024||!Number.isSafeInteger(cacheBytes)||cacheBytes<0||cacheBytes>4*1024*1024||!Number.isSafeInteger(ttlMs)||ttlMs<1000||ttlMs>30*60000)throw Error('Presupuesto de imágenes inválido');
+ if(dailyBudget!==null&&(!['begin','settle','stats'].every(k=>typeof dailyBudget?.[k]==='function')||dailyBudget.stats().maxMedia>maxBytes))throw Error('Presupuesto diario de imágenes inválido');
  let bytes=0,reserved=0,cached=0,hits=0;
  const cache=new Map(),inFlight=new Map();
  function remove(k){const e=cache.get(k);if(e){cached-=e.data.length;cache.delete(k);}}
  function remember(k,data){if(cacheBytes<data.length)return;remove(k);while(cached+data.length>cacheBytes&&cache.size)remove(cache.keys().next().value);cache.set(k,{data:Buffer.from(data),until:now()+ttlMs});cached+=data.length;}
  async function fetchImage(m,signal){
-  if(bytes+reserved+m.bytes>maxBytes)return null;reserved+=m.bytes;
+  if(!dailyBudget&&bytes+reserved+m.bytes>maxBytes)return null;let reservation=null;if(dailyBudget){reservation=await dailyBudget.begin('media',m.bytes);if(!reservation)return null;}reserved+=m.bytes;
   try{
    const response=await fetchFn(m.url,{redirect:'error',signal,cache:'no-store'});
    if(!response.ok||!response.body)return null;
    const type=(response.headers.get('content-type')||'').split(';')[0],cl=response.headers.get('content-length');
    if(!['image/jpeg','image/png','image/webp'].includes(type)||cl!==null&&Number(cl)!==m.bytes){await response.body.cancel();return null;}
    const reader=response.body.getReader(),chunks=[];let n=0;
-   try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;bytes+=r.value.byteLength;if(n>m.bytes||bytes>maxBytes||signal?.aborted){await reader.cancel();return null;}chunks.push(Buffer.from(r.value));}}finally{reader.releaseLock()}
+   try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;bytes+=r.value.byteLength;if(n>m.bytes||!dailyBudget&&bytes>maxBytes||signal?.aborted){await reader.cancel();return null;}chunks.push(Buffer.from(r.value));}}finally{reader.releaseLock()}
    const data=Buffer.concat(chunks);if(data.length!==m.bytes||!magic(data,type))return null;
    if(m.url===OPTIMIZED_EMPANADAS&&(type!=='image/jpeg'||createHash('sha256').update(data).digest('hex')!=='4754bf95a316a7940974c351fc1b73e2043e8928d21835fe9f807d1441d67db2'))return null;
    return data;
-  }catch{return null;}finally{reserved-=m.bytes;}
+  }catch{return null;}finally{reserved-=m.bytes;if(reservation&&!await dailyBudget.settle(reservation,reservation.amount))return null;}
  }
  async function download(m,sucursal,signal){
   if(!validCommercialMedia(m,sucursal)||signal?.aborted)return null;

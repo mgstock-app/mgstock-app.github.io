@@ -90,6 +90,13 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
   const x={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),tokenHash:createHash('sha256').update(secret).digest('hex'),nonce:r.nonce,oldExpires:r.authorization.oldExpires,expires:result.expires,issued:t,ticket:result.ticket};
   const data=Buffer.from('WAI_V2_CONTINUIDAD_RESPUESTA\0'+JSON.stringify(x));return {continuidad:{...x,firma:sign(null,data,key).toString('base64url')}};
  }
+ function calendarResponse(raw,r,kind,scope,secret){
+  if(!r||raw?.calendario==null)return {};
+  const d=raw.calendario,t=d.servidor_ms,day=typeof d.dia==='string'?Date.parse(d.dia+'T00:00:00Z'):NaN;
+  if(!Number.isSafeInteger(t)||Math.abs(now()-t)>10000||!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==d.dia||day>t||t-day>=86400000+10000)throw Error('Calendario no confirmado');
+  const x={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),tokenHash:createHash('sha256').update(secret).digest('hex'),nonce:r.nonce,day:d.dia,issued:t};
+  return {calendario:{...x,firma:sign(null,Buffer.from('WAI_V2_CONTINUIDAD_CALENDARIO\0'+JSON.stringify(x)),key).toString('base64url')}};
+ }
  function sanitizeControls(raw,requests){
   const result={};if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
   for(const r of requests){
@@ -172,7 +179,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     const raw=renewal?await db.centralContinuity(body.central,secret,body.version,body.solicitudes,renewal):await db.centralControl(body.central,secret,body.version,body.solicitudes);
     if(!raw)return json(403,{error:'cerrado'});
     const registro=await sanitizeRegistry(raw.registro,body.central,secret),controles=sanitizeControls(raw.controles,body.solicitudes);
-    return registro&&controles?json(200,{registro,controles,...renewalResponse(raw,renewal,'central',body,secret)}):json(503,{error:'control_inválido'});
+    return registro&&controles?json(200,{registro,controles,...renewalResponse(raw,renewal,'central',body,secret),...calendarResponse(raw,renewal,'central',body,secret)}):json(503,{error:'control_inválido'});
    }
    if(path==='/control/equipo'){
     // PC uses only its own single-device token, never a central batch.
@@ -181,7 +188,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
     const renewal=renewable(body,secret,'equipo',body.solicitudes[0],ticket);
     const raw=renewal?await db.deviceContinuity(body.solicitudes,renewal):await db.deviceControl(body.solicitudes);const controles=sanitizeControls(renewal?raw?.controles:raw,body.solicitudes);
-    return controles?json(200,{controles,...renewalResponse(raw,renewal,'equipo',body.solicitudes[0],secret)}):json(403,{error:'cerrado'});
+    return controles?json(200,{controles,...renewalResponse(raw,renewal,'equipo',body.solicitudes[0],secret),...calendarResponse(raw,renewal,'equipo',body.solicitudes[0],secret)}):json(403,{error:'cerrado'});
    }
    if(path==='/operacion'){
     if(!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||!validId(body.scope.generacion)||

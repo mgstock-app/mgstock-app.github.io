@@ -5,17 +5,29 @@ const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;const HEX=/^[a-f0-9]{
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const scopeFor=(kind,s)=>kind==='central'&&UUID.test(s?.central||'')?{central:s.central}:kind==='equipo'&&UUID.test(s?.equipo||'')&&UUID.test(s?.sucursal||'')?{sucursal:s.sucursal,equipo:s.equipo}:null;
 function validTicket(t){return typeof t==='string'&&t.length>0&&t.length<=800&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t);}
-export function createContinuitySession({kind,scope,token,ticket,deadline,credential,proof,until,publicKey,persist,wall=Date.now,mono=()=>performance.now(),nonceFactory=randomUUID}){
+export function createContinuitySession({kind,scope,token,ticket,deadline,credential,proof,until,publicKey,persist,wall=Date.now,mono=()=>performance.now(),nonceFactory=randomUUID,dailyBudget=null}){
  const exact=scopeFor(kind,scope),start=wall(),key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey);
  if(!exact||!HEX.test(token||'')||!validTicket(ticket)||!Number.isSafeInteger(deadline)||deadline<=start||deadline-start>DAY||typeof credential!=='string'||credential.length>1400||!HEX.test(proof||'')||!Number.isSafeInteger(until)||until<=start||until-start>30*DAY||key.asymmetricKeyType!=='ed25519'||typeof persist!=='function')throw Error('Continuidad no autorizada');
- let expires=deadline,endMono=mono()+deadline-start,currentTicket=ticket,pending=null;
+ if(dailyBudget!==null&&!['day','checkpoint','rolloverVerifiedDay'].every(k=>typeof dailyBudget?.[k]==='function'))throw Error('Presupuesto no autorizado');
+ let expires=deadline,endMono=mono()+deadline-start,currentTicket=ticket,pending=null,lastCalendarAttempt=-Infinity;
  const within=()=>wall()<expires&&mono()<endMono;
  function request(){
-  if(pending||!within()||expires-wall()>30*60000||until<=expires)return null;
-  const nonce=nonceFactory();if(!UUID.test(nonce||''))return null;pending={nonce,started:mono(),oldExpires:expires};
+  const near=expires-wall()<=30*60000&&until>expires,calendarDue=dailyBudget&&mono()-lastCalendarAttempt>=15*60000;
+  if(pending||!within()||!near&&!calendarDue)return null;
+  const nonce=nonceFactory();if(!UUID.test(nonce||''))return null;pending={nonce,started:mono(),oldExpires:expires,checkpoint:dailyBudget?.checkpoint()};if(dailyBudget)lastCalendarAttempt=mono();
   return {credencial:credential,prueba:proof,nonce};
  }
  function cancel(){pending=null;}
+ async function acceptCalendar(response){
+  if(!dailyBudget)return true;const p=pending;if(!p||!within()||!response||typeof response!=='object')return false;
+  const x={v:response.v,kind:response.kind,...Object.fromEntries(Object.keys(exact).map(k=>[k,response[k]])),tokenHash:response.tokenHash,nonce:response.nonce,day:response.day,issued:response.issued};
+  const day=typeof x.day==='string'?Date.parse(x.day+'T00:00:00Z'):NaN;
+  if(Object.keys(response).length!==Object.keys(x).length+1||x.v!==1||x.kind!==kind||Object.entries(exact).some(([k,v])=>x[k]!==v)||x.tokenHash!==digest(token)||x.nonce!==p.nonce||!Number.isSafeInteger(x.issued)||!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==x.day||day>x.issued||x.issued-day>=DAY+10000||x.issued>wall()+10000||wall()-x.issued>mono()-p.started+20000||!(/^[A-Za-z0-9_-]{86}$/.test(response.firma||'')))return false;
+  if(!verify(null,Buffer.from('WAI_V2_CONTINUIDAD_CALENDARIO\0'+JSON.stringify(x)),key,Buffer.from(response.firma,'base64url')))return false;
+  // A valid signed date can still fail rollover if prior work is pending.
+  // Preserve old cap and wait for next normal control; never make an extra poll.
+  await dailyBudget.rolloverVerifiedDay(x.day,p.checkpoint);return true;
+ }
  async function accept(response){
   const p=pending;if(!p||!within()||!response||typeof response!=='object')return false;
   // Reconstruct signed fields in exact server order; reject unexpected keys.
@@ -29,5 +41,5 @@ export function createContinuitySession({kind,scope,token,ticket,deadline,creden
   if(pending!==p||!within()||m+remaining<=mono())return false;
   currentTicket=x.ticket;expires=x.expires;endMono=m+remaining;pending=null;return true;
  }
- return Object.freeze({request,cancel,accept,ticket:()=>currentTicket,deadline:()=>expires,within});
+ return Object.freeze({request,cancel,accept,acceptCalendar,ticket:()=>currentTicket,deadline:()=>expires,within});
 }

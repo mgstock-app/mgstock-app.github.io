@@ -3,7 +3,7 @@
 begin;
 create or replace function public.gestlok_chat_wai_v2_gateway_central_continuidad(p_central uuid,p_token text,p_version bigint,p_solicitudes jsonb,p_permiso uuid,p_epoca uuid,p_prueba text,p_ticket_hasta timestamptz,p_cred_hasta timestamptz)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare v bigint;reg jsonb;negocio boolean;controles jsonb:='{}'::jsonb;aceptadas jsonb:='[]'::jsonb;q jsonb;denegadas jsonb:='{}'::jsonb;renovacion jsonb;
+declare v bigint;reg jsonb;negocio boolean;controles jsonb:='{}'::jsonb;aceptadas jsonb:='[]'::jsonb;q jsonb;denegadas jsonb:='{}'::jsonb;renovacion jsonb;calendario jsonb;
 begin
  if p_solicitudes is null or jsonb_typeof(p_solicitudes) is distinct from 'array' or jsonb_array_length(p_solicitudes)>30 or octet_length(p_solicitudes::text)>24000 then return null;end if;
  renovacion:=gestlok_chat_private.wai_v2_continuidad_renovar(p_permiso,p_epoca,p_central,null,null,p_token,p_prueba,p_ticket_hasta,p_cred_hasta);
@@ -26,11 +26,12 @@ begin
   else denegadas:=denegadas||jsonb_build_object(q->>'sucursal',jsonb_build_object('estado','deshabilitado','sucursal',q->>'sucursal','equipo',q->>'equipo','linea',q->>'linea','instancia',q->>'instancia'));end if;
  end loop;
  if jsonb_array_length(aceptadas)>0 then controles:=gestlok_chat_private.wai_v2_dispositivo_control_lote(aceptadas);if controles is null then return null;end if;end if;
- return jsonb_build_object('registro',reg,'controles',controles||denegadas,'renovacion',renovacion);
+ select jsonb_build_object('dia',dia::text,'servidor_ms',floor(extract(epoch from clock_timestamp())*1000)::bigint) into calendario from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='central' and identidad=p_central;
+ return jsonb_build_object('registro',reg,'controles',controles||denegadas,'renovacion',renovacion,'calendario',calendario);
 end$$;
 create or replace function public.gestlok_chat_wai_v2_gateway_equipo_continuidad(p_solicitudes jsonb,p_permiso uuid,p_epoca uuid,p_prueba text,p_ticket_hasta timestamptz,p_cred_hasta timestamptz)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare q jsonb;renovacion jsonb;controles jsonb;
+declare q jsonb;renovacion jsonb;controles jsonb;calendario jsonb;
 begin
  if p_solicitudes is null or jsonb_typeof(p_solicitudes) is distinct from 'array' or jsonb_array_length(p_solicitudes)<>1 or octet_length(p_solicitudes::text)>2000 then return null;end if;
  q:=p_solicitudes->0;if coalesce(q->>'sucursal','')!~'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' or coalesce(q->>'equipo','')!~'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' then return null;end if;
@@ -38,7 +39,7 @@ begin
  if renovacion is null then
   if not gestlok_chat_private.wai_v2_gateway_comercial_reservar(null,(q->>'sucursal')::uuid,(q->>'equipo')::uuid,q->>'token',true) then return null;end if;
  elsif renovacion->>'reservado' is distinct from 'true' then return null;end if;
- controles:=gestlok_chat_private.wai_v2_dispositivo_control_lote(p_solicitudes);if controles is null then return null;end if;return jsonb_build_object('controles',controles,'renovacion',renovacion);
+ controles:=gestlok_chat_private.wai_v2_dispositivo_control_lote(p_solicitudes);if controles is null then return null;end if;select jsonb_build_object('dia',dia::text,'servidor_ms',floor(extract(epoch from clock_timestamp())*1000)::bigint) into calendario from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=(q->>'equipo')::uuid;return jsonb_build_object('controles',controles,'renovacion',renovacion,'calendario',calendario);
 end$$;
 revoke all on function public.gestlok_chat_wai_v2_gateway_central_continuidad(uuid,text,bigint,jsonb,uuid,uuid,text,timestamptz,timestamptz),public.gestlok_chat_wai_v2_gateway_equipo_continuidad(jsonb,uuid,uuid,text,timestamptz,timestamptz) from public,anon,authenticated;
 grant execute on function public.gestlok_chat_wai_v2_gateway_central_continuidad(uuid,text,bigint,jsonb,uuid,uuid,text,timestamptz,timestamptz),public.gestlok_chat_wai_v2_gateway_equipo_continuidad(jsonb,uuid,uuid,text,timestamptz,timestamptz) to service_role;

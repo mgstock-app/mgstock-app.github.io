@@ -6,6 +6,7 @@ import {constants as FS} from'node:fs';
 import {spawn} from'node:child_process';
 import {createServer} from'node:net';
 import {join,resolve,dirname} from'node:path';
+import {initialDailyBudget,validateDailyBudget} from './v2-continuidad-budget.mjs';
 import {protectQaDirectory} from'./v2-private-root.mjs';
 const HASH=/^[a-f0-9]{64}$/;
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -35,7 +36,7 @@ async function kernelLock(root,role){
 export async function openContinuityState({root,role,publicKey,now=Date.now,lock=kernelLock}={}){
  if(!['central','pc'].includes(role))throw Error('Equipo inválido');
  const key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey);if(key.asymmetricKeyType!=='ed25519')throw Error('Controlador inválido');
- const folder=await protectQaDirectory(root),release=await lock(folder,role),authPath=join(folder,role==='pc'?'autorizacion.pc.private.json':'autorizacion.private.json'),proofPath=join(folder,'continuidad-'+role+'.private.json');let closed=false;
+ const folder=await protectQaDirectory(root),release=await lock(folder,role),authPath=join(folder,role==='pc'?'autorizacion.pc.private.json':'autorizacion.private.json'),proofPath=join(folder,'continuidad-'+role+'.private.json'),budgetPath=join(folder,'continuidad-'+role+'.budget.json');let closed=false;
  const check=()=>{if(closed)throw Error('Estado cerrado');};
  async function prepare(){
   check();const c=await privateRead(authPath),p=principal(c);if(c.role!==role||!p||!HASH.test(p.token||'')||c.deadline<=now())throw Error('Autorización actual necesaria');
@@ -49,6 +50,8 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   if(!raw||Object.keys(raw).length!==Object.keys(x).length+1||x.v!==1||x.kind!==p.kind||p.kind==='central'&&x.central!==p.central||p.kind==='equipo'&&(x.sucursal!==p.sucursal||x.equipo!==p.equipo)||!UUID.test(x.permiso||'')||!UUID.test(x.epoca||'')||x.tokenHash!==digest(p.token)||x.proofHash!==digest(stored.proof)||typeof x.credential!=='string'||x.credential.length>1400||!Number.isSafeInteger(x.expires)||!Number.isSafeInteger(x.issued)||x.issued>t+2000||x.expires<=t||x.expires-x.issued>30*86400000||!(/^[A-Za-z0-9_-]{86}$/.test(raw.firma||'')))throw Error('Permiso no autorizado');
   if(!verify(null,Buffer.from('WAI_V2_CONTINUIDAD_PERMISO\0'+JSON.stringify(x)),key,Buffer.from(raw.firma,'base64url')))throw Error('Firma de continuidad inválida');
   // The ordinary authorization and its current deadline stay exactly intact.
+  try{validateDailyBudget(await privateRead(budgetPath));}catch(e){if(e.code!=='ENOENT'||stored.budgetInitialized===true||c.continuidad!=null)throw Error('Presupuesto previo no recuperable');await atomic(budgetPath,initialDailyBudget(new Date(x.issued).toISOString().slice(0,10)));}
+  if(stored.budgetInitialized!==true)await atomic(proofPath,{...stored,budgetInitialized:true});
   await atomic(authPath,{...c,continuidad:{credential:x.credential,proof:stored.proof,until:x.expires}});
   return {permiso:x.permiso,expires:x.expires};
  }
@@ -61,5 +64,7 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   await atomic(authPath,next);return true;
  }
  async function close(){if(closed)return;closed=true;await release();}
- return {prepare,importPermit,persist,close};
+ async function loadBudget(){check();return validateDailyBudget(await privateRead(budgetPath));}
+ async function saveBudget(next){check();await atomic(budgetPath,validateDailyBudget(next));return true;}
+ return {prepare,importPermit,persist,loadBudget,saveBudget,close};
 }

@@ -170,7 +170,7 @@ export function createActualCommercialRoom({assignment,scope,fence,allowed,authR
  };
 }
 export function createActualCommercialRuntime({enabled=false,authorized=false,role,assignments,authority,authReady,openTransport,deadline,
- mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=6000,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null,dynamicRegistry=null,registryViaControl=false,registryIdleMs=120000,authorizationWindow=null}={}){
+ mono=()=>performance.now(),wall=Date.now,report=()=>{},maxCalls=6000,timeoutMs=7000,randomId=randomUUID,setIntervalFn=setInterval,clearIntervalFn=clearInterval,deviceLifecycleFactory=null,dynamicRegistry=null,registryViaControl=false,registryIdleMs=120000,authorizationWindow=null,dailyBudget=null}={}){
  const counts={calls:0,control:0,business:0};
  const off={start:()=>false,tick:async()=>{},stop:async()=>{},state:()=>[],stopped:()=>true,
   stats:()=>({...counts}),admit:async()=>null,receive:async()=>null,alert:async()=>null,receipt:async()=>null};
@@ -208,9 +208,10 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
  const endMono=mono()+deadline-wall();
  let halted=false,supervisor;
  if(authorizationWindow!==null&&(typeof authorizationWindow.within!=='function'||typeof authorizationWindow.deadline!=='function'||authorizationWindow.deadline()!==deadline||!authorizationWindow.within()))throw Error('Ventana de autorización inválida');
+ if(dailyBudget!==null&&(!authorizationWindow||typeof dailyBudget.canRequest!=='function'||typeof dailyBudget.stats!=='function'||dailyBudget.stats().maxCalls>maxCalls))throw Error('Presupuesto diario inválido');
  const within=()=>!halted&&(authorizationWindow?authorizationWindow.within():wall()<deadline&&mono()<endMono);
  async function call(kind,invoke,externalSignal){
-  if(!within()||counts.calls>=maxCalls){
+  if(!within()||(dailyBudget?!dailyBudget.canRequest():counts.calls>=maxCalls)){
    halted=true;void supervisor?.stop({release:false});return null;
   }
   if(externalSignal?.aborted)return null;
