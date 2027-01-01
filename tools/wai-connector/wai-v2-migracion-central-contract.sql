@@ -7,7 +7,7 @@ create table gestlok_chat_private.wai_v2_migracion_central(
  token_anterior text not null check(token_anterior~'^[a-f0-9]{64}$'),
  token_nuevo text not null check(token_nuevo~'^[a-f0-9]{64}$' and token_nuevo<>token_anterior),
  tumba text not null check(tumba~'^[a-f0-9]{64}$' and tumba<>token_anterior and tumba<>token_nuevo),
- prueba_hash text not null check(prueba_hash~'^[a-f0-9]{64}$'),desde timestamptz not null
+ prueba_hash text not null check(prueba_hash~'^[a-f0-9]{64}$'),desde timestamptz not null,version_congelada bigint
 );
 create table gestlok_chat_private.wai_v2_migracion_central_slot(
  migracion uuid not null references gestlok_chat_private.wai_v2_migracion_central(migracion),
@@ -75,7 +75,7 @@ begin
  select * into c from gestlok_chat_private.wai_v2_centrales where central_id=p_central for update;if not found then return null;end if;
  select * into previous from gestlok_chat_private.wai_v2_migracion_central where central=p_central for update;
  if found then
-  if previous.migracion=p_migracion and previous.actor=a and previous.version_anterior=p_version and previous.token_anterior=p_viejo and previous.token_nuevo=p_nuevo and previous.prueba_hash=p_prueba and not c.activa and c.token_hash=previous.tumba
+  if previous.migracion=p_migracion and previous.actor=a and previous.version_anterior=p_version and previous.token_anterior=p_viejo and previous.token_nuevo=p_nuevo and previous.prueba_hash=p_prueba and not c.activa and c.token_hash=previous.tumba and c.version=previous.version_congelada
   and p_slots=(select coalesce(jsonb_agg(jsonb_build_object('sucursal',z.sucursal,'equipo',z.equipo,'linea',z.linea,'instancia',z.instancia,'hashAnterior',z.token_anterior,'hashNuevo',z.token_nuevo) order by z.sucursal),'[]'::jsonb) from gestlok_chat_private.wai_v2_migracion_central_slot z where z.migracion=p_migracion)
   then return jsonb_build_object('migracion',p_migracion,'epoca',previous.epoca,'estado','congelado');end if;
   return null;
@@ -110,7 +110,7 @@ begin
  if n<>jsonb_array_length(p_slots) then return null;end if;
  t:=encode(sha256(convert_to(gen_random_uuid()::text||gen_random_uuid()::text,'UTF8')),'hex');
  if t in(p_viejo,p_nuevo) then return null;end if;
- insert into gestlok_chat_private.wai_v2_migracion_central values(p_central,p_migracion,ep,a,p_version,p_viejo,p_nuevo,t,p_prueba,clock_timestamp());
+ insert into gestlok_chat_private.wai_v2_migracion_central(central,migracion,epoca,actor,version_anterior,token_anterior,token_nuevo,tumba,prueba_hash,desde) values(p_central,p_migracion,ep,a,p_version,p_viejo,p_nuevo,t,p_prueba,clock_timestamp());
  update gestlok_chat_private.wai_v2_centrales set activa=false,token_hash=t,version=version+1 where central_id=p_central;
  n:=0;
  for r in select l.*,e.token_hash,e.autorizado from gestlok_chat_private.wai_v2_comercial_central_locales l
@@ -124,6 +124,7 @@ begin
    update gestlok_chat_private.wai_v2_link_requests set estado='cancelado',sobre=null where sucursal_id=r.sucursal_id and equipo_id=r.equipo_id and estado in ('pendiente','autorizado','qr');
   end if;
  end loop;
+ update gestlok_chat_private.wai_v2_migracion_central set version_congelada=(select version from gestlok_chat_private.wai_v2_centrales where central_id=p_central) where central=p_central;
  return jsonb_build_object('migracion',p_migracion,'epoca',ep,'estado','congelado');
 end$$;
 revoke all on function gestlok_chat_private.wai_v2_migracion_central_congelar(uuid,uuid,bigint,text,text,text,jsonb,boolean) from public,anon,authenticated,service_role;

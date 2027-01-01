@@ -156,6 +156,30 @@ expect "select $S.wai_v2_gateway_comercial_reservar('$central',null,null,'$ct',t
 expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$p3','$alternative',true)" t
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='central' and identidad='$c3'" 1
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$e3'" 1
+# Central baseline emits only once after root and all derived historical
+# budgets are on earlier UTC days; alternate PC's live usage is irrelevant.
+"${p[@]}" -f wai-v2-migracion-central-baseline-contract.sql
+epoch3=$(q "select epoca from $S.wai_v2_migracion_central where migracion='$m3'")
+nonce3=$(id 195);bc="$S.wai_v2_migracion_central_baseline_emitir('$m3','$epoch3','$nonce3','$proofHash')"
+expect "$admin select coalesce(($bc)->>'nonce','null')" null
+q "update $S.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='central' and identidad='$c3'" >/dev/null
+expect "$admin select coalesce(($bc)->>'nonce','null')" null
+q "update $S.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='equipo' and identidad='$e3'" >/dev/null
+expect "$admin select coalesce(($S.wai_v2_migracion_central_baseline_emitir('$m3','$(id 999)','$nonce3','$proofHash'))->>'nonce','null')" null
+first=$(q "$admin select $bc")
+second=$(q "$admin select $bc")
+[[ "$first" == "$second" && "$first" == *"$nonce3"* ]] || { echo 'central baseline mismatch';exit 1; }
+expect "$admin select coalesce(($S.wai_v2_migracion_central_baseline_emitir('$m3','$epoch3','$(id 996)','$proofHash'))->>'nonce','null')" null
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$p3'" 1
+expect "select activa from $S.wai_v2_centrales where central_id='$c3'" f
+expect "select autorizado from $S.wai_v2_relevo_equipos where equipo_id='$e3'" f
+# Modified disabled slot hash invalidates baseline even when old roster
+# trigger would not bump its revision; there is no implicit reset/repair.
+q "update $S.wai_v2_relevo_equipos set token_hash='$oldHash' where equipo_id='$e4'" >/dev/null
+expect "$admin select coalesce(($bc)->>'nonce','null')" null
+q "update $S.wai_v2_relevo_equipos set token_hash='$off' where equipo_id='$e4'" >/dev/null
+expect "$admin select ($bc)->>'nonce'" "$nonce3"
+echo 'QA central baseline: root+derived prior-day only, alternative PC usage unchanged, exact nonce and slot integrity'
 # Legacy accidental re-enable/restore still does not revive root or any
 # derivative, including formerly disabled slot. New pending secrets denied.
 q "update $S.wai_v2_centrales set activa=true,token_hash='$ro' where central_id='$c3';update $S.wai_v2_relevo_equipos set autorizado=true,token_hash='$do' where equipo_id='$e3';update $S.wai_v2_relevo_equipos set autorizado=true where equipo_id='$e4';update $S.wai_v2_migracion_control set habilitada=false where id" >/dev/null
