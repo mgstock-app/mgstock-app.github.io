@@ -30,7 +30,7 @@ FILES=(
  v2-actual-central-registry.mjs v2-commercial-supervisor.mjs v2-lease-fence.mjs
  v2-actual-commercial-runtime.mjs v2-device-lifecycle.mjs v2-device-state.mjs
  v2-http-client-commercial.mjs v2-wa-commercial.mjs v2-native-menu-candidate.mjs v2-commercial-poll-menu.mjs v2-derived-device-token.mjs v2-commercial-media.mjs
- v2-runtime-commercial.mjs v2-pairing-commercial.mjs v2-commercial-qr-crypto.mjs
+ v2-runtime-commercial.mjs v2-continuidad-client.mjs v2-continuidad-state.mjs v2-pairing-commercial.mjs v2-commercial-qr-crypto.mjs
  v2-private-root.mjs v2-auth-standalone.mjs v2-windows-commercial-retire.mjs v2-commercial-cli.mjs v2-pc-enlace.mjs v2-pc-asistente.mjs v2-commercial-release.json
  v2-qa-package.json v2-qa-package-lock.json
 )
