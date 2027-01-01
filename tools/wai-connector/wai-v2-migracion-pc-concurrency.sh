@@ -118,3 +118,54 @@ wait "$pid";wait "$contender"
 grep -qx congelado "$tmp/first";grep -qx f "$tmp/second"
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$pc2'" 1
 echo 'QA freeze first: concurrent old reservation rejected without quota charge'
+# Central exact roster fence: two central slots, disabled slot untouched;
+# active alternative PC remains titular, unrelated root unchanged.
+"${p[@]}" -f wai-v2-migracion-central-contract.sql
+c3=$(id 190);s3=$(id 30);l3=$(id 31);e3=$(id 32);i3=$(id 33);p3=$(id 34);pi3=$(id 35);s4=$(id 40);l4=$(id 41);e4=$(id 42);i4=$(id 43);m3=$(id 191)
+rootOld=$(printf '%064d' 10);rootNew=$(printf '%064d' 11);derivOld=$(printf '%064d' 12);derivNew=$(printf '%064d' 13);disabledOld=$(printf '%064d' 14);alternative=$(printf '%064d' 15)
+ro=$(hash "$rootOld");rn=$(hash "$rootNew");do=$(hash "$derivOld");dn=$(hash "$derivNew");off=$(hash "$disabledOld");alt=$(hash "$alternative")
+"${p[@]}" <<SQL
+insert into $S.wai_v2_centrales values('$c3','$ro',true,0);
+insert into $S.sucursales values('$s3','$tenant','$s3',true),('$s4','$tenant','$s4',true);
+insert into $S.whatsapp_premium_habilitaciones values('$l3','$tenant','$s3',true,'12025550103'),('$l4','$tenant','$s4',true,'12025550104');
+insert into $S.wai_v2_relevo_lineas values('$s3','$l3',true),('$s4','$l4',true);
+insert into $S.wai_v2_relevo_equipos values('$s3','$e3','central','$do',true,true),('$s3','$p3','pc','$alt',true,true),('$s4','$e4','central','$off',false,true);
+select $S.wai_v2_comercial_config_local('$s3','$l3','12025550103',true,(select hasta from $S.wai_v2_comercial_global where id));
+select $S.wai_v2_comercial_config_local('$s4','$l4','12025550104',false,null);
+insert into $S.wai_v2_comercial_central_locales(central_id,sucursal_id,equipo_id,instancia,linea_id,habilitada) values('$c3','$s3','$e3','$i3','$l3',true),('$c3','$s4','$e4','$i4','$l4',false);
+insert into $S.wai_v2_relevo_turnos values('$s3','$p3','$pi3','$(id 194)',clock_timestamp()+interval '45 seconds');
+SQL
+version=$(q "select version from $S.wai_v2_centrales where central_id='$c3'")
+slots="jsonb_build_array(jsonb_build_object('sucursal','$s3','equipo','$e3','linea','$l3','instancia','$i3','hashAnterior','$do','hashNuevo','$dn'),jsonb_build_object('sucursal','$s4','equipo','$e4','linea','$l4','instancia','$i4','hashAnterior','$off','hashNuevo',null))"
+freeze="$S.wai_v2_migracion_central_congelar('$c3','$m3',$version,'$ro','$rn','$proofHash',$slots,true)"
+expect "$admin select coalesce(($S.wai_v2_migracion_central_congelar('$c3','$m3',$version,'$ro','$rn','$proofHash','[]'::jsonb,true))->>'estado','null')" null
+expect "$admin select coalesce(($S.wai_v2_migracion_central_congelar('$c3','$m3',$version+1,'$ro','$rn','$proofHash',$slots,true))->>'estado','null')" null
+expect "select $S.wai_v2_gateway_comercial_reservar('$c3',null,null,'$rootOld',true)" t
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$e3','$derivOld',true)" t
+beforeDisabled=$(q "select to_jsonb(e)::text||to_jsonb(l)::text from $S.wai_v2_relevo_equipos e join $S.wai_v2_comercial_central_locales l on l.equipo_id=e.equipo_id where e.equipo_id='$e4'")
+beforeAlternative=$(q "select to_jsonb(e)::text from $S.wai_v2_relevo_equipos e where e.equipo_id='$p3'")
+expect "$admin select ($freeze)->>'estado'" congelado
+expect "$admin select ($freeze)->>'estado'" congelado
+expect "select activo from $S.wai_v2_comercial_locales where sucursal_id='$s3'" t
+expect "select equipo_id from $S.wai_v2_relevo_turnos where sucursal_id='$s3'" "$p3"
+expect "select to_jsonb(e)::text from $S.wai_v2_relevo_equipos e where e.equipo_id='$p3'" "$beforeAlternative"
+expect "select to_jsonb(e)::text||to_jsonb(l)::text from $S.wai_v2_relevo_equipos e join $S.wai_v2_comercial_central_locales l on l.equipo_id=e.equipo_id where e.equipo_id='$e4'" "$beforeDisabled"
+expect "select $S.wai_v2_gateway_comercial_reservar('$c3',null,null,'$rootOld',true)" f
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$e3','$derivOld',true)" f
+expect "select $S.wai_v2_gateway_comercial_reservar('$central',null,null,'$ct',true)" t
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$p3','$alternative',true)" t
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='central' and identidad='$c3'" 1
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$e3'" 1
+# Legacy accidental re-enable/restore still does not revive root or any
+# derivative, including formerly disabled slot. New pending secrets denied.
+q "update $S.wai_v2_centrales set activa=true,token_hash='$ro' where central_id='$c3';update $S.wai_v2_relevo_equipos set autorizado=true,token_hash='$do' where equipo_id='$e3';update $S.wai_v2_relevo_equipos set autorizado=true where equipo_id='$e4';update $S.wai_v2_migracion_control set habilitada=false where id" >/dev/null
+expect "select $S.wai_v2_gateway_comercial_reservar('$c3',null,null,'$rootOld',true)" f
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$e3','$derivOld',true)" f
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s4','$e4','$disabledOld',true)" f
+expect "select $S.wai_v2_gateway_comercial_reservar('$c3',null,null,'$rootNew',true)" f
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$e3','$derivNew',true)" f
+expect "select coalesce(public.gestlok_chat_wai_v2_gateway_central('$c3','$rootOld',-1,'[]'::jsonb)::text,'null')" null
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='central' and identidad='$c3'" 1
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$e3'" 1
+for role in anon authenticated service_role;do expect "select has_table_privilege('$role','$S.wai_v2_migracion_central','select')" f;expect "select has_function_privilege('$role','$S.wai_v2_migracion_central_congelar(uuid,uuid,bigint,text,text,text,jsonb,boolean)','execute')" f;done
+echo 'QA central multi-slot: exact roster fenced, disabled slot byte-identical, alternative PC active, old root/derivatives rejected, new secrets not active'
