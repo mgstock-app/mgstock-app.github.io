@@ -61,6 +61,7 @@ expect "$admin select coalesce(($call)->>'estado','null')" null
 # Existing central alternative may be titular; never delete or pause its turn.
 q "update $S.wai_v2_relevo_turnos set equipo_id='$ce',instancia='$ci',generacion='$(id 94)' where sucursal_id='$loc'" >/dev/null
 expect "set waiqa.actor='$other';select coalesce(($call)->>'estado','null')" null
+expect "$admin select coalesce(($S.wai_v2_migracion_pc_congelar('$loc','$pc','$linea','$i2','$mig','$oldHash','$newHash','$proofHash',true))->>'estado','null')" null
 # Old reservation owns shared gateway lock. Freeze waits for it, sees quota spent.
 ( { printf 'begin;\nselect %s;\nselect '"'"'LOCKED'"'"';\nselect pg_sleep(2);\ncommit;\n' "$reserve"; } | stdbuf -oL "${p[@]}" >"$tmp/first" ) &
 pid=$!;ready=false
@@ -96,9 +97,24 @@ expect "select estado from $S.wai_v2_migracion_pc where migracion='$mig'" baseli
 expect "select $S.wai_v2_gateway_comercial_reservar(null,'$loc','$pc','$fresh',true)" f
 # Even accidental legacy reauthorization does not bypass the migration fence.
 q "update $S.wai_v2_relevo_equipos set autorizado=true,token_hash='$oldHash' where equipo_id='$pc'" >/dev/null
+q "update $S.wai_v2_migracion_control set habilitada=false where id" >/dev/null
 expect "select $reserve" f
 expect "select coalesce(public.gestlok_chat_wai_v2_gateway_equipo(jsonb_build_array(jsonb_build_object('sucursal','$loc','linea','$linea','equipo','$pc','instancia','$pi','token','$old','accion','solicitar')))::text,'null')" null
 expect "select coalesce(public.gestlok_chat_wai_v2_gateway_operacion('$loc','$linea','$pc','$pi','$(id 93)','$old','tomar','{}'::jsonb)::text,'null')" null
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$pc'" 1
 for role in anon authenticated service_role;do expect "select has_function_privilege('$role','$S.wai_v2_migracion_pc_confirmar(uuid,uuid,uuid,text,text,text)','execute')" f;expect "select has_table_privilege('$role','$S.wai_v2_migracion_pc','select')" f;done
 echo 'QA PC fence: old reservation drained, exact PC fenced, alternative central/other PC unchanged, baseline one-time; no machine active'
+# Inverse order: freeze first, concurrent old reserve blocks then denies.
+q "update $S.wai_v2_migracion_control set habilitada=true where id" >/dev/null
+secondOldHash=$(hash "$otherToken");secondNew=$(printf '%064d' 7);secondNewHash=$(hash "$secondNew")
+call2="$S.wai_v2_migracion_pc_congelar('$loc2','$pc2','$l2','$i2','$(id 101)','$secondOldHash','$secondNewHash','$proofHash',true)"
+rm -f "$tmp/first" "$tmp/second"
+( { printf 'begin;\n%s\nselect (%s)->>\x27estado\x27;\nselect \x27LOCKED\x27;\nselect pg_sleep(2);\ncommit;\n' "$admin" "$call2"; } | stdbuf -oL "${p[@]}" >"$tmp/first" ) &
+pid=$!;ready=false
+for _ in $(seq 1 50);do if grep -qx LOCKED "$tmp/first";then ready=true;break;fi;if ! kill -0 "$pid" 2>/dev/null;then break;fi;sleep .1;done
+[[ "$ready" == true ]] || { wait "$pid" || true;exit 1; }
+q "set lock_timeout='10s';select $S.wai_v2_gateway_comercial_reservar(null,'$loc2','$pc2','$otherToken',true)" >"$tmp/second" & contender=$!
+wait "$pid";wait "$contender"
+grep -qx congelado "$tmp/first";grep -qx f "$tmp/second"
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$pc2'" 1
+echo 'QA freeze first: concurrent old reservation rejected without quota charge'
