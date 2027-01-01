@@ -97,8 +97,8 @@ expect "select $S.wai_v2_gateway_comercial_reservar(null,'$loc','$pc','$fresh',t
 # Even accidental legacy reauthorization does not bypass the migration fence.
 q "update $S.wai_v2_relevo_equipos set autorizado=true,token_hash='$oldHash' where equipo_id='$pc'" >/dev/null
 expect "select $reserve" f
-expect "select coalesce($S.wai_v2_gateway_equipo(jsonb_build_array(jsonb_build_object('sucursal','$loc','linea','$linea','equipo','$pc','instancia','$pi','token','$old','accion','solicitar')))::text,'null')" null
-expect "select coalesce($S.wai_v2_gateway_operacion('$loc','$linea','$pc','$pi','$(id 93)','$old','tomar','{}'::jsonb)::text,'null')" null
+expect "select coalesce(public.gestlok_chat_wai_v2_gateway_equipo(jsonb_build_array(jsonb_build_object('sucursal','$loc','linea','$linea','equipo','$pc','instancia','$pi','token','$old','accion','solicitar')))::text,'null')" null
+expect "select coalesce(public.gestlok_chat_wai_v2_gateway_operacion('$loc','$linea','$pc','$pi','$(id 93)','$old','tomar','{}'::jsonb)::text,'null')" null
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$pc'" 1
 for role in anon authenticated service_role;do expect "select has_function_privilege('$role','$S.wai_v2_migracion_pc_confirmar(uuid,uuid,uuid,text,text,text)','execute')" f;expect "select has_table_privilege('$role','$S.wai_v2_migracion_pc','select')" f;done
 echo 'QA PC fence: old reservation drained, exact PC fenced, alternative central/other PC unchanged, baseline one-time; no machine active'
