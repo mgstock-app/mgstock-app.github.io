@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Isolated CI only. Strictly refuses any DB other than the disposable localhost
+# service initialized by the workflow; never reads project config or credentials.
+set -euo pipefail
+[[ "${PGHOST:-}" == 127.0.0.1 && "${PGPORT:-}" == 5432 && "${PGUSER:-}" == waiqa && "${PGDATABASE:-}" == waiqa_migracion ]] || { echo 'Se requiere PostgreSQL QA descartable local'; exit 2; }
+p=(psql -X -qAt -v ON_ERROR_STOP=1)
+[[ "$("${p[@]}" -c 'select current_database() || chr(58) || current_user')" == waiqa_migracion:waiqa ]] || exit 2
+S=gestlok_chat_private
+cd "$(dirname "$0")"
+tmp=$(mktemp -d);trap 'rm -rf -- "$tmp"' EXIT
+"${p[@]}" <<SQL
+create schema $S;
+create role anon;create role authenticated;create role service_role;
+create schema auth;
+create function auth.uid() returns uuid language sql as \$\$select nullif(current_setting('waiqa.actor',true),'')::uuid\$\$;
+create function $S.wai_v2_admin_ok() returns boolean language sql as \$\$select auth.uid()='00000000-0000-4000-8000-000000000777'::uuid\$\$;
+create function $S.wai_v2_business_recibir(uuid,uuid,uuid,uuid,uuid,text,text,text,text,timestamptz) returns jsonb language sql as \$\$select '{}'::jsonb\$\$;
+create function $S.wai_v2_business_operacion(uuid,uuid,uuid,uuid,uuid,text,text,jsonb) returns jsonb language sql as \$\$select '{}'::jsonb\$\$;
+create table $S.wai_piloto_entorno(id boolean primary key,habilitado boolean);insert into $S.wai_piloto_entorno values(true,false);
+create table $S.wai_piloto_consumo(id boolean primary key,habilitado boolean);insert into $S.wai_piloto_consumo values(true,false);
+create table $S.wai_respaldo_control(id boolean primary key,habilitado boolean);insert into $S.wai_respaldo_control values(true,false);
+create table $S.wai_piloto_ambito_v2(id boolean primary key,hasta timestamptz);insert into $S.wai_piloto_ambito_v2 values(true,null);
+create table $S.sucursales(id uuid primary key,tenant_id uuid not null,local_id uuid not null,activa boolean not null);
+create table $S.whatsapp_premium_habilitaciones(id uuid primary key,tenant_id uuid not null,local_id uuid not null,habilitada boolean not null,numero text not null);
+SQL
+for f in wai-v2-relevo-contract.sql wai-v2-comercial-contract.sql wai-v2-device-lifecycle-contract.sql wai-v2-central-registry-contract.sql wai-v2-gateway-commercial.sql; do "${p[@]}" -f "$f"; done
+"${p[@]}" -c "create table $S.wai_v2_comercial_pc(sucursal_id uuid primary key,equipo_id uuid not null,instancia uuid not null)"
+"${p[@]}" -f wai-v2-continuidad-budget-contract.sql
+"${p[@]}" -f wai-v2-continuidad-contract.sql
+"${p[@]}" -c "update $S.wai_v2_continuidad_control set habilitada=true where id"
+"${p[@]}" -f wai-v2-continuidad-gateway-contract.sql
+"${p[@]}" -f wai-v2-migracion-pc-contract.sql
+id(){ printf '00000000-0000-4000-8000-%012d' "$1"; }
+central=$(id 90);loc=$(id 10);linea=$(id 11);ce=$(id 12);ci=$(id 13);pc=$(id 14);pi=$(id 15);loc2=$(id 20);l2=$(id 21);pc2=$(id 24);i2=$(id 25);actor=$(id 777);other=$(id 778);tenant=$(id 501);mig=$(id 91);nonce=$(id 92)
+ct=$(printf '%064d' 1);old=$(printf '%064d' 2);fresh=$(printf '%064d' 3);proof=$(printf '%064d' 4);otherToken=$(printf '%064d' 5);ledger=$(printf '%064d' 6)
+hash(){ q "select encode(sha256(convert_to('$1','UTF8')),'hex')"; }
+q(){ "${p[@]}" -c "$1"; }
+expect(){ local got;got=$(q "$1");[[ "$got" == "$2" ]] || { echo "QA assertion expected $2 got $got" >&2;exit 1; }; }
+oldHash=$(hash "$old");newHash=$(hash "$fresh");proofHash=$(hash "$proof")
+"${p[@]}" <<SQL
+insert into $S.wai_v2_centrales values('$central',encode(sha256(convert_to('$ct','UTF8')),'hex'),true,0);
+insert into $S.sucursales values('$loc','$tenant','$loc',true),('$loc2','$tenant','$loc2',true);
+insert into $S.whatsapp_premium_habilitaciones values('$linea','$tenant','$loc',true,'12025550100'),('$l2','$tenant','$loc2',true,'12025550101');
+insert into $S.wai_v2_relevo_lineas values('$loc','$linea',true),('$loc2','$l2',true);
+insert into $S.wai_v2_relevo_equipos values('$loc','$ce','central',encode(sha256(convert_to('$ct','UTF8')),'hex'),true,true),('$loc','$pc','pc','$oldHash',true,true),('$loc2','$pc2','pc',encode(sha256(convert_to('$otherToken','UTF8')),'hex'),true,true);
+select $S.wai_v2_comercial_config_global(true,clock_timestamp()+interval '10 minutes');
+select $S.wai_v2_comercial_config_local('$loc','$linea','12025550100',true,(select hasta from $S.wai_v2_comercial_global where id));
+select $S.wai_v2_comercial_config_local('$loc2','$l2','12025550101',true,(select hasta from $S.wai_v2_comercial_global where id));
+insert into $S.wai_v2_comercial_central_locales values('$central','$loc','$ce','$ci','$linea',true);
+insert into $S.wai_v2_comercial_pc values('$loc','$pc','$pi'),('$loc2','$pc2','$i2');
+update $S.wai_v2_gateway_comercial_control set habilitado=true,limite_dia=3,limite_min=3;
+insert into $S.wai_v2_relevo_turnos values('$loc','$pc','$pi','$(id 93)',clock_timestamp()+interval '45 seconds');
+SQL
+call="$S.wai_v2_migracion_pc_congelar('$loc','$pc','$linea','$pi','$mig','$oldHash','$newHash','$proofHash',true)"
+admin="set waiqa.actor='$actor';"
+reserve="$S.wai_v2_gateway_comercial_reservar(null,'$loc','$pc','$old',true)"
+expect "$admin select coalesce(($call)->>'estado','null')" null
+expect "select autorizado from $S.wai_v2_relevo_equipos where equipo_id='$pc'" t
+q "update $S.wai_v2_migracion_control set habilitada=true where id" >/dev/null
+expect "$admin select coalesce(($call)->>'estado','null')" null
+# Existing central alternative may be titular; never delete or pause its turn.
+q "update $S.wai_v2_relevo_turnos set equipo_id='$ce',instancia='$ci',generacion='$(id 94)' where sucursal_id='$loc'" >/dev/null
+expect "set waiqa.actor='$other';select coalesce(($call)->>'estado','null')" null
+# Old reservation owns shared gateway lock. Freeze waits for it, sees quota spent.
+( { printf 'begin;\nselect %s;\nselect '"'"'LOCKED'"'"';\nselect pg_sleep(2);\ncommit;\n' "$reserve"; } | stdbuf -oL "${p[@]}" >"$tmp/first" ) &
+pid=$!;ready=false
+for _ in $(seq 1 50);do if grep -qx LOCKED "$tmp/first";then ready=true;break;fi;if ! kill -0 "$pid" 2>/dev/null;then break;fi;sleep .1;done
+[[ "$ready" == true ]] || { wait "$pid" || true;exit 1; }
+q "set lock_timeout='10s';$admin select ($call)->>'estado'" >"$tmp/second" & contender=$!
+wait "$pid";wait "$contender"
+grep -qx t "$tmp/first";grep -qx congelado "$tmp/second"
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$pc'" 1
+expect "select $reserve" f
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$loc2','$pc2','$otherToken',true)" t
+expect "select $S.wai_v2_gateway_comercial_reservar('$central',null,null,'$ct',true)" t
+expect "select equipo_id from $S.wai_v2_relevo_turnos where sucursal_id='$loc'" "$ce"
+expect "select activo from $S.wai_v2_comercial_locales where sucursal_id='$loc'" t
+epoch=$(q "select epoca from $S.wai_v2_migracion_pc where migracion='$mig'")
+expect "$admin select ($call)->>'epoca'" "$epoch"
+baseline="$S.wai_v2_migracion_pc_baseline('$mig','$epoch','$nonce','$proofHash')"
+expect "$admin select coalesce(($baseline)->>'nonce','null')" null
+# Simulate next UTC-day migration, preserving prior row / counter.
+q "update $S.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='equipo' and identidad='$pc'" >/dev/null
+first=$(q "$admin select $baseline")
+second=$(q "$admin select $baseline")
+[[ "$first" == "$second" && "$first" == *"$nonce"* ]] || { echo 'baseline retry mismatch';exit 1; }
+expect "$admin select coalesce(($S.wai_v2_migracion_pc_baseline('$mig','$epoch','$(id 100)','$proofHash'))->>'nonce','null')" null
+confirm="$S.wai_v2_migracion_pc_confirmar('$mig','$epoch','$nonce','$fresh','$proof','$ledger')"
+expect "select $S.wai_v2_migracion_pc_confirmar('$mig','$epoch','$nonce','$old','$proof','$ledger')" f
+expect "select $confirm" t
+expect "select $confirm" t
+expect "select $S.wai_v2_migracion_pc_confirmar('$mig','$epoch','$nonce','$fresh','$proof','$oldHash')" f
+expect "$admin select coalesce(($baseline)->>'nonce','null')" null
+expect "select autorizado from $S.wai_v2_relevo_equipos where equipo_id='$pc'" f
+expect "select estado from $S.wai_v2_migracion_pc where migracion='$mig'" baseline_confirmado
+expect "select $S.wai_v2_gateway_comercial_reservar(null,'$loc','$pc','$fresh',true)" f
+# Even accidental legacy reauthorization does not bypass the migration fence.
+q "update $S.wai_v2_relevo_equipos set autorizado=true,token_hash='$oldHash' where equipo_id='$pc'" >/dev/null
+expect "select $reserve" f
+expect "select coalesce($S.wai_v2_gateway_equipo(jsonb_build_array(jsonb_build_object('sucursal','$loc','linea','$linea','equipo','$pc','instancia','$pi','token','$old','accion','solicitar')))::text,'null')" null
+expect "select coalesce($S.wai_v2_gateway_operacion('$loc','$linea','$pc','$pi','$(id 93)','$old','tomar','{}'::jsonb)::text,'null')" null
+expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$pc'" 1
+for role in anon authenticated service_role;do expect "select has_function_privilege('$role','$S.wai_v2_migracion_pc_confirmar(uuid,uuid,uuid,text,text,text)','execute')" f;expect "select has_table_privilege('$role','$S.wai_v2_migracion_pc','select')" f;done
+echo 'QA PC fence: old reservation drained, exact PC fenced, alternative central/other PC unchanged, baseline one-time; no machine active'

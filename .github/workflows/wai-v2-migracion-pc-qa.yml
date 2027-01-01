@@ -1,0 +1,45 @@
+name: WAI migración individual PC - PostgreSQL aislado (sin producción)
+on:
+  pull_request:
+    paths:
+      - 'tools/wai-connector/wai-v2-migracion-pc-contract.sql'
+      - 'tools/wai-connector/wai-v2-migracion-pc-concurrency.sh'
+      - 'tools/wai-connector/v2-migracion-ticket*.mjs'
+      - '.github/workflows/wai-v2-migracion-pc-qa.yml'
+permissions:
+  contents: read
+jobs:
+  fence-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: waiqa
+          POSTGRES_PASSWORD: waiqa_fixture_only
+          POSTGRES_DB: waiqa_migracion
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waiqa -d waiqa_migracion"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: waiqa
+      PGDATABASE: waiqa_migracion
+      PGPASSWORD: waiqa_fixture_only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cliente PostgreSQL aislado
+        run: command -v psql || (sudo apt-get update -qq && sudo apt-get install -y postgresql-client)
+      - name: Fence PC, presupuesto y baseline
+        run: bash tools/wai-connector/wai-v2-migracion-pc-concurrency.sh
+      - name: Contrato ticket v2 no integrado
+        run: node --test tools/wai-connector/v2-migracion-ticket.test.mjs
