@@ -44,14 +44,28 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
   if(stored.version!==1||stored.tokenHash!==digest(p.token)||!HASH.test(stored.proof||''))throw Error('Prueba privada inválida');
   const {token,...scope}=p;return {...scope,prueba_hash:digest(stored.proof)};
  }
+ async function importBaseline(raw){
+  check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath),t=now();
+  if(c.role!==role||!p||!HASH.test(p.token||'')||stored.version!==1||stored.tokenHash!==digest(p.token)||!HASH.test(stored.proof||'')||c.deadline<=t||stored.budgetInitialized===true||c.continuidad!=null)throw Error('Presupuesto inicial no autorizado');
+  const x={v:raw?.v,kind:raw?.kind,...(p.kind==='central'?{central:raw?.central}:{sucursal:raw?.sucursal,equipo:raw?.equipo}),tokenHash:raw?.tokenHash,proofHash:raw?.proofHash,day:raw?.day,issued:raw?.issued};
+  const day=typeof x.day==='string'?Date.parse(x.day+'T00:00:00Z'):NaN;
+  if(!raw||Object.keys(raw).length!==Object.keys(x).length+1||x.v!==1||x.kind!==p.kind||p.kind==='central'&&x.central!==p.central||p.kind==='equipo'&&(x.sucursal!==p.sucursal||x.equipo!==p.equipo)||x.tokenHash!==digest(p.token)||x.proofHash!==digest(stored.proof)||!Number.isSafeInteger(x.issued)||x.issued>t+2000||t-x.issued>300000||!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==x.day||day>x.issued||x.issued-day>=86400000||t-day>=86400000||!(/^[A-Za-z0-9_-]{86}$/.test(raw.firma||'')))throw Error('Presupuesto inicial inválido');
+  if(!verify(null,Buffer.from('WAI_V2_CONTINUIDAD_BASELINE\0'+JSON.stringify(x)),key,Buffer.from(raw.firma,'base64url')))throw Error('Firma de presupuesto inválida');
+  // Existing budget is never replaced, even with another valid baseline.
+  try{await lstat(budgetPath);throw Error('Presupuesto ya existe');}catch(e){if(e.code!=='ENOENT')throw e;}
+  // Write marker FIRST; if installation dies before budget commit, recovery
+  // fails closed rather than resetting. An administrator must investigate.
+  await atomic(proofPath,{...stored,budgetInitialized:true});
+  await atomic(budgetPath,initialDailyBudget(x.day));return true;
+ }
  async function importPermit(raw){
   check();const c=await privateRead(authPath),p=principal(c),stored=await privateRead(proofPath),t=now();if(c.role!==role||!p||!HASH.test(p.token||'')||stored.version!==1||stored.tokenHash!==digest(p.token)||!HASH.test(stored.proof||'')||c.deadline<=t)throw Error('Permiso no autorizado');
   const x={v:raw?.v,kind:raw?.kind,...(p.kind==='central'?{central:raw?.central}:{sucursal:raw?.sucursal,equipo:raw?.equipo}),permiso:raw?.permiso,epoca:raw?.epoca,tokenHash:raw?.tokenHash,proofHash:raw?.proofHash,credential:raw?.credential,expires:raw?.expires,issued:raw?.issued};
   if(!raw||Object.keys(raw).length!==Object.keys(x).length+1||x.v!==1||x.kind!==p.kind||p.kind==='central'&&x.central!==p.central||p.kind==='equipo'&&(x.sucursal!==p.sucursal||x.equipo!==p.equipo)||!UUID.test(x.permiso||'')||!UUID.test(x.epoca||'')||x.tokenHash!==digest(p.token)||x.proofHash!==digest(stored.proof)||typeof x.credential!=='string'||x.credential.length>1400||!Number.isSafeInteger(x.expires)||!Number.isSafeInteger(x.issued)||x.issued>t+2000||x.expires<=t||x.expires-x.issued>30*86400000||!(/^[A-Za-z0-9_-]{86}$/.test(raw.firma||'')))throw Error('Permiso no autorizado');
   if(!verify(null,Buffer.from('WAI_V2_CONTINUIDAD_PERMISO\0'+JSON.stringify(x)),key,Buffer.from(raw.firma,'base64url')))throw Error('Firma de continuidad inválida');
   // The ordinary authorization and its current deadline stay exactly intact.
-  try{validateDailyBudget(await privateRead(budgetPath));}catch(e){if(e.code!=='ENOENT'||stored.budgetInitialized===true||c.continuidad!=null)throw Error('Presupuesto previo no recuperable');await atomic(budgetPath,initialDailyBudget(new Date(x.issued).toISOString().slice(0,10)));}
-  if(stored.budgetInitialized!==true)await atomic(proofPath,{...stored,budgetInitialized:true});
+  if(stored.budgetInitialized!==true)throw Error('Presupuesto inicial firmado necesario');
+  validateDailyBudget(await privateRead(budgetPath));
   await atomic(authPath,{...c,continuidad:{credential:x.credential,proof:stored.proof,until:x.expires}});
   return {permiso:x.permiso,expires:x.expires};
  }
@@ -66,5 +80,5 @@ export async function openContinuityState({root,role,publicKey,now=Date.now,lock
  async function close(){if(closed)return;closed=true;await release();}
  async function loadBudget(){check();return validateDailyBudget(await privateRead(budgetPath));}
  async function saveBudget(next){check();await atomic(budgetPath,validateDailyBudget(next));return true;}
- return {prepare,importPermit,persist,loadBudget,saveBudget,close};
+ return {prepare,importBaseline,importPermit,persist,loadBudget,saveBudget,close};
 }

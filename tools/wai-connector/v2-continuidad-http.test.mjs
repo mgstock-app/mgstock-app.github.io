@@ -82,3 +82,7 @@ test('signed UTC day rollover uses existing control only, carries unconfirmed us
  // A forged date cannot reset the ledger even though one existing call was charged.
  x.advance(3600001);mono+=3600001;tamper=true;const realDay=dailyBudget.day();assert.equal(await client.control([]),null);assert.equal(dailyBudget.day(),realDay);assert.equal(dailyBudget.stats().calls,4);assert.equal(x.calls.length,5);
 });
+test('rejected renewal is backed off five minutes with no new control calls',()=>{
+ const x=fixture(true);let mono=0,n=0;const session=createContinuitySession({kind:'central',scope:x.scope,token,ticket:x.ticket,deadline:x.now+600000,credential:x.credential,proof,until:x.now+2*86400000,publicKey:x.publicKey,wall:x.clock,mono:()=>mono,persist:async()=>true,nonceFactory:()=>id(++n)});
+ assert(session.request());session.cancel();x.advance(30000);mono+=30000;assert.equal(session.request(),null);x.advance(270000);mono+=270000;assert(session.request());assert.equal(x.calls.length,0);
+});

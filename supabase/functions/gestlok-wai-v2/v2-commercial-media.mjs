@@ -64,5 +64,6 @@ export function createCommercialMediaBudget({maxBytes=10*1024*1024,cacheBytes=2*
   const p=fetchImage(m,signal).then(data=>{if(data)remember(k,data);return data;}).finally(()=>inFlight.delete(k));inFlight.set(k,p);
   const data=await p;return data&&!signal?.aborted?Buffer.from(data):null;
  }
- return{download,stats:()=>({bytes,maxBytes,cachedBytes:cached,cacheHits:hits})};
+ async function drain(){while(inFlight.size)await Promise.allSettled([...inFlight.values()]);}
+ return{download,drain,stats:()=>({bytes,maxBytes,cachedBytes:cached,cacheHits:hits})};
 }

@@ -9,12 +9,12 @@ export function createContinuitySession({kind,scope,token,ticket,deadline,creden
  const exact=scopeFor(kind,scope),start=wall(),key=publicKey?.type==='public'?publicKey:createPublicKey(publicKey);
  if(!exact||!HEX.test(token||'')||!validTicket(ticket)||!Number.isSafeInteger(deadline)||deadline<=start||deadline-start>DAY||typeof credential!=='string'||credential.length>1400||!HEX.test(proof||'')||!Number.isSafeInteger(until)||until<=start||until-start>30*DAY||key.asymmetricKeyType!=='ed25519'||typeof persist!=='function')throw Error('Continuidad no autorizada');
  if(dailyBudget!==null&&!['day','checkpoint','rolloverVerifiedDay'].every(k=>typeof dailyBudget?.[k]==='function'))throw Error('Presupuesto no autorizado');
- let expires=deadline,endMono=mono()+deadline-start,currentTicket=ticket,pending=null,lastCalendarAttempt=-Infinity;
+ let expires=deadline,endMono=mono()+deadline-start,currentTicket=ticket,pending=null,lastCalendarAttempt=-Infinity,lastRenewAttempt=-Infinity;
  const within=()=>wall()<expires&&mono()<endMono;
  function request(){
-  const near=expires-wall()<=30*60000&&until>expires,calendarDue=dailyBudget&&mono()-lastCalendarAttempt>=15*60000;
+  const near=expires-wall()<=30*60000&&until>expires&&mono()-lastRenewAttempt>=5*60000,calendarDue=dailyBudget&&mono()-lastCalendarAttempt>=15*60000;
   if(pending||!within()||!near&&!calendarDue)return null;
-  const nonce=nonceFactory();if(!UUID.test(nonce||''))return null;pending={nonce,started:mono(),oldExpires:expires,checkpoint:dailyBudget?.checkpoint()};if(dailyBudget)lastCalendarAttempt=mono();
+  const nonce=nonceFactory();if(!UUID.test(nonce||''))return null;pending={nonce,started:mono(),oldExpires:expires,checkpoint:dailyBudget?.checkpoint()};if(dailyBudget)lastCalendarAttempt=mono();if(near)lastRenewAttempt=mono();
   return {credencial:credential,prueba:proof,nonce};
  }
  function cancel(){pending=null;}

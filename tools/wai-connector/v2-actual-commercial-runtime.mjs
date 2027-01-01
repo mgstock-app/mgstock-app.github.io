@@ -208,7 +208,7 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
  const endMono=mono()+deadline-wall();
  let halted=false,supervisor;
  if(authorizationWindow!==null&&(typeof authorizationWindow.within!=='function'||typeof authorizationWindow.deadline!=='function'||authorizationWindow.deadline()!==deadline||!authorizationWindow.within()))throw Error('Ventana de autorización inválida');
- if(dailyBudget!==null&&(!authorizationWindow||typeof dailyBudget.canRequest!=='function'||typeof dailyBudget.stats!=='function'||dailyBudget.stats().maxCalls>maxCalls))throw Error('Presupuesto diario inválido');
+ if(dailyBudget!==null&&(typeof dailyBudget.canRequest!=='function'||typeof dailyBudget.stats!=='function'||dailyBudget.stats().maxCalls>maxCalls))throw Error('Presupuesto diario inválido');
  const within=()=>!halted&&(authorizationWindow?authorizationWindow.within():wall()<deadline&&mono()<endMono);
  async function call(kind,invoke,externalSignal){
   if(!within()||(dailyBudget?!dailyBudget.canRequest():counts.calls>=maxCalls)){
@@ -365,9 +365,12 @@ export function createActualCommercialRuntime({enabled=false,authorized=false,ro
   centralDriver=setIntervalFn(()=>{if(!supervisor.watchdog()){clearIntervalFn(centralDriver);centralDriver=null;return;}void tick();},1000);
   void tick();return true;
  }
- async function stop(){
+ let stopping=null;
+ function stop(){
+  if(stopping)return stopping;
   if(centralDriver!==null){clearIntervalFn(centralDriver);centralDriver=null;}
-  dynamicRegistry?.stop();try{return await supervisor.stop();}finally{authority.stop?.();}
+  dynamicRegistry?.stop();
+  stopping=(async()=>{try{await supervisor.stop();}finally{halted=true;authority.stop?.();await centralBusy?.catch(()=>{});await authority.drain?.();}})();return stopping;
  }
  return {start,tick,applyRegistry,stop,state:supervisor.state,stopped:supervisor.stopped,
   stats:()=>({...counts}),admit:(s,event)=>rooms.get(s)?.admit(event)??Promise.resolve(null),

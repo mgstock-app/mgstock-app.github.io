@@ -66,5 +66,5 @@ export async function createDailyBudget({load,save,maxCalls=limits.calls,maxByte
    return put(next);
   });
  }
- return Object.freeze({begin,settle,checkpoint,rolloverVerifiedDay,day:()=>current.day,canRequest:()=>!failed&&current.calls<maxCalls&&current.bytes<maxBytes,stats:()=>({...clone(current),maxCalls,maxBytes,maxMedia,failed})});
+ return Object.freeze({begin,settle,checkpoint,drain:()=>tail,rolloverVerifiedDay,day:()=>current.day,canRequest:()=>!failed&&current.calls<maxCalls&&current.bytes<maxBytes,stats:()=>({...clone(current),maxCalls,maxBytes,maxMedia,failed})});
 }

@@ -43,3 +43,32 @@ jobs:
         env:
           WAI_QA_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: bash tools/wai-connector/wai-v2-postgres-concurrency.sh
+  continuidad-postgres-concurrente:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: waiqa
+          POSTGRES_PASSWORD: waiqa_fixture_only
+          POSTGRES_DB: waiqa_continuidad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waiqa -d waiqa_continuidad"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: waiqa
+      PGDATABASE: waiqa_continuidad
+      PGPASSWORD: waiqa_fixture_only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cliente PostgreSQL aislado
+        run: command -v psql || (sudo apt-get update -qq && sudo apt-get install -y postgresql-client)
+      - name: Carreras pausa, revocación, renovación y replay
+        run: bash tools/wai-connector/wai-v2-continuidad-concurrency.sh

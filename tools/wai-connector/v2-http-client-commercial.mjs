@@ -12,19 +12,19 @@ export function createWaiHttpCommercialClient({base,role,central,centralToken,ce
  (role==='central'&&(!validId(central)||!TOKEN.test(centralToken||'')||typeof centralTicket!=='string'||!centralTicket))||
  !Number.isSafeInteger(maxCalls)||maxCalls<1||maxCalls>6000||!Number.isSafeInteger(maxResponse)||maxResponse<1||maxResponse>8*1024*1024)throw Error('Cliente comercial inválido');
  if(continuitySession!==null&&!['request','accept','cancel','ticket','within'].every(k=>typeof continuitySession?.[k]==='function'))throw Error('Continuidad inválida');
- if(dailyBudget!==null&&(!continuitySession||!['begin','settle','stats','canRequest'].every(k=>typeof dailyBudget?.[k]==='function')||dailyBudget.stats().maxCalls>maxCalls||dailyBudget.stats().maxBytes>maxResponse))throw Error('Presupuesto diario inválido');
- let stopped=false,calls=0,bytes=0;const issued=new Map();
+ if(dailyBudget!==null&&(!['begin','settle','stats','canRequest'].every(k=>typeof dailyBudget?.[k]==='function')||dailyBudget.stats().maxCalls>maxCalls||dailyBudget.stats().maxBytes>maxResponse))throw Error('Presupuesto diario inválido');
+ let stopped=false,calls=0,bytes=0;const issued=new Map(),active=new Set();
  const identity=s=>scoped.map(k=>s[k]).join('|');
  function scopeTicket(s){const original=issued.get(identity(s))??ticketFor?.(s);return role==='pc'&&original&&continuitySession?continuitySession.ticket():original;}
  function scopeToken(s){return issued.has(identity(s))&&role==='central'?deriveDeviceToken(centralToken,s):tokenFor?.(s);}
  function ingest(registry){if(role!=='central'||!Array.isArray(registry?.locales))return;const retained=new Set();for(const r of registry.locales){if(!scoped.every(k=>validId(r?.[k]))||r.revocada===true)continue;const key=identity(r);retained.add(key);if(typeof r.deviceTicket==='string'&&r.deviceTicket.length<=800)issued.set(key,r.deviceTicket);}for(const k of issued.keys())if(!retained.has(k))issued.delete(k);}
  
  function token(scope){const t=scopeToken(scope);if(!TOKEN.test(t||''))throw Error('Equipo no provisionado');return t;}
- async function post(path,secret,body,signal,ticket){
+ async function performPost(path,secret,body,signal,ticket){
   if(stopped||signal?.aborted||continuitySession&&!continuitySession.within()||typeof ticket!=='string'||!ticket||ticket.length>800)return null;
   if(dailyBudget?!dailyBudget.canRequest():calls>=maxCalls||bytes>=maxResponse){stopped=true;return null;}
   const payload=JSON.stringify(body);if(Buffer.byteLength(payload)>24000)return null;
-  let reservation=null,actual=null;if(dailyBudget){const available=dailyBudget.stats().maxBytes-dailyBudget.stats().bytes;reservation=await dailyBudget.begin('bytes',Math.min(65536,available));if(!reservation){stopped=true;return null;}if(signal?.aborted||continuitySession&&!continuitySession.within()){await dailyBudget.settle(reservation,0);return null;}}
+  let reservation=null,actual=null;if(dailyBudget){const available=dailyBudget.stats().maxBytes-dailyBudget.stats().bytes;reservation=await dailyBudget.begin('bytes',Math.min(65536,available));if(!reservation){stopped=true;return null;}if(stopped||signal?.aborted||continuitySession&&!continuitySession.within()){await dailyBudget.settle(reservation,0);return null;}}
   calls++;
   try{
    const res=await fetchFn(new URL(path.slice(1),origin),{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+secret,'x-wai-ticket':ticket},body:payload,signal});
@@ -37,6 +37,8 @@ export function createWaiHttpCommercialClient({base,role,central,centralToken,ce
    const parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));actual=n;return parsed;
   }catch{stopped=true;return null;}finally{if(reservation&&!await dailyBudget.settle(reservation,actual??reservation.amount)){stopped=true;return null;}}
  }
+ function post(...args){const promise=performPost(...args);active.add(promise);void promise.then(()=>active.delete(promise),()=>active.delete(promise));return promise;}
+ async function drain(){while(active.size)await Promise.allSettled([...active]);}
  async function control(requests,{signal,registryVersion=-1}={}){
   if(!Array.isArray(requests)||requests.length>30||(role==='pc'&&requests.length!==1)||
    requests.some(r=>!scoped.every(k=>validId(r?.[k]))))return null;
@@ -69,5 +71,5 @@ export function createWaiHttpCommercialClient({base,role,central,centralToken,ce
   let t;try{t=token(scope);}catch{return null;}
   return post('/parear',t,{scope:Object.fromEntries(scoped.map(k=>[k,scope[k]])),accion,orden,numero,sobre},signal,scopeTicket(scope));
  }
- return {control,operation,pair,scopeToken,scopeTicket,stop:()=>{stopped=true;},stats:()=>({calls,bytes,stopped,...(dailyBudget?{dailyBudget:dailyBudget.stats()}: {})})};
+ return {control,operation,pair,scopeToken,scopeTicket,stop:()=>{stopped=true;},drain,stats:()=>({calls,bytes,stopped,...(dailyBudget?{dailyBudget:dailyBudget.stats()}: {})})};
 }

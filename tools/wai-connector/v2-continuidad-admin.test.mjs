@@ -5,7 +5,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),hash=x=>create
 const now=1700000000000,key='a'.repeat(64),token='b'.repeat(64),proof='c'.repeat(64);
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 test('admin continuity is optional, requires exact explicit confirmation, and signs only SQL-confirmed scope',async()=>{
- const calls=[],body={accion:'emitir',central:id(1),locales:[id(2),id(3)],prueba_hash:hash(proof),dias:30,confirma:true};
+ const calls=[],body={accion:'emitir',solicitud:id(19),central:id(1),locales:[id(2),id(3)],prueba_hash:hash(proof),dias:30,confirma:true};
  const client={rpc:async(name,args)=>{calls.push({name,args});return {data:{kind:'central',central:id(1),permiso:id(4),epoca:id(5),hash:hash(token),proofHash:hash(proof),expires:now+30*86400000}}}};
  const params={enabled:true,client,body,ticketKey:key,privateKey,now:()=>now};
  assert.equal((await continuityAdmin({...params,enabled:false})).status,403);

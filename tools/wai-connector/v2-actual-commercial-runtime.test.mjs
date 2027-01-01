@@ -90,3 +90,8 @@ test('opt-in authorization window permits existing room past old deadline, witho
  m+=25000;w+=25000;assert(w>old);await runtime.tick();assert.equal(calls,3);assert.equal(opened,1);
  m+=25000;w+=25000;await runtime.tick();assert.equal(calls,3);assert.equal(runtime.stats().calls,3);await runtime.stop();assert.equal(closed,true);
 });
+test('concurrent stop waits the same central control and never releases before drain',async()=>{
+ const entered=deferred(),release=deferred();const w=1700000000000,central=id(100),registry=createActualCentralRegistry({central,enabled:true});
+ const runtime=createActualCommercialRuntime({enabled:true,authorized:true,role:'central',assignments:[],deadline:w+300000,mono:()=>0,wall:()=>w,timeoutMs:1000,dynamicRegistry:registry,registryViaControl:true,authReady:async()=>true,authority:{control:async()=>{entered.resolve();await release.promise;return {registro:{central,version:1,locales:[]},controles:new Map()};},operation:async()=>{throw Error('no work');}},openTransport:async()=>{throw Error('no transport');}});
+ const tick=runtime.tick();await entered.promise;const a=runtime.stop(),b=runtime.stop();assert.equal(a,b);let finished=false;a.then(()=>{finished=true;});await Promise.resolve();assert.equal(finished,false);release.resolve();await Promise.all([a,b,tick]);assert.equal(runtime.stopped(),true);
+});
