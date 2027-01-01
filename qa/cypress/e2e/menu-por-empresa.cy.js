@@ -198,6 +198,8 @@ describe('Menú por empresa · El Molino Café y Mi Gusto', () => {
 
   it('Devoluciones móvil: kilos, gramos, descuento 33%, OK individual y resumen mensual',()=>{
     cy.viewport(390,844);
+    // 1/1 UTC sigue siendo 31/12 en Buenos Aires. Simula este límite sin congelar timers.
+    cy.clock(Date.UTC(2027,0,1,1), ['Date']);
     login('dueno@example.com',true);
     cy.get('.gl-oh-top [data-owner-nav="menu"]',{timeout:15000}).click();
     cy.get('#pn [data-owner-nav="business"]').click();
@@ -234,7 +236,7 @@ describe('Menú por empresa · El Molino Café y Mi Gusto', () => {
     cy.get('#gl-molino-panel .gl-molino-item.is-confirmed').should('have.length',1);
     cy.get('#gl-molino-panel [data-mol-tab="historial"]').click();
     cy.get('#gl-molino-panel [data-mol-history-mode="mensual"]').click();
-    cy.get('#gl-molino-month').should('be.visible');
+    cy.get('#gl-molino-month').should('be.visible').and('have.value','2026-12');
     cy.get('#gl-molino-panel .gl-molino-month-totals').should('contain.text','26.130')
       .and('contain.text','12.870');
     cy.get('#gl-molino-panel [data-mol-month-final-total]').should('contain.text','26.130');

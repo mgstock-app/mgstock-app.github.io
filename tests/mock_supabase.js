@@ -5,6 +5,8 @@
   let session = null; const subs = [];
   const me = () => session && session.user.email;
   const acc = () => { const r = rows.find(x => x.col === 'equipo' && x.data.email === me()); return r ? r.data : null; };
+  // El Molino uses the Buenos Aires business day in production, not UTC.
+  const molinoDay = () => { const parts = new Intl.DateTimeFormat('en-GB', {timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()); const get = type => parts.find(x => x.type === type).value; return get('year')+'-'+get('month')+'-'+get('day'); };
   const total = a => a && ['creadora', 'dueno'].includes(a.rol);
   function canView(col, id, data){
     const a = acc(); if (!a) return col === 'solicitudes' && id === me();
@@ -594,7 +596,7 @@
             return {data:null,error:{code:'22023',message:'Pedido inválido'}};
           const request='mock-pedido-'+Date.now();
           lines.forEach((p,i)=>orders.unshift({
-            id:request+'-'+i,request_id:request,day:new Date().toISOString().slice(0,10),
+            id:request+'-'+i,request_id:request,day:molinoDay(),
             product:p.product,quantity:p.quantity,note:p.note||'',requested_at:new Date().toISOString(),
             seen_at:null,seen_by:null
           }));
@@ -648,7 +650,7 @@
             return {data:null,error:{message:'La unidad no coincide con el precio'}};
           const gross=Math.round(price.amount*(unit==='g'?qty/1000:qty)*100)/100;
           const discount=Math.round(gross*33)/100;
-          const entry={id:args?.p_id||'return-'+(returned.length+1),day:new Date().toISOString().slice(0,10),
+          const entry={id:args?.p_id||'return-'+(returned.length+1),day:molinoDay(),
             kind:'devolucion',product:price.product,quantity:qty,unit,note:args?.p_note||'',
             unit_price:price.amount,price_basis:price.price_basis,gross_total:gross,
             discount_rate:.33,discount_amount:discount,net_total:Math.round((gross-discount)*100)/100,
@@ -697,7 +699,7 @@
       if (fn === 'gestlok_molino_state' || fn === 'gestlok_molino_history'){
         if(window.__tenantOverride!=='6c8717ea-5f78-426b-9458-74a5dcac6e4e'||!a)return {data:null,error:{code:'42501',message:'Sin autorización'}};
         const scope=a.rol==='creadora'?'admin':a.rol==='dueno'?'dueno':(window.__molinoBranchOverride==='acassuso'?'acassuso':'san_isidro');
-        return {data:{scope,day:new Date().toISOString().slice(0,10),closed:false,prices:window.__molinoPrices||[],envios:window.__molinoEnvios||[],devoluciones:window.__molinoReturns||[],history:[]},error:null};
+        return {data:{scope,day:molinoDay(),closed:false,prices:window.__molinoPrices||[],envios:window.__molinoEnvios||[],devoluciones:window.__molinoReturns||[],history:[]},error:null};
       }
       if (fn === 'gestlok_creator_audit'){
         if(a?.rol!=='creadora')return {data:null,error:{code:'42501',message:'Sin permiso'}};
