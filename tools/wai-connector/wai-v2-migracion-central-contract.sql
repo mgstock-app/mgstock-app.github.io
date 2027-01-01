@@ -22,6 +22,49 @@ create table gestlok_chat_private.wai_v2_migracion_central_slot(
 alter table gestlok_chat_private.wai_v2_migracion_central enable row level security;
 alter table gestlok_chat_private.wai_v2_migracion_central_slot enable row level security;
 revoke all on gestlok_chat_private.wai_v2_migracion_central,gestlok_chat_private.wai_v2_migracion_central_slot from public,anon,authenticated,service_role;
+-- Symmetric hash reservations: pending, old and tombstones of PC, root
+-- and derived slots are never assigned to a new principal again.
+create or replace function gestlok_chat_private.wai_v2_migracion_hash_reservado(p_hash text)
+returns boolean language sql stable set search_path='' as $$
+ select exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where token_hash=p_hash)
+ or exists(select 1 from gestlok_chat_private.wai_v2_centrales where token_hash=p_hash)
+ or exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where p_hash in(token_anterior,token_nuevo,tumba))
+ or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central where p_hash in(token_anterior,token_nuevo,tumba))
+ or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central_slot where p_hash in(token_anterior,token_nuevo,tumba));
+$$;
+revoke all on function gestlok_chat_private.wai_v2_migracion_hash_reservado(text) from public,anon,authenticated,service_role;
+-- Unlike disabled historical slots, each previously authorized slot must still
+-- be exactly the current active store, canonical number and unique premium
+-- entitlement. Locks are held within the existing migration transaction.
+create or replace function gestlok_chat_private.wai_v2_migracion_central_slot_scope(p_sucursal uuid,p_linea uuid)
+returns boolean language plpgsql volatile set search_path='' as $$
+begin
+ perform 1 from gestlok_chat_private.wai_v2_comercial_locales b
+ join gestlok_chat_private.sucursales s on s.id=b.sucursal_id and s.activa
+ join gestlok_chat_private.whatsapp_premium_habilitaciones h on h.id=b.linea_id and h.tenant_id=s.tenant_id and h.local_id=s.local_id and h.habilitada
+ join gestlok_chat_private.wai_v2_relevo_lineas l on l.sucursal_id=b.sucursal_id and l.habilitacion_id=b.linea_id
+ where b.sucursal_id=p_sucursal and b.linea_id=p_linea
+ and regexp_replace(h.numero,'[^0-9]','','g')=b.numero_clave
+ and(select count(*) from gestlok_chat_private.whatsapp_premium_habilitaciones h2 where h2.tenant_id=s.tenant_id and h2.local_id=s.local_id and h2.habilitada)=1
+ for share of b,s,h,l;
+ return found;
+end$$;
+revoke all on function gestlok_chat_private.wai_v2_migracion_central_slot_scope(uuid,uuid) from public,anon,authenticated,service_role;
+-- Match existing retirement ordering (line -> equipment -> roster -> root).
+-- Root version is rechecked AFTER acquiring these locks; new assignment
+-- changes cannot be silently inherited by the frozen snapshot.
+create or replace function gestlok_chat_private.wai_v2_migracion_central_prelock(p_central uuid)
+returns boolean language plpgsql volatile set search_path='' as $$
+declare r record;
+begin
+ for r in select sucursal_id,equipo_id from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central order by sucursal_id loop
+  perform 1 from gestlok_chat_private.wai_v2_relevo_lineas where sucursal_id=r.sucursal_id for update;if not found then return false;end if;
+  perform 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=r.sucursal_id and equipo_id=r.equipo_id for update;if not found then return false;end if;
+  perform 1 from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central and sucursal_id=r.sucursal_id and equipo_id=r.equipo_id for update;if not found then return false;end if;
+ end loop;
+ return true;
+end$$;
+revoke all on function gestlok_chat_private.wai_v2_migracion_central_prelock(uuid) from public,anon,authenticated,service_role;
 -- Central-root and all historical derived principal fences, plus any slot
 -- later mistakenly added to this frozen root. No extra RPC, no cap changes.
 create or replace function gestlok_chat_private.wai_v2_gateway_comercial_reservar(p_central uuid,p_sucursal uuid,p_equipo uuid,p_token text,p_control boolean default false)
@@ -72,6 +115,7 @@ begin
  perform 1 from gestlok_chat_private.wai_v2_comercial_global where id for update;if not found then return null;end if;
  perform 1 from gestlok_chat_private.wai_v2_gateway_comercial_control where id for update;if not found then return null;end if;
  perform 1 from gestlok_chat_private.wai_v2_migracion_control where id and habilitada for share;if not found then return null;end if;
+ if not gestlok_chat_private.wai_v2_migracion_central_prelock(p_central) then return null;end if;
  select * into c from gestlok_chat_private.wai_v2_centrales where central_id=p_central for update;if not found then return null;end if;
  select * into previous from gestlok_chat_private.wai_v2_migracion_central where central=p_central for update;
  if found then
@@ -80,10 +124,8 @@ begin
   then return jsonb_build_object('migracion',p_migracion,'epoca',previous.epoca,'estado','congelado');end if;
   return null;
  end if;
- if not c.activa or c.version<>p_version or c.token_hash<>p_viejo or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central where migracion=p_migracion or token_nuevo=p_nuevo or token_anterior=p_nuevo)
- or exists(select 1 from gestlok_chat_private.wai_v2_centrales where token_hash=p_nuevo) or exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where token_hash=p_nuevo)
- or exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where token_nuevo=p_nuevo or token_anterior=p_nuevo)
- or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central_slot where token_nuevo=p_nuevo or token_anterior=p_nuevo)
+ if not c.activa or c.version<>p_version or c.token_hash<>p_viejo or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central where migracion=p_migracion)
+ or gestlok_chat_private.wai_v2_migracion_hash_reservado(p_nuevo)
  or exists(select 1 from gestlok_chat_private.wai_v2_continuidad_permiso where clase='central' and identidad=p_central and not revocado) then return null;end if;
  if (select count(*) from gestlok_chat_private.wai_v2_comercial_central_locales where central_id=p_central)<>jsonb_array_length(p_slots)
  or (select count(distinct z->>'sucursal') from jsonb_array_elements(p_slots) z)<>jsonb_array_length(p_slots) then return null;end if;
@@ -97,10 +139,8 @@ begin
   if r.tipo<>'central' or x is null or jsonb_typeof(x) is distinct from 'object'
   or x<>jsonb_build_object('sucursal',r.sucursal_id,'equipo',r.equipo_id,'linea',r.linea_id,'instancia',r.instancia,'hashAnterior',r.token_hash,'hashNuevo',x->'hashNuevo')
   or not(x?'hashNuevo') or (r.autorizado and (x->>'hashNuevo' is null or x->>'hashNuevo'!~'^[a-f0-9]{64}$' or x->>'hashNuevo'=any(seen)
-   or exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where token_hash=x->>'hashNuevo') or exists(select 1 from gestlok_chat_private.wai_v2_centrales where token_hash=x->>'hashNuevo')
-   or exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where token_nuevo=x->>'hashNuevo' or token_anterior=x->>'hashNuevo')
-   or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central where token_nuevo=x->>'hashNuevo' or token_anterior=x->>'hashNuevo')
-   or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central_slot where token_nuevo=x->>'hashNuevo' or token_anterior=x->>'hashNuevo')))
+   or gestlok_chat_private.wai_v2_migracion_hash_reservado(x->>'hashNuevo')
+   or not gestlok_chat_private.wai_v2_migracion_central_slot_scope(r.sucursal_id,r.linea_id)))
   or(not r.autorizado and x->'hashNuevo' is distinct from 'null'::jsonb)
   or exists(select 1 from gestlok_chat_private.wai_v2_migracion_central_slot where sucursal=r.sucursal_id and equipo=r.equipo_id)
   or exists(select 1 from gestlok_chat_private.wai_v2_relevo_turnos where sucursal_id=r.sucursal_id and equipo_id=r.equipo_id and vence_at>clock_timestamp())

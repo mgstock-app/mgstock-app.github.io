@@ -140,6 +140,17 @@ slots="jsonb_build_array(jsonb_build_object('sucursal','$s3','equipo','$e3','lin
 freeze="$S.wai_v2_migracion_central_congelar('$c3','$m3',$version,'$ro','$rn','$proofHash',$slots,true)"
 expect "$admin select coalesce(($S.wai_v2_migracion_central_congelar('$c3','$m3',$version,'$ro','$rn','$proofHash','[]'::jsonb,true))->>'estado','null')" null
 expect "$admin select coalesce(($S.wai_v2_migracion_central_congelar('$c3','$m3',$version+1,'$ro','$rn','$proofHash',$slots,true))->>'estado','null')" null
+# Cross-order reserved hashes: PC migrated first. Its pending secret is
+# not in live token tables; central root and derived proposals still reject it.
+expect "$admin select coalesce(($S.wai_v2_migracion_central_congelar('$c3','$m3',$version,'$ro','$newHash','$proofHash',$slots,true))->>'estado','null')" null
+expect "$admin select coalesce(($S.wai_v2_migracion_central_congelar('$c3','$m3',$version,'$ro','$rn','$proofHash',jsonb_set($slots,'{0,hashNuevo}',to_jsonb('$newHash'::text)),true))->>'estado','null')" null
+q "update $S.whatsapp_premium_habilitaciones set numero='12025559999' where id='$l3'" >/dev/null
+expect "$admin select coalesce(($freeze)->>'estado','null')" null
+q "update $S.whatsapp_premium_habilitaciones set numero='12025550103' where id='$l3';insert into $S.whatsapp_premium_habilitaciones values('$(id 199)','$tenant','$s3',true,'12025550103')" >/dev/null
+expect "$admin select coalesce(($freeze)->>'estado','null')" null
+q "delete from $S.whatsapp_premium_habilitaciones where id='$(id 199)';update $S.sucursales set activa=false where id='$s3'" >/dev/null
+expect "$admin select coalesce(($freeze)->>'estado','null')" null
+q "update $S.sucursales set activa=true where id='$s3'" >/dev/null
 expect "select $S.wai_v2_gateway_comercial_reservar('$c3',null,null,'$rootOld',true)" t
 expect "select $S.wai_v2_gateway_comercial_reservar(null,'$s3','$e3','$derivOld',true)" t
 beforeDisabled=$(q "select to_jsonb(e)::text||to_jsonb(l)::text from $S.wai_v2_relevo_equipos e join $S.wai_v2_comercial_central_locales l on l.equipo_id=e.equipo_id where e.equipo_id='$e4'")
@@ -166,6 +177,13 @@ q "update $S.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-in
 expect "$admin select coalesce(($bc)->>'nonce','null')" null
 q "update $S.wai_v2_gateway_comercial_presupuesto set dia=dia-1,minuto=minuto-interval '1 day' where clase='equipo' and identidad='$e3'" >/dev/null
 expect "$admin select coalesce(($S.wai_v2_migracion_central_baseline_emitir('$m3','$(id 999)','$nonce3','$proofHash'))->>'nonce','null')" null
+# A PC-issued baseline nonce cannot also be issued for central.
+expect "$admin select coalesce(($S.wai_v2_migracion_central_baseline_emitir('$m3','$epoch3','$nonce','$proofHash'))->>'nonce','null')" null
+q "update $S.whatsapp_premium_habilitaciones set numero='12025559999' where id='$l3'" >/dev/null
+expect "$admin select coalesce(($bc)->>'nonce','null')" null
+q "update $S.whatsapp_premium_habilitaciones set numero='12025550103' where id='$l3';insert into $S.whatsapp_premium_habilitaciones values('$(id 199)','$tenant','$s3',true,'12025550103')" >/dev/null
+expect "$admin select coalesce(($bc)->>'nonce','null')" null
+q "delete from $S.whatsapp_premium_habilitaciones where id='$(id 199)'" >/dev/null
 first=$(q "$admin select $bc")
 second=$(q "$admin select $bc")
 [[ "$first" == "$second" && "$first" == *"$nonce3"* ]] || { echo 'central baseline mismatch';exit 1; }
@@ -180,6 +198,24 @@ expect "$admin select coalesce(($bc)->>'nonce','null')" null
 q "update $S.wai_v2_relevo_equipos set token_hash='$off' where equipo_id='$e4'" >/dev/null
 expect "$admin select ($bc)->>'nonce'" "$nonce3"
 echo 'QA central baseline: root+derived prior-day only, alternative PC usage unchanged, exact nonce and slot integrity'
+# Central migration reserved root and derived hashes first; independent PC
+# cannot adopt either pending secret, nor reuse its central baseline nonce.
+s5=$(id 50);l5=$(id 51);p5=$(id 54);i5=$(id 55);m5=$(id 196);pc5Old=$(printf '%064d' 16);pc5New=$(printf '%064d' 17);o5=$(hash "$pc5Old");n5=$(hash "$pc5New")
+"${p[@]}" <<SQL
+insert into $S.sucursales values('$s5','$tenant','$s5',true);
+insert into $S.whatsapp_premium_habilitaciones values('$l5','$tenant','$s5',true,'12025550105');
+insert into $S.wai_v2_relevo_lineas values('$s5','$l5',true);
+insert into $S.wai_v2_relevo_equipos values('$s5','$p5','pc','$o5',true,true);
+select $S.wai_v2_comercial_config_local('$s5','$l5','12025550105',true,(select hasta from $S.wai_v2_comercial_global where id));
+insert into $S.wai_v2_comercial_pc values('$s5','$p5','$i5');
+SQL
+expect "$admin select coalesce(($S.wai_v2_migracion_pc_congelar('$s5','$p5','$l5','$i5','$m5','$o5','$rn','$proofHash',true))->>'estado','null')" null
+expect "$admin select coalesce(($S.wai_v2_migracion_pc_congelar('$s5','$p5','$l5','$i5','$m5','$o5','$dn','$proofHash',true))->>'estado','null')" null
+expect "$admin select ($S.wai_v2_migracion_pc_congelar('$s5','$p5','$l5','$i5','$m5','$o5','$n5','$proofHash',true))->>'estado'" congelado
+ep5=$(q "select epoca from $S.wai_v2_migracion_pc where migracion='$m5'")
+expect "$admin select coalesce(($S.wai_v2_migracion_pc_baseline('$m5','$ep5','$nonce3','$proofHash'))->>'nonce','null')" null
+expect "$admin select ($S.wai_v2_migracion_pc_baseline('$m5','$ep5','$(id 197)','$proofHash'))->>'nonce'" "$(id 197)"
+echo 'QA shared secret reservation and baseline nonce namespace both orders; current canonical premium exact'
 # Legacy accidental re-enable/restore still does not revive root or any
 # derivative, including formerly disabled slot. New pending secrets denied.
 q "update $S.wai_v2_centrales set activa=true,token_hash='$ro' where central_id='$c3';update $S.wai_v2_relevo_equipos set autorizado=true,token_hash='$do' where equipo_id='$e3';update $S.wai_v2_relevo_equipos set autorizado=true where equipo_id='$e4';update $S.wai_v2_migracion_control set habilitada=false where id" >/dev/null
@@ -193,3 +229,42 @@ expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='c
 expect "select n_dia from $S.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad='$e3'" 1
 for role in anon authenticated service_role;do expect "select has_table_privilege('$role','$S.wai_v2_migracion_central','select')" f;expect "select has_function_privilege('$role','$S.wai_v2_migracion_central_congelar(uuid,uuid,bigint,text,text,text,jsonb,boolean)','execute')" f;done
 echo 'QA central multi-slot: exact roster fenced, disabled slot byte-identical, alternative PC active, old root/derivatives rejected, new secrets not active'
+# Retirement/assignment races: old transaction owns line/equipment (or slot)
+# BEFORE its trigger touches central root. Migration must wait without holding
+# central root, then see changed version and reject; no deadlock, no takeover.
+q "update $S.wai_v2_migracion_control set habilitada=true where id" >/dev/null
+for mode in retiro asignacion;do
+ if [[ "$mode" == retiro ]];then k=60;rr=290;else k=70;rr=390;fi
+ ss=$(id "$k");ll=$(id "$((k+1))");ee=$(id "$((k+2))");ii=$(id "$((k+3))");cc=$(id "$rr");mm=$(id "$((rr+1))");oldroot=$(printf '%064d' "$rr");oldder=$(printf '%064d' "$((rr+2))");nr=$(hash "$(printf '%064d' "$((rr+3))")");nd=$(hash "$(printf '%064d' "$((rr+4))")");orh=$(hash "$oldroot");odh=$(hash "$oldder");number="12025550$(printf '%03d' "$k")"
+ "${p[@]}" <<SQL
+insert into $S.wai_v2_centrales values('$cc','$orh',true,0);
+insert into $S.sucursales values('$ss','$tenant','$ss',true);
+insert into $S.whatsapp_premium_habilitaciones values('$ll','$tenant','$ss',true,'$number');
+insert into $S.wai_v2_relevo_lineas values('$ss','$ll',true);
+insert into $S.wai_v2_relevo_equipos values('$ss','$ee','central','$odh',true,true);
+select $S.wai_v2_comercial_config_local('$ss','$ll','$number',true,(select hasta from $S.wai_v2_comercial_global where id));
+insert into $S.wai_v2_comercial_central_locales(central_id,sucursal_id,equipo_id,instancia,linea_id,habilitada) values('$cc','$ss','$ee','$ii','$ll',true);
+SQL
+ vv=$(q "select version from $S.wai_v2_centrales where central_id='$cc'")
+ sl="jsonb_build_array(jsonb_build_object('sucursal','$ss','equipo','$ee','linea','$ll','instancia','$ii','hashAnterior','$odh','hashNuevo','$nd'))"
+ ff="$S.wai_v2_migracion_central_congelar('$cc','$mm',$vv,'$orh','$nr','$proofHash',$sl,true)"
+ if [[ "$mode" == retiro ]];then
+  locks="select 1 from $S.wai_v2_relevo_lineas where sucursal_id='$ss' for update;select 1 from $S.wai_v2_relevo_equipos where sucursal_id='$ss' and equipo_id='$ee' for update;"
+  write="select $S.wai_v2_dispositivo_solicitar('$ss','$ee','$(id "$((rr+5))")','$actor','apagar',true);"
+ else
+  locks="select 1 from $S.wai_v2_comercial_central_locales where central_id='$cc' and sucursal_id='$ss' for update;"
+  write="update $S.wai_v2_comercial_central_locales set revision=revision+1 where central_id='$cc' and sucursal_id='$ss';"
+ fi
+ rm -f "$tmp/first" "$tmp/second"
+ ( { printf 'begin;\n%s\nselect \x27LOCKED\x27;\nselect pg_sleep(2);\n%s\ncommit;\n' "$locks" "$write"; } | stdbuf -oL "${p[@]}" >"$tmp/first" ) &
+ pid=$!;ready=false
+ for _ in $(seq 1 50);do if grep -qx LOCKED "$tmp/first";then ready=true;break;fi;if ! kill -0 "$pid" 2>/dev/null;then break;fi;sleep .1;done
+ [[ "$ready" == true ]] || { wait "$pid" || true;exit 1; }
+ q "set lock_timeout='10s';$admin select coalesce(($ff)->>'estado','null')" >"$tmp/second" & contender=$!
+ wait "$pid";wait "$contender"
+ grep -qx null "$tmp/second"
+ expect "select count(*) from $S.wai_v2_migracion_central where central='$cc'" 0
+ expect "select activa from $S.wai_v2_centrales where central_id='$cc'" t
+ if [[ "$mode" == retiro ]];then expect "select estado from $S.wai_v2_dispositivo_retiro where equipo_id='$ee'" solicitado;else expect "select revision from $S.wai_v2_comercial_central_locales where equipo_id='$ee'" 2;fi
+ echo "QA $mode first: exact root version changed, freeze denied, no deadlock"
+done

@@ -21,6 +21,20 @@ create table gestlok_chat_private.wai_v2_migracion_pc(
 alter table gestlok_chat_private.wai_v2_migracion_control enable row level security;
 alter table gestlok_chat_private.wai_v2_migracion_pc enable row level security;
 revoke all on gestlok_chat_private.wai_v2_migracion_control,gestlok_chat_private.wai_v2_migracion_pc from public,anon,authenticated,service_role;
+-- Reservation registry helpers are redefined by the central contracts to
+-- include their pending/retired credentials and baseline nonces. Called only
+-- under migration's global/gateway exclusive transaction, not by extra RPCs.
+create or replace function gestlok_chat_private.wai_v2_migracion_hash_reservado(p_hash text)
+returns boolean language sql stable set search_path='' as $$
+ select exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where token_hash=p_hash)
+ or exists(select 1 from gestlok_chat_private.wai_v2_centrales where token_hash=p_hash)
+ or exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where p_hash in(token_anterior,token_nuevo,tumba));
+$$;
+create or replace function gestlok_chat_private.wai_v2_migracion_nonce_reservado(p_nonce uuid)
+returns boolean language sql stable set search_path='' as $$
+ select exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where nonce=p_nonce);
+$$;
+revoke all on function gestlok_chat_private.wai_v2_migracion_hash_reservado(text),gestlok_chat_private.wai_v2_migracion_nonce_reservado(uuid) from public,anon,authenticated,service_role;
 -- Existing control operations reserve under gateway shared lock. Migration
 -- takes global then the gateway exclusive lock before any scope row locks.
 -- No old operation can commit after the fence; migrated PC is blocked even if
@@ -98,9 +112,8 @@ begin
    return jsonb_build_object('migracion',m.migracion,'epoca',m.epoca,'estado',m.estado);
   end if;return null;
  end if;
- if exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where migracion=p_migracion or equipo=p_equipo or token_nuevo=p_nuevo or token_anterior=p_nuevo)
- or exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where token_hash=p_nuevo)
- or exists(select 1 from gestlok_chat_private.wai_v2_centrales where token_hash=p_nuevo)
+ if exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where migracion=p_migracion or equipo=p_equipo)
+ or gestlok_chat_private.wai_v2_migracion_hash_reservado(p_nuevo)
  or not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and autorizado and preparado and token_hash=p_viejo)
  or exists(select 1 from gestlok_chat_private.wai_v2_continuidad_permiso where clase='equipo' and sucursal=p_sucursal and identidad=p_equipo and not revocado) then return null;end if;
  t:=encode(sha256(convert_to(gen_random_uuid()::text||gen_random_uuid()::text,'UTF8')),'hex');
@@ -128,7 +141,7 @@ begin
  if not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=m.sucursal and equipo_id=m.equipo and not autorizado and token_hash=m.tumba)
  or exists(select 1 from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=m.equipo and (dia>d or dia=d and n_dia>0)) then return null;end if;
  if m.estado='congelado' then
-  if exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where nonce=p_nonce) then return null;end if;
+  if gestlok_chat_private.wai_v2_migracion_nonce_reservado(p_nonce) then return null;end if;
   update gestlok_chat_private.wai_v2_migracion_pc set estado='baseline_emitido',nonce=p_nonce,dia=d,emitido=t,vence=t+interval '5 minutes' where migracion=m.migracion returning * into m;
  elsif m.estado<>'baseline_emitido' or m.nonce<>p_nonce or m.dia<>d or m.vence<=t then return null;end if;
  return jsonb_build_object('kind','equipo','sucursal',m.sucursal,'equipo',m.equipo,'instancia',m.instancia,'linea',m.linea,'migracion',m.migracion,'epoca',m.epoca,'protocol',2,'nonce',m.nonce,'tokenHash',m.token_nuevo,'proofHash',m.prueba_hash,'day',m.dia::text,'issued',floor(extract(epoch from m.emitido)*1000)::bigint,'expires',floor(extract(epoch from m.vence)*1000)::bigint);
