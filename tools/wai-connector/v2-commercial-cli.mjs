@@ -68,6 +68,12 @@ export async function recoverCentralControl({config,root,sucursal,equipo,deps,fe
 }
 // No implicit retry; an encrypted one-time request can start only after exact local
 // persisted credentials, verified by the caller, and a fresh server confirmation.
+// First opt-in release is upgrade-only; do not consume a link intent, start QR,
+ // claim server activation or recover through an unmetered one-shot client.
+export function assertContinuityUpgradeAction(release,flag){
+ if(release?.continuityEnabled===true&&['--asistente-pc','--conectar-pc','--enlace-pc','--vincular-pc','--reanudar-pc','--recuperar-central'].includes(flag))throw Error('Continuidad QA solo admite equipos ya vinculados y preparados');
+ return true;
+}
 export async function claimPcStart({linkIntent,config,store,readPairedNumber,activation,persist,now=Date.now}){
  if(!linkIntent||!['qr-auto','manual'].includes(linkIntent.modo)||linkIntent.vence<=now()||config.role!=='pc'||(await store.load())?.estado!=='activo'||await readPairedNumber()!==config.device.number)return false;
  try{const x=await activation.pair(config.device,'activar',{orden:linkIntent.orden,signal:AbortSignal.timeout(7000)});if(x?.estado!=='activado')return false;await persist();return true;}finally{activation.stop();}
@@ -77,14 +83,14 @@ async function main(){let flag=process.argv[2],linkIntent=null;
   if(process.platform!=='win32'||process.argv.length!==3)throw Error('Asistente Windows inválido');
   const root=await protectQaDirectory(fixedRoot()),bridge=await import('./v2-pc-asistente.mjs');
   if(flag==='--detener-asistente-pc'){await bridge.stopPcAssistant(root);return;}
-  await manifest();
+  assertContinuityUpgradeAction(await manifest(),flag);
   const server=await bridge.startPcAssistant({root,identity:()=>prepareCommercialPc(root),launch:uri=>spawn(process.execPath,[fileURLToPath(import.meta.url),'--enlace-pc',uri],{shell:false,windowsHide:true,stdio:'ignore'})});
   process.once('SIGTERM',()=>void server.close());process.once('SIGINT',()=>void server.close());return;
  }
 
  if(flag==='--conectar-pc'||flag==='--enlace-pc'){
   if(process.platform!=='win32'||process.argv.length!==(flag==='--enlace-pc'?4:3))throw Error('Vinculación Windows inválida');
-  await manifest();const link=await import('./v2-pc-enlace.mjs'),root=await protectQaDirectory(fixedRoot());
+  const release=await manifest();assertContinuityUpgradeAction(release,flag);const link=await import('./v2-pc-enlace.mjs'),root=await protectQaDirectory(fixedRoot());
   const intent=flag==='--enlace-pc'?link.parsePcProtocol(process.argv[3]):{tipo:'preparar',local:''};
   if(intent.tipo==='preparar'){
    const identity=await prepareCommercialPc(root),url=await link.preparePcLink({root,identity,local:intent.local});
@@ -95,13 +101,27 @@ async function main(){let flag=process.argv[2],linkIntent=null;
   const identity=await prepareCommercialPc(root);
   linkIntent=await link.consumePcLink({root,payload:intent.payload,identity});flag=linkIntent.modo==='manual'?'--reanudar-pc':'--vincular-pc';
  }
-if(flag==='--estado'){console.log('WAI V2 COMERCIAL: preparado, sin consultas ni inicio automático.');return;}if(flag==='--preparar-central'){const x=await prepareCommercialCentral(fixedRoot());console.log('Código público de inscripción (no contiene la clave privada):');console.log(JSON.stringify(x));return;}if(flag==='--preparar-pc'||flag==='--preparar-pc-interactivo'){console.log('Código público de la PC:');console.log(JSON.stringify(await prepareCommercialPc(fixedRoot())));if(flag==='--preparar-pc-interactivo'){const rl=createInterface({input:process.stdin,output:process.stdout});try{await rl.question('Copiá el código en Sincronización de WAI. Presioná Enter para cerrar.');}finally{rl.close();}}return;}if(!['--autorizar-central','--ejecutar-central','--recuperar-central','--autorizar-pc','--vincular-pc','--reanudar-pc','--ejecutar-pc','--activar-inicio-pc','--desactivar-inicio-pc'].includes(flag))throw Error('Usá una acción explícita de WAI');if(flag==='--reanudar-pc'&&linkIntent?.modo!=='manual')throw Error('Arranque no autorizado');const release=await manifest();const root=await protectQaDirectory(fixedRoot()),pc=flag.endsWith('-pc'),state=await readPrivate(join(root,pc?'pc.private.json':'central.private.json'));const authPath=join(root,pc?'autorizacion.pc.private.json':'autorizacion.private.json');
+if(['--preparar-continuidad-central','--preparar-continuidad-pc','--autorizar-continuidad-central','--autorizar-continuidad-pc','--autorizar-presupuesto-central','--autorizar-presupuesto-pc'].includes(flag)){
+ const release=await manifest();if(release.continuityEnabled!==true||process.argv.length!==3)throw Error('Continuidad no publicada');
+ const root=await protectQaDirectory(fixedRoot()),role=flag.endsWith('-pc')?'pc':'central',authPath=join(root,role==='pc'?'autorizacion.pc.private.json':'autorizacion.private.json');
+ const config=await readPrivate(authPath);validateCommercialConfig(config,{pinnedKeyHash:release.controllerKeySha256});
+ const {openContinuityState}=await import('./v2-continuidad-state.mjs'),state=await openContinuityState({root,role,publicKey:config.publicKey});
+ try{if(flag.startsWith('--preparar')){console.log('Código público de continuidad, no activa WhatsApp:');console.log(JSON.stringify(await state.prepare()));return;}
+ const rl=createInterface({input:process.stdin,output:process.stdout});try{const baseline=flag.startsWith('--autorizar-presupuesto'),raw=JSON.parse(await rl.question(baseline?'Pegá solo la constancia de presupuesto inicial del panel y presioná Enter: ':'Pegá solo el permiso de continuidad emitido por el panel y presioná Enter: '));if(baseline){await state.importBaseline(raw);console.log('Presupuesto inicial confirmado; no inicia WhatsApp.');}else{await state.importPermit(raw);console.log('Continuidad autorizada; no inicia WhatsApp.');}}finally{rl.close();}
+ }finally{await state.close();}return;
+ }
+if(flag==='--estado'){console.log('WAI V2 COMERCIAL: preparado, sin consultas ni inicio automático.');return;}if(flag==='--preparar-central'){const x=await prepareCommercialCentral(fixedRoot());console.log('Código público de inscripción (no contiene la clave privada):');console.log(JSON.stringify(x));return;}if(flag==='--preparar-pc'||flag==='--preparar-pc-interactivo'){console.log('Código público de la PC:');console.log(JSON.stringify(await prepareCommercialPc(fixedRoot())));if(flag==='--preparar-pc-interactivo'){const rl=createInterface({input:process.stdin,output:process.stdout});try{await rl.question('Copiá el código en Sincronización de WAI. Presioná Enter para cerrar.');}finally{rl.close();}}return;}if(!['--autorizar-central','--ejecutar-central','--recuperar-central','--autorizar-pc','--vincular-pc','--reanudar-pc','--ejecutar-pc','--activar-inicio-pc','--desactivar-inicio-pc'].includes(flag))throw Error('Usá una acción explícita de WAI');if(flag==='--reanudar-pc'&&linkIntent?.modo!=='manual')throw Error('Arranque no autorizado');const release=await manifest();assertContinuityUpgradeAction(release,flag);const root=await protectQaDirectory(fixedRoot()),pc=flag.endsWith('-pc'),state=await readPrivate(join(root,pc?'pc.private.json':'central.private.json'));const authPath=join(root,pc?'autorizacion.pc.private.json':'autorizacion.private.json');
  if(flag==='--autorizar-central'||flag==='--autorizar-pc'){const rl=createInterface({input:process.stdin,output:process.stdout});try{const value=JSON.parse(await rl.question('Pegá únicamente la autorización emitida por tu panel de WAI y presioná Enter: '));if(typeof value.ticket!=='string'||!Number.isSafeInteger(value.expires)||value.expires<=Date.now()||value.expires-Date.now()>86400000||typeof value.publicKey!=='string')throw Error('Autorización inválida');let config;
  if(pc){if(value.equipo!==state.equipo||value.instancia!==state.instancia)throw Error('PC distinta');config={version:2,authorized:true,role:'pc',base,deadline:value.expires,publicKey:value.publicKey,device:{sucursal:value.sucursal,linea:value.linea,equipo:state.equipo,instancia:state.instancia,number:value.number,token:state.token,ticket:value.ticket}};}
  else{if(value.central!==state.central)throw Error('Central distinta');config={version:2,authorized:true,role:'central',base,central:state.central,centralToken:state.centralToken,centralTicket:value.ticket,deadline:value.expires,publicKey:value.publicKey};}
- validateCommercialConfig(config,{pinnedKeyHash:release.controllerKeySha256});await atomicPrivate(authPath,config);console.log('Equipo autorizado, todavía apagado.');}finally{rl.close()}return;}
+ validateCommercialConfig(config,{pinnedKeyHash:release.controllerKeySha256});
+ let guard=null;try{if(release.continuityEnabled===true){const {openContinuityState}=await import('./v2-continuidad-state.mjs');guard=await openContinuityState({root,role:pc?'pc':'central',publicKey:config.publicKey});}await atomicPrivate(authPath,config);}finally{await guard?.close();}
+ console.log('Equipo autorizado, todavía apagado.');}finally{rl.close()}return;}
 
  const value=linkIntent?.authorization;const config=linkIntent?{version:2,authorized:true,role:'pc',base,deadline:value.expires,publicKey:value.publicKey,device:{sucursal:value.sucursal,linea:value.linea,equipo:state.equipo,instancia:state.instancia,number:value.number,token:state.token,ticket:value.ticket}}:await readPrivate(authPath);validateCommercialConfig(config,{pinnedKeyHash:release.controllerKeySha256});const store=pc?createDeviceStateStore({directory:root,sucursal:config.device.sucursal,equipo:config.device.equipo}):null;
+ let continuityState=null,keepState=false;
+ try{
+ if(release.continuityEnabled===true){const {openContinuityState}=await import('./v2-continuidad-state.mjs');continuityState=await openContinuityState({root,role:pc?'pc':'central',publicKey:config.publicKey});if(!linkIntent&&JSON.stringify(await readPrivate(authPath))!==JSON.stringify(config))throw Error('Autorización modificada');if(flag!=='--desactivar-inicio-pc')await continuityState.loadBudget();}
  if(flag==='--desactivar-inicio-pc'){await manageCommercialStartup(false);return;}if(flag==='--activar-inicio-pc'){if((await store.load())?.estado!=='activo')throw Error('PC sin vincular');await manageCommercialStartup(true);console.log('Inicio automático autorizado para WAI PC.');return;}
  if(['--ejecutar-pc','--reanudar-pc'].includes(flag)&&(await store.load())?.estado!=='activo')throw Error('PC sin permiso local');
  const {status}=privateMotorConsole();const {lib,nativeReply,pollCapability}=await loadCommercialWaLibrary(release),pino=(await import('pino')).default;const deps={initAuthCreds:lib.initAuthCreds,BufferJSON:lib.BufferJSON,proto:lib.proto};if(flag==='--recuperar-central'){if(process.argv.length!==5)throw Error('Indicá sucursal y equipo');await recoverCentralControl({config,root,sucursal:process.argv[3],equipo:process.argv[4],deps});status('Control local recuperado. WhatsApp continúa apagado.');return;}const makeSocket=createVersionedWaSocket({lib,pino,log:stage=>status('[WAI]',stage)});if(flag==='--vincular-pc'){
@@ -118,5 +138,7 @@ if(flag==='--estado'){console.log('WAI V2 COMERCIAL: preparado, sin consultas ni
   }});if(!ok)throw Error('Arranque no autorizado');
  }
 
- const r=await createCommercialRuntimeDriver({config,root,pinnedKeyHash:release.controllerKeySha256,deps,makeSocket,nativeReply,pollCapability,localUninstall:makeWindowsCommercialRetireAdapter(),disableStartup:()=>manageCommercialStartup(false),log:stage=>status('[WAI]',stage)});let timer=null;async function stop(){if(timer!==null){clearInterval(timer);timer=null;}await r.stop();status('WAI apagado.',JSON.stringify(r.stats()));}process.once('SIGINT',()=>void stop());process.once('SIGTERM',()=>void stop());if(!r.start())throw Error('No se inició WAI');timer=setInterval(()=>{if(r.stopped()||Date.now()>=config.deadline||(pc&&r.state().length===1&&r.state().every(s=>s.blocked&&!s.motor)))void stop()},1000);}
+ const r=await createCommercialRuntimeDriver({config,root,pinnedKeyHash:release.controllerKeySha256,deps,makeSocket,nativeReply,pollCapability,localUninstall:makeWindowsCommercialRetireAdapter(),disableStartup:()=>manageCommercialStartup(false),continuityEnabled:release.continuityEnabled===true,persistAuthorization:continuityState?(next,old)=>continuityState.persist(next,old):null,dailyBudgetStore:continuityState?{load:continuityState.loadBudget,save:continuityState.saveBudget}:null,log:stage=>status('[WAI]',stage)});let timer=null,stopping=null;function stop(){if(stopping)return stopping;if(timer!==null){clearInterval(timer);timer=null;}stopping=(async()=>{try{await r.stop();status('WAI apagado.',JSON.stringify(r.stats()));}finally{await continuityState?.close();}})();return stopping;}process.once('SIGINT',()=>void stop());process.once('SIGTERM',()=>void stop());if(!r.start())throw Error('No se inició WAI');keepState=true;timer=setInterval(()=>{if(r.stopped()||Date.now()>=r.authorizationDeadline()||(pc&&r.state().length===1&&r.state().every(s=>s.blocked&&!s.motor)))void stop()},1000);
+ }finally{if(!keepState)await continuityState?.close();}}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)main().catch(()=>{process.stderr.write('WAI comercial no autorizado o no publicado. No se inició.\n');process.exitCode=1;});

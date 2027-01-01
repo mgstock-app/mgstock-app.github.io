@@ -5,6 +5,7 @@ import {Buffer} from 'node:buffer';
 import{validCommercialJobMedia}from'./v2-commercial-media.mjs';
 import {deriveDeviceToken,deviceDigest} from './v2-derived-device-token.mjs';
 import {lifecycleSigningBytes} from './v2-device-lifecycle.mjs';
+import {authorizeRenewal,signRenewedMachineTicket} from './v2-continuidad-credential.mjs';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const TOKEN=/^[a-f0-9]{64}$/;
 const validId=x=>typeof x==='string'&&UUID.test(x);
@@ -71,11 +72,35 @@ export function verifyCommercialTicket(ticket,{key,raw,kind,scope,now=Date.now()
  const p=JSON.parse(Buffer.from(enc,'base64url').toString());return p.v===1&&p.kind===kind&&Number.isSafeInteger(p.expires)&&p.expires>now&&p.expires-now<=86400000&&p.h===createHash('sha256').update(raw).digest('hex')&&(kind==='central'?p.central===scope.central:p.sucursal===scope.sucursal&&p.equipo===scope.equipo);
  }catch{return false;}
 }
-export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Date.now}={}){
+export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Date.now,continuityEnabled=false}={}){
  if(!db||['centralControl','deviceControl','operation','confirm'].some(k=>typeof db[k]!=='function')||
  typeof rateGate!=='function'||!TOKEN.test(ticketKey||''))throw Error('Puente incompleto');
  const key=privateKey?.type==='private'?privateKey:createPrivateKey(privateKey);
  if(key.asymmetricKeyType!=='ed25519')throw Error('Firma inválida');
+ const continuity=continuityEnabled===true&&typeof db.centralContinuity==='function'&&typeof db.deviceContinuity==='function';
+ function renewable(body,secret,kind,scope,ticket){
+  const x=body.continuidad;if(!continuity||x==null)return null;
+  if(!x||typeof x!=='object'||Object.keys(x).length!==3||typeof x.credencial!=='string'||!TOKEN.test(x.prueba||'')||!validId(x.nonce))throw Error('Continuidad inválida');
+  const a=authorizeRenewal({credential:x.credencial,ticket,key:ticketKey,kind,scope,token:secret,proof:x.prueba,now:now(),verifyCommercialTicket});
+  if(!a)throw Error('Continuidad inválida');return {authorization:a,proof:x.prueba,nonce:x.nonce};
+ }
+ function calendarOnly(body){
+  if(!continuity||body.calendario==null)return null;const x=body.calendario;
+  if(body.continuidad!=null||!x||typeof x!=="object"||Object.keys(x).length!==1||!validId(x.nonce))throw Error("Calendario inválido");return {nonce:x.nonce};
+ }
+ function renewalResponse(raw,r,kind,scope,secret){
+  if(!r?.authorization||raw?.renovacion==null)return {};
+  const t=now(),result=signRenewedMachineTicket({key:ticketKey,kind,scope,token:secret,authorization:r.authorization,renewalResult:raw.renovacion,now:t,issueCommercialTicketFromHash});
+  const x={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),tokenHash:createHash('sha256').update(secret).digest('hex'),nonce:r.nonce,oldExpires:r.authorization.oldExpires,expires:result.expires,issued:t,ticket:result.ticket};
+  const data=Buffer.from('WAI_V2_CONTINUIDAD_RESPUESTA\0'+JSON.stringify(x));return {continuidad:{...x,firma:sign(null,data,key).toString('base64url')}};
+ }
+ function calendarResponse(raw,r,kind,scope,secret){
+  if(!r||raw?.calendario==null)return {};
+  const d=raw.calendario,t=d.servidor_ms,day=typeof d.dia==='string'?Date.parse(d.dia+'T00:00:00Z'):NaN;
+  if(!Number.isSafeInteger(t)||Math.abs(now()-t)>10000||!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==d.dia||day>t||t-day>=86400000+10000)throw Error('Calendario no confirmado');
+  const x={v:1,kind,...(kind==='central'?{central:scope.central}:{sucursal:scope.sucursal,equipo:scope.equipo}),tokenHash:createHash('sha256').update(secret).digest('hex'),nonce:r.nonce,day:d.dia,issued:t};
+  return {calendario:{...x,firma:sign(null,Buffer.from('WAI_V2_CONTINUIDAD_CALENDARIO\0'+JSON.stringify(x)),key).toString('base64url')}};
+ }
  function sanitizeControls(raw,requests){
   const result={};if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
   for(const r of requests){
@@ -108,7 +133,7 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     !/^[1-9][0-9]{7,14}$/.test(a.number||'')||!Number.isSafeInteger(a.revision))return null;
    let deviceTicket=null;
    if(!a.revocada&&TOKEN.test(a.token_hash||'')){const derived=deriveDeviceToken(secret,a),hash=deviceDigest(derived);
-    if(a.bootstrap_pendiente===true&&typeof db.bootstrap==='function'){const ok=await db.bootstrap(central,secret,a,hash);if(ok===true)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});}
+    if(a.bootstrap_pendiente===true&&!continuity&&typeof db.bootstrap==='function'){const ok=await db.bootstrap(central,secret,a,hash);if(ok===true)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});}
     else if(a.token_hash===hash)deviceTicket=issueCommercialTicketFromHash({key:ticketKey,kind:'equipo',scope:a,hash,expires:now()+86400000,now:now()});
    }
    rows.push({sucursal:a.sucursal,linea:a.linea,equipo:a.equipo,instancia:a.instancia,number:a.number,
@@ -154,18 +179,20 @@ export function createWaiCommercialHttp({db,privateKey,rateGate,ticketKey,now=Da
     if(!validId(body.central)||!TOKEN.test(secret)||!Number.isSafeInteger(body.version)||body.version< -1||!validBatch(body.solicitudes))return json(400,{error:'solicitud_inválida'});
     if(await preauthorizeMachine(secret,'central',body)!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
-    const raw=await db.centralControl(body.central,secret,body.version,body.solicitudes);
+    const renewal=renewable(body,secret,'central',body,ticket)??calendarOnly(body);
+    const raw=renewal?await db.centralContinuity(body.central,secret,body.version,body.solicitudes,renewal):await db.centralControl(body.central,secret,body.version,body.solicitudes);
     if(!raw)return json(403,{error:'cerrado'});
     const registro=await sanitizeRegistry(raw.registro,body.central,secret),controles=sanitizeControls(raw.controles,body.solicitudes);
-    return registro&&controles?json(200,{registro,controles}):json(503,{error:'control_inválido'});
+    return registro&&controles?json(200,{registro,controles,...renewalResponse(raw,renewal,'central',body,secret),...calendarResponse(raw,renewal,'central',body,secret)}):json(503,{error:'control_inválido'});
    }
    if(path==='/control/equipo'){
     // PC uses only its own single-device token, never a central batch.
     if(!validBatch(body.solicitudes,1)||body.solicitudes.length!==1||body.solicitudes[0].token!==secret||!TOKEN.test(secret))return json(400,{error:'solicitud_inválida'});
     if(await preauthorizeMachine(secret,'equipo',body.solicitudes[0])!==true)return json(403,{error:'cerrado'});
     if(!rateGate(secret,'control'))return json(429,{error:'límite'});
-    const raw=await db.deviceControl(body.solicitudes);const controles=sanitizeControls(raw,body.solicitudes);
-    return controles?json(200,{controles}):json(403,{error:'cerrado'});
+    const renewal=renewable(body,secret,'equipo',body.solicitudes[0],ticket)??calendarOnly(body);
+    const raw=renewal?await db.deviceContinuity(body.solicitudes,renewal):await db.deviceControl(body.solicitudes);const controles=sanitizeControls(renewal?raw?.controles:raw,body.solicitudes);
+    return controles?json(200,{controles,...renewalResponse(raw,renewal,'equipo',body.solicitudes[0],secret),...calendarResponse(raw,renewal,'equipo',body.solicitudes[0],secret)}):json(403,{error:'cerrado'});
    }
    if(path==='/operacion'){
     if(!TOKEN.test(secret)||!scoped.every(k=>validId(body.scope?.[k]))||!validId(body.scope.generacion)||

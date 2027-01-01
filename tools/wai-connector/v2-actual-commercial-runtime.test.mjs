@@ -76,3 +76,22 @@ test('short lease, lost claim and stop do not send or blindly replay',async()=>{
  const p=b.receive(1);await entering.promise;b.expire();release.resolve();await p;assert.equal(b.sent.length,0);assert.equal(b.calls.filter(x=>x==='tomar').length,1);await b.room.stop();
  const c=await fastRoom(30,{claimHook:async()=>{throw Error('claim uncertain');}});await c.receive(1);assert.equal(c.sent.length,0);assert.equal(c.room.stopped(),true);assert.equal(await c.receive(2),null);assert.equal(c.calls.filter(x=>x==='tomar').length,1);await c.room.stop();
 });
+
+test('opt-in authorization window permits existing room past old deadline, without resetting caps or extending lease',async()=>{
+ let m=0,w=1700000000000,deadline=w+30000,closed=false,opened=0,calls=0;
+ const old=deadline,a={sucursal:id(1),linea:id(2),equipo:id(3),instancia:id(4),number:'12025550111'},window={deadline:()=>deadline,within:()=>w<deadline};
+ const runtime=createActualCommercialRuntime({enabled:true,authorized:true,role:'pc',assignments:[a],deadline:old,authorizationWindow:window,mono:()=>m,wall:()=>w,maxCalls:3,timeoutMs:1000,authReady:async()=>true,
+ authority:{control:async req=>{calls++;return new Map(req.map(r=>[r.sucursal,{...r,estado:'titular',generacion:id(10),lease_ms:45000,retry_ms:25000,senal:r.accion==='renovar',pendiente:false}]))},operation:async()=>{throw Error('no work')}},
+ openTransport:async()=>{opened++;return {registered:true,probe:async()=>({ok:true,numero:a.number}),activateReceiver:()=>true,deactivateReceiver:()=>{},isClosed:()=>closed,close:async()=>{closed=true;return true;},send:async()=>{throw Error('no send')}}}});
+ await runtime.tick();assert.equal(opened,1);assert.equal(calls,1);
+ // In the real driver only a locally verified, persisted signed envelope
+ // changes this window. The independent lease still comes from each control.
+ m+=25000;w+=25000;deadline=old+60000;await runtime.tick();assert.equal(calls,2);assert.equal(opened,1);
+ m+=25000;w+=25000;assert(w>old);await runtime.tick();assert.equal(calls,3);assert.equal(opened,1);
+ m+=25000;w+=25000;await runtime.tick();assert.equal(calls,3);assert.equal(runtime.stats().calls,3);await runtime.stop();assert.equal(closed,true);
+});
+test('concurrent stop waits the same central control and never releases before drain',async()=>{
+ const entered=deferred(),release=deferred();const w=1700000000000,central=id(100),registry=createActualCentralRegistry({central,enabled:true});
+ const runtime=createActualCommercialRuntime({enabled:true,authorized:true,role:'central',assignments:[],deadline:w+300000,mono:()=>0,wall:()=>w,timeoutMs:1000,dynamicRegistry:registry,registryViaControl:true,authReady:async()=>true,authority:{control:async()=>{entered.resolve();await release.promise;return {registro:{central,version:1,locales:[]},controles:new Map()};},operation:async()=>{throw Error('no work');}},openTransport:async()=>{throw Error('no transport');}});
+ const tick=runtime.tick();await entered.promise;const a=runtime.stop(),b=runtime.stop();assert.equal(a,b);let finished=false;a.then(()=>{finished=true;});await Promise.resolve();assert.equal(finished,false);release.resolve();await Promise.all([a,b,tick]);assert.equal(runtime.stopped(),true);
+});

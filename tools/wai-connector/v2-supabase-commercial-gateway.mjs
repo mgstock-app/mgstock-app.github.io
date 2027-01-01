@@ -2,10 +2,13 @@
 import{createPublicKey}from'node:crypto';
 import {createWaiCommercialHttp,createCommercialHttpRateGate,issueCommercialTicketFromHash} from './v2-http-commercial.mjs';
 async function rpc(client,name,args){const {data,error}=await client.rpc(name,args);if(error)throw Error('Control cerrado');return data;}
-export function createSupabaseCommercialGateway({serviceClient,createUserClient=null,privateKey,ticketKey,now=Date.now,enabled=false}={}){
+export function createSupabaseCommercialGateway({serviceClient,createUserClient=null,privateKey,ticketKey,now=Date.now,enabled=false,continuityEnabled=false}={}){
  if(enabled!==true)return async()=>new Response('{"error":"pausado"}',{status:403,headers:{'content-type':'application/json','cache-control':'no-store'}});
  if(typeof serviceClient?.rpc!=='function')throw Error('Servidor comercial inválido');
- const handle=createWaiCommercialHttp({privateKey,ticketKey,now,rateGate:createCommercialHttpRateGate({now}),db:{
+ const renewalArgs=r=>r.authorization?({p_permiso:r.authorization.permiso,p_epoca:r.authorization.epoca,p_prueba:r.proof,p_ticket_hasta:new Date(r.authorization.oldExpires).toISOString(),p_cred_hasta:new Date(r.authorization.expires).toISOString()}):({p_permiso:null,p_epoca:null,p_prueba:null,p_ticket_hasta:null,p_cred_hasta:null});
+ const handle=createWaiCommercialHttp({privateKey,ticketKey,now,continuityEnabled,rateGate:createCommercialHttpRateGate({now}),db:{
+  centralContinuity:(c,t,v,reqs,r)=>rpc(serviceClient,'gestlok_chat_wai_v2_gateway_central_continuidad',{p_central:c,p_token:t,p_version:v,p_solicitudes:reqs,...renewalArgs(r)}),
+  deviceContinuity:(reqs,r)=>rpc(serviceClient,'gestlok_chat_wai_v2_gateway_equipo_continuidad',{p_solicitudes:reqs,...renewalArgs(r)}),
   centralControl:(c,t,v,reqs)=>rpc(serviceClient,'gestlok_chat_wai_v2_gateway_central',{p_central:c,p_token:t,p_version:v,p_solicitudes:reqs}),
   bootstrap:(c,t,s,h)=>rpc(serviceClient,'gestlok_chat_wai_v2_gateway_bootstrap',{p_central:c,p_token:t,p_sucursal:s.sucursal,p_equipo:s.equipo,p_instancia:s.instancia,p_hash:h}),
   deviceControl:reqs=>rpc(serviceClient,'gestlok_chat_wai_v2_gateway_equipo',{p_solicitudes:reqs}),

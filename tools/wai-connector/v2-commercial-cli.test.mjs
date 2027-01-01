@@ -49,3 +49,11 @@ test('private motor console suppresses dependency session objects and retains co
  status('[WAI]','motor_cerrado');failure('No se inició');
  assert.deepEqual(seen,[['[WAI]','motor_cerrado'],['No se inició']]);
 });
+
+test('continuity-enabled upgrade refuses new QR, link intent, unmetered recovery and auto-claim before network',async()=>{
+ const {assertContinuityUpgradeAction}=await import('./v2-commercial-cli.mjs');
+ for(const flag of ['--asistente-pc','--conectar-pc','--enlace-pc','--vincular-pc','--reanudar-pc','--recuperar-central']){
+  assert.throws(()=>assertContinuityUpgradeAction({continuityEnabled:true},flag));assert.equal(assertContinuityUpgradeAction({},flag),true);
+ }
+ for(const flag of ['--ejecutar-central','--ejecutar-pc','--desactivar-inicio-pc'])assert.equal(assertContinuityUpgradeAction({continuityEnabled:true},flag),true);
+});
