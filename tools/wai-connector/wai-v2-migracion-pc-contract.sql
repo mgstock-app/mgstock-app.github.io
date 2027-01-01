@@ -87,7 +87,7 @@ returns jsonb language plpgsql volatile set search_path='' as $$
 declare a uuid:=auth.uid();m gestlok_chat_private.wai_v2_migracion_pc%rowtype;t text;ep uuid:=gen_random_uuid();
 begin
  if a is null or gestlok_chat_private.wai_v2_admin_ok() is distinct from true or p_cierre_fisico is distinct from true or p_migracion is null
- or p_viejo is null or p_viejo!~'^[a-f0-9]{64}$' or p_nuevo is null or p_nuevo!~'^[a-f0-9]{64}$' or p_nuevo=p_viejo or p_prueba is null or p_prueba!~'^[a-f0-9]{64} then return null;end if;
+ or p_viejo is null or p_viejo!~'^[a-f0-9]{64}$' or p_nuevo is null or p_nuevo!~'^[a-f0-9]{64}$' or p_nuevo=p_viejo or p_prueba is null or p_prueba!~'^[a-f0-9]{64}$' or p_prueba in(p_nuevo,p_viejo) then return null;end if;
  perform 1 from gestlok_chat_private.wai_v2_comercial_global where id for update;if not found then return null;end if;
  perform 1 from gestlok_chat_private.wai_v2_gateway_comercial_control where id for update;if not found then return null;end if;
  perform 1 from gestlok_chat_private.wai_v2_migracion_control where id and habilitada for share;if not found then return null;end if;
@@ -101,72 +101,6 @@ begin
  if exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where migracion=p_migracion or equipo=p_equipo or token_nuevo=p_nuevo or token_anterior=p_nuevo)
  or exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where token_hash=p_nuevo)
  or exists(select 1 from gestlok_chat_private.wai_v2_centrales where token_hash=p_nuevo)
- or not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and autorizado and preparado and token_hash=p_viejo)
- or exists(select 1 from gestlok_chat_private.wai_v2_continuidad_permiso where clase='equipo' and sucursal=p_sucursal and identidad=p_equipo and not revocado) then return null;end if;
- t:=encode(sha256(convert_to(gen_random_uuid()::text||gen_random_uuid()::text,'UTF8')),'hex');
- if t in(p_viejo,p_nuevo) then return null;end if;
- insert into gestlok_chat_private.wai_v2_migracion_pc(sucursal,equipo,linea,instancia,migracion,epoca,actor,token_anterior,token_nuevo,tumba,prueba_hash,desde)
- values(p_sucursal,p_equipo,p_linea,p_instancia,p_migracion,ep,a,p_viejo,p_nuevo,t,p_prueba,clock_timestamp());
- update gestlok_chat_private.wai_v2_relevo_equipos set autorizado=false,token_hash=t where sucursal_id=p_sucursal and equipo_id=p_equipo;
- delete from gestlok_chat_private.wai_v2_relevo_interes_pc where sucursal_id=p_sucursal and equipo_id=p_equipo;
- update gestlok_chat_private.wai_v2_link_requests set estado='cancelado',sobre=null where sucursal_id=p_sucursal and equipo_id=p_equipo and estado in ('pendiente','autorizado','qr');
- return jsonb_build_object('migracion',p_migracion,'epoca',ep,'estado','congelado');
-end$$;
--- Baseline metadata to be signed by future trusted admin Edge. Persist one
--- nonce forever, same request returns the exact same unexpired metadata.
-create or replace function gestlok_chat_private.wai_v2_migracion_pc_baseline(p_migracion uuid,p_epoca uuid,p_nonce uuid,p_prueba text)
-returns jsonb language plpgsql volatile set search_path='' as $$
-declare a uuid:=auth.uid();m gestlok_chat_private.wai_v2_migracion_pc%rowtype;t timestamptz;d date;
-begin
- if a is null or gestlok_chat_private.wai_v2_admin_ok() is distinct from true or p_nonce is null or p_prueba is null then return null;end if;
- perform 1 from gestlok_chat_private.wai_v2_comercial_global where id for update;if not found then return null;end if;
- perform 1 from gestlok_chat_private.wai_v2_gateway_comercial_control where id for update;if not found then return null;end if;
- perform 1 from gestlok_chat_private.wai_v2_migracion_control where id and habilitada for share;if not found then return null;end if;
- select * into m from gestlok_chat_private.wai_v2_migracion_pc where migracion=p_migracion and epoca=p_epoca and actor=a and prueba_hash=p_prueba for update;
- if not found or not gestlok_chat_private.wai_v2_migracion_pc_scope(m.sucursal,m.equipo,m.linea,m.instancia) then return null;end if;
- t:=clock_timestamp();d:=(t at time zone 'UTC')::date;
- if not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=m.sucursal and equipo_id=m.equipo and not autorizado and token_hash=m.tumba)
- or exists(select 1 from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=m.equipo and (dia>d or dia=d and n_dia>0)) then return null;end if;
- if m.estado='congelado' then
-  if exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where nonce=p_nonce) then return null;end if;
-  update gestlok_chat_private.wai_v2_migracion_pc set estado='baseline_emitido',nonce=p_nonce,dia=d,emitido=t,vence=t+interval '5 minutes' where migracion=m.migracion returning * into m;
- elsif m.estado<>'baseline_emitido' or m.nonce<>p_nonce or m.dia<>d or m.vence<=t then return null;end if;
- return jsonb_build_object('kind','equipo','sucursal',m.sucursal,'equipo',m.equipo,'instancia',m.instancia,'linea',m.linea,'migracion',m.migracion,'epoca',m.epoca,'protocol',2,'nonce',m.nonce,'tokenHash',m.token_nuevo,'proofHash',m.prueba_hash,'day',m.dia::text,'issued',floor(extract(epoch from m.emitido)*1000)::bigint,'expires',floor(extract(epoch from m.vence)*1000)::bigint);
-end$$;
--- Future private authenticated machine handshake; confirm receipt only, not
--- service activation. Never install the new token or issue a usable ticket.
-create or replace function gestlok_chat_private.wai_v2_migracion_pc_confirmar(p_migracion uuid,p_epoca uuid,p_nonce uuid,p_token text,p_prueba text,p_ledger text)
-returns boolean language plpgsql volatile set search_path='' as $$
-declare m gestlok_chat_private.wai_v2_migracion_pc%rowtype;t timestamptz;d date;
-begin
- if p_token is null or p_token!~'^[a-f0-9]{64}$' or p_prueba is null or p_prueba!~'^[a-f0-9]{64}$' or p_ledger is null or p_ledger!~'^[a-f0-9]{64}$' then return false;end if;
- perform 1 from gestlok_chat_private.wai_v2_comercial_global where id for update;if not found then return false;end if;
- perform 1 from gestlok_chat_private.wai_v2_gateway_comercial_control where id for update;if not found then return false;end if;
- perform 1 from gestlok_chat_private.wai_v2_migracion_control where id and habilitada for share;if not found then return false;end if;
- select * into m from gestlok_chat_private.wai_v2_migracion_pc where migracion=p_migracion and epoca=p_epoca and nonce=p_nonce
- and token_nuevo=encode(sha256(convert_to(p_token,'UTF8')),'hex') and prueba_hash=encode(sha256(convert_to(p_prueba,'UTF8')),'hex') for update;
- if not found or not gestlok_chat_private.wai_v2_migracion_pc_scope(m.sucursal,m.equipo,m.linea,m.instancia) then return false;end if;
- t:=clock_timestamp();d:=(t at time zone 'UTC')::date;
- if not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=m.sucursal and equipo_id=m.equipo and not autorizado and token_hash=m.tumba) then return false;end if;
- if m.estado='baseline_confirmado' then return m.ledger_hash=p_ledger;end if;
- if m.estado<>'baseline_emitido' or m.dia<>d or m.vence<=t or exists(select 1 from gestlok_chat_private.wai_v2_gateway_comercial_presupuesto where clase='equipo' and identidad=m.equipo and(dia>d or dia=d and n_dia>0)) then return false;end if;
- update gestlok_chat_private.wai_v2_migracion_pc set estado='baseline_confirmado',confirmado=t,ledger_hash=p_ledger where migracion=m.migracion;
- return true;
-end$$;
-revoke all on function gestlok_chat_private.wai_v2_migracion_pc_scope(uuid,uuid,uuid,uuid),gestlok_chat_private.wai_v2_migracion_pc_congelar(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean),gestlok_chat_private.wai_v2_migracion_pc_baseline(uuid,uuid,uuid,text),gestlok_chat_private.wai_v2_migracion_pc_confirmar(uuid,uuid,uuid,text,text,text) from public,anon,authenticated,service_role;
-commit;
- or p_prueba in(p_nuevo,p_viejo) then return null;end if;
- perform 1 from gestlok_chat_private.wai_v2_comercial_global where id for update;if not found then return null;end if;
- perform 1 from gestlok_chat_private.wai_v2_gateway_comercial_control where id for update;if not found then return null;end if;
- perform 1 from gestlok_chat_private.wai_v2_migracion_control where id and habilitada for share;if not found then return null;end if;
- if not gestlok_chat_private.wai_v2_migracion_pc_scope(p_sucursal,p_equipo,p_linea,p_instancia) then return null;end if;
- select * into m from gestlok_chat_private.wai_v2_migracion_pc where sucursal=p_sucursal and equipo=p_equipo for update;
- if found then
-  if m.migracion=p_migracion and m.actor=a and m.linea=p_linea and m.instancia=p_instancia and m.token_anterior=p_viejo and m.token_nuevo=p_nuevo and m.prueba_hash=p_prueba then
-   return jsonb_build_object('migracion',m.migracion,'epoca',m.epoca,'estado',m.estado);
-  end if;return null;
- end if;
- if exists(select 1 from gestlok_chat_private.wai_v2_migracion_pc where migracion=p_migracion or equipo=p_equipo)
  or not exists(select 1 from gestlok_chat_private.wai_v2_relevo_equipos where sucursal_id=p_sucursal and equipo_id=p_equipo and autorizado and preparado and token_hash=p_viejo)
  or exists(select 1 from gestlok_chat_private.wai_v2_continuidad_permiso where clase='equipo' and sucursal=p_sucursal and identidad=p_equipo and not revocado) then return null;end if;
  t:=encode(sha256(convert_to(gen_random_uuid()::text||gen_random_uuid()::text,'UTF8')),'hex');
