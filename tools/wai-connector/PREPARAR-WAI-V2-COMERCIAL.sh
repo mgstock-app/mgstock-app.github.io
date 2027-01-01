@@ -15,6 +15,9 @@ fi
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) process.exit(1)' || {
   echo "Se necesita Node.js 24 o superior para esta preparación." >&2; exit 2;
 }
+if ! command -v flock >/dev/null || ! flock --version >/dev/null 2>&1; then
+  echo "Falta el bloqueo seguro 'flock'. Instalá util-linux en Termux antes de preparar WAI." >&2; exit 2
+fi
 BASE="$HOME/.gestlok-wai-v2-comercial"
 DEST="$BASE/$REV"
 mkdir -p -- "$BASE"

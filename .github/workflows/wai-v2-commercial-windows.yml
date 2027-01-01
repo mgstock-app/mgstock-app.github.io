@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '24'
           architecture: x64
-      - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs
+      - run: node --test tools/wai-connector/v2-device-lifecycle.test.mjs tools/wai-connector/v2-device-state.test.mjs tools/wai-connector/v2-central-dynamic.test.mjs tools/wai-connector/v2-auth-standalone.test.mjs
       - run: node tools/wai-connector/windows/v2-commercial-build.mjs windows-v2-commercial-payload --polls
       - name: Mantener artefacto QA cerrado independientemente del manifiesto publicado
         shell: pwsh
