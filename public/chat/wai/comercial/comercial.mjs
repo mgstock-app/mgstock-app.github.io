@@ -11,9 +11,9 @@ const root=document.getElementById('wai-commercial-root'),C=window.GESTLOK_CHAT_
 const el=(tag,attrs={},...children)=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==='class')x.className=v;else if(k==='click')x.addEventListener('click',v);else if(k==='text')x.textContent=v;else if(k==='disabled')x.disabled=!!v;else if(v!=null)x.setAttribute(k,v);}for(const c of children.flat())if(c!=null)x.append(c instanceof Node?c:document.createTextNode(String(c)));return x;};
 const btn=(t,f,primary=false,disabled=false)=>el('button',{class:'wc-btn'+(primary?' primary':''),type:'button',click:f,disabled},t);
 const input=(placeholder,tag='input')=>el(tag,{class:'wc-input',placeholder});const card=(...x)=>el('section',{class:'wc-card'},...x);const brand=()=>el('div',{class:'wc-brand'},el('img',{src:'/chat/gestlok-monograma.svg',alt:''}),'GESTLOK WAI');
-const note=el('p',{role:'status',class:'wc-note'});const say=t=>note.textContent=t;let sb=null,controller=null,local=null,current=null,central=null,qrClose=null,signal=false,busy=false;let refreshDirectory=null,toolsDialog=null,directoryAllowed=true,closeCurrent=null,activeDraftView=null,draftUnload=null,cueView=null,isAdmin=false,selfService=false,syncDialog=null,accessView=null;
+const note=el('p',{role:'status',class:'wc-note'});const say=t=>note.textContent=t;let sb=null,controller=null,local=null,current=null,central=null,qrClose=null,signal=false,busy=false;let refreshDirectory=null,toolsDialog=null,directoryAllowed=true,closeCurrent=null,activeDraftView=null,draftUnload=null,cueView=null,isAdmin=false,selfService=false,syncDialog=null,accessView=null,newChatView=null;
 function layout(...content){note.className='wc-note';root.replaceChildren(el('main',{class:'wc-page'},el('header',{class:'wc-head'},brand(),el('div',{class:'wc-row'},el('a',{href:'/'},'GESTLOK Local'),flag&&sb?btn('Salir',async()=>{cleanup();await sb.auth.signOut();location.reload()}):null)),note,...content));}
-function cleanup(){accessView?.close();accessView=null;syncDialog?.close();syncDialog?.remove();syncDialog=null;cueView?.close();cueView=null;if(draftUnload)window.removeEventListener('beforeunload',draftUnload);draftUnload=null;activeDraftView?.close();activeDraftView=null;closeCurrent=null;toolsDialog?.close();toolsDialog=null;controller?.stop();controller=null;qrClose?.();qrClose=null;current=null;}
+function cleanup(){newChatView?.close(true);newChatView=null;accessView?.close();accessView=null;syncDialog?.close();syncDialog?.remove();syncDialog=null;cueView?.close();cueView=null;if(draftUnload)window.removeEventListener('beforeunload',draftUnload);draftUnload=null;activeDraftView?.close();activeDraftView=null;closeCurrent=null;toolsDialog?.close();toolsDialog=null;controller?.stop();controller=null;qrClose?.();qrClose=null;current=null;}
 async function rpc(name,args={}){const r=await sb.rpc(name,args);if(r.error)throw Error('No se pudo confirmar la operación');return r.data;}
 async function act(f){if(busy)return;busy=true;try{await f();}catch{say('No se pudo confirmar. No se repetirán solicitudes automáticamente.');}finally{busy=false;}}
 async function init(){if(!flag){layout(card(el('h2',{},'WAI'),el('p',{},'Servicio de WhatsApp pausado. GESTLOK Local y WAI Web siguen disponibles.')));return;}try{sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:false,detectSessionInUrl:true}});const {data,error}=await sb.auth.getUser();if(error||!data?.user){layout(card(el('h2',{},'Ingresá a WAI'),window.GestlokLocalAccess.loginForm(sb,{plan:'wai',redirect:location.href,onSignedIn:init})));return;}await directory();}catch{layout(card(el('p',{},'No pudimos abrir WAI.'),btn('Reintentar',init)));}}
@@ -41,7 +41,7 @@ async function openLocal(s){
  const draftStatus=el('p',{class:'hint wai-draft-status',role:'status','aria-live':'polite',hidden:''});
  const ledger=createCommercialDrafts({sucursal:s.id,makeEvent:event,canSend:({sucursal,clave})=>activeDraftView===ledger&&local===s&&sucursal===s.id&&current===clave&&signal&&hiloReady&&canManage,confirm:({reintento})=>confirm(reintento?'No se confirmó el registro anterior. ¿Reintentar exactamente el mismo mensaje sin crear otro envío?':'¿Enviar este mensaje a la conversación seleccionada?'),enqueue:args=>rpc('gestlok_chat_wai_v2_enviar_texto',args)});activeDraftView=ledger;
  const canLeave=()=>!ledger.hasUncertain()||confirm('Hay un mensaje sin confirmar. Al salir se pierde el registro de reintento de esta vista; revisá el historial antes de volver a enviarlo. ¿Salir igualmente?');
- draftUnload=e=>{if(ledger.hasUncertain()){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',draftUnload);
+ draftUnload=e=>{if(ledger.hasUncertain()||newChatView?.uncertain()){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',draftUnload);
  function paintComposer(){
   if(activeDraftView!==ledger)return;
   const d=ledger.view(current),sending=sendingContact===current&&!!current;
@@ -195,7 +195,27 @@ function localPcSetup(s){
  const d=el('dialog',{class:'wc-dialog wc-tools-dialog'},el('h2',{},'PC de '+s.nombre),el('p',{},'Usá el código que muestra «Preparar PC» de este equipo. No requiere el teléfono de la administradora.'),seed,action,status,out,btn('Copiar autorización',()=>{if(out.value)void navigator.clipboard.writeText(out.value)}),btn('Volver a Sincronización',()=>{close();openSync(s,{refreshNow:true});}));
  syncDialog=d;d.addEventListener('cancel',e=>{e.preventDefault();close();});document.body.append(d);d.showModal();
 }
-function newChat(s){if(!signal)return say('Esperá una señal verificada.');const n=input('Número internacional +54…'),t=input('Mensaje','textarea'),cons=el('input',{type:'checkbox'}),dialog=el('dialog',{class:'wc-dialog'},el('h2',{},'Nuevo chat'),n,t,el('label',{},cons,' Tengo autorización del contacto'),el('div',{class:'wc-row'},btn('Enviar',()=>act(async()=>{if(!cons.checked)return say('Confirmá la autorización del contacto.');const r=await rpc('gestlok_chat_wai_v2_enviar_texto',{p_sucursal:s.id,p_clave:null,p_numero:n.value,p_texto:t.value,p_evento:event(),p_confirma:true,p_consentimiento:true});if(!r?.ok)throw Error();dialog.close();dialog.remove();say('Chat creado.');await controller.refresh();}),true),btn('Cancelar',()=>{dialog.close();dialog.remove()})));document.body.append(dialog);dialog.showModal();}
+function newChat(s){
+ if(local!==s||!['gestionar','configurar'].includes(s.nivel)||!signal)return say('Esperá una señal verificada.');
+ if(newChatView)return;
+ const n=input('Número internacional +54…'),t=input('Mensaje','textarea'),cons=el('input',{type:'checkbox'}),status=el('p',{class:'wc-note',role:'status'}),dialog=el('dialog',{class:'wc-dialog'});
+ n.type='tel';n.maxLength=40;t.maxLength=1000;
+ let pending=null,sending=false;const valid=()=>newChatView===view&&local===s&&signal&&!document.hidden;
+ const close=(force=false)=>{if(!force&&(sending||pending&&!confirm('El envío no se confirmó. Revisá la conversación antes de volver a enviarlo. ¿Salir igualmente?')))return;if(newChatView===view)newChatView=null;dialog.close();dialog.remove();};
+ const view={close,uncertain:()=>!!pending};newChatView=view;
+ const send=btn('Enviar',async()=>{if(sending||!valid())return;const numero=(n.value||'').trim().replace(/[\s()-]/g,''),texto=(t.value||'').trim();
+  if(!pending){if(!cons.checked){status.textContent='Confirmá la autorización del contacto.';return;}if(!/^\+?[1-9][0-9]{7,14}$/.test(numero)||n.value.length>40||!texto||texto.length>1000){status.textContent='Ingresá un número internacional válido y un mensaje de hasta 1000 caracteres.';return;}}
+  if(!confirm(pending?'¿Reintentar exactamente el mismo mensaje sin crear otro envío?':'¿Enviar este mensaje al número indicado?')||!valid())return;
+  pending??={p_sucursal:s.id,p_clave:null,p_numero:numero,p_texto:texto,p_evento:event(),p_confirma:true,p_consentimiento:true};
+  sending=true;n.disabled=t.disabled=cons.disabled=send.disabled=true;status.textContent='Confirmando registro…';let r;
+  try{r=await rpc('gestlok_chat_wai_v2_enviar_texto',pending);}catch{}finally{sending=false;}
+  if(newChatView!==view||local!==s)return;
+  if(r?.ok===true&&typeof r.clave==='string'){pending=null;close(true);say(r.duplicado?'Mensaje ya registrado; verificá la entrega.':'Mensaje encolado, pendiente de entrega.');await controller?.refresh();return;}
+  send.disabled=false;send.textContent='Reintentar mismo mensaje';status.textContent='No se confirmó el registro. No se repetirá automáticamente. Podés reintentar sin crear otro envío.';
+ },true);
+ dialog.append(el('h2',{},'Nuevo chat'),el('label',{},'Número internacional',n),el('label',{},'Mensaje',t),el('label',{},cons,' Tengo autorización del contacto'),status,el('div',{class:'wc-row'},send,btn('Cancelar',()=>close())));
+ dialog.addEventListener('cancel',e=>{e.preventDefault();close();});document.body.append(dialog);dialog.showModal();
+}
 async function qrDialog(s){await act(()=>openQr(s));}
 async function openQr(s,auto=null){
  const autoCentral=auto?.central===true,autoPc=!!auto&&!autoCentral;
